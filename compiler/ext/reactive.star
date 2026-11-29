@@ -221,6 +221,30 @@ def _stmts(cx, stmts, bound, fn):
         elif k == "return":
             _expr(cx, s["value"], bound, fn)
 
+def _merge_operands(e, self, reactive, relations):
+    """If e, the definition of lone variable self, is `a ?? b ?? ...` with
+    every operand the bare name of another lone reactive variable (at
+    least two), those names, in order: a merge (see _r_merge). Else None:
+    any other `??` is the plain one."""
+    if e.get("kind") != "binop" or e.get("op") != "??":
+        return None
+    names = []
+    todo = [e]
+    for _ in range(len(reactive) + 2):
+        if not todo:
+            break
+        x = todo.pop()
+        if x.get("kind") == "binop" and x.get("op") == "??" and not x.get("paren", False):
+            todo.append(x["y"])
+            todo.append(x["x"])
+            continue
+        if x.get("kind") != "name" or x["id"] == self or reactive.get(x["id"]) == None or relations.get(x["id"], False):
+            return None
+        names.append(x["id"])
+    if todo or len(names) < 2:
+        return None
+    return names
+
 def _top_uses(cx, defined, e, self = None, observer = False, reader = None):
     """The reactive variables top-level expression e reads, checked to be
     defined already; each read is rewritten to %reactive["x"] (for a
@@ -579,7 +603,13 @@ def transform(cg, mc):
                     _in_context(cond)
             if s["value"].get("block", False):
                 _field_deps(s["value"], name, cx["reactive"])  # (before reads are rewritten)
+            merged = None if relation or cond != None else _merge_operands(s["value"], name, cx["reactive"], relations)
             deps, has_self = _top_uses(cx, defined, s["value"], name, reader = reader)
+            if merged != None:
+                # `x : a ?? b`: a merge of events (_r_merge)
+                p = s["value"]["pos"]
+                names = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in merged]}
+                s["value"] = _prelude_call("_r_merge", [_name(VALUES, p), _name(STATE, p), _str(name, p), names], p)
             if has_self:
                 _in_context(s["value"])
             deps = cdeps + [d for d in deps if d not in cdeps]
@@ -1344,6 +1374,22 @@ def _r_set(state, names):
         if state["unset"].get(n, False):
             return False
     return True
+
+def _r_merge(values, state, name, names):
+    """The value of `name : a ?? b ?? ...` (names: the operands, lone
+    reactive variables): a merge of events. In an update, the first of
+    the operands that changed in it that isn't None; if each of those is
+    None, name keeps its value (and so doesn't count as changed). On the
+    first run, when nothing has changed yet, it is plain `??`: the first
+    that isn't None, else the last."""
+    changed = state["changed"]
+    fresh = [n for n in names if changed.get(n, False)]
+    for n in fresh or names:
+        if type(values[n]) != "NoneType":
+            return values[n]
+    if fresh:
+        return values[name]
+    return values[names[-1]]
 
 # ---- relations (`a name:` / `an name:` + a struct block): a reactive list
 # of structs, values[name + "[]"], which starts empty; values[name] is its
