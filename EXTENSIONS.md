@@ -567,6 +567,36 @@ standard input.
   recomputed variable counts as changed only if its new value differs
   (`!=`) from the old, so `big : size > 20` stops propagation when it
   stays the same.
+- Merges: a definition that is only `??` between lone reactive variables,
+  `x : a ?? b ?? c` (at least two operands, each a bare name, none of
+  them x or a relation), is a merge of events: x is the operand that
+  last changed, not the first that isn't None.
+
+      bar:
+          x: 1
+      baz:
+          x: 2
+      foo : bar ?? baz        # first bar; after baz : struct(x = 3), that baz
+
+  - In an update, x is the first operand that changed in it and isn't
+    None, in the order written (so when several change at once, the
+    leftmost wins, whatever the order of the input line). Its value is
+    the operand's, `id` and all.
+  - If each operand that changed is None (no event), x keeps its value
+    and doesn't count as changed: what reads it isn't recomputed.
+  - On the first run nothing has changed yet: it is plain `??`.
+  - What counts as a change is as in "Updates": an assigned variable is
+    changed even with the same value (the same event again), a computed
+    one only if its value differs.
+  - Any other `??` is the plain one: with an operand that isn't a bare
+    name of a lone reactive variable (`a ?? b + 0`, `a ?? None`,
+    `a ?? (b ?? c)`), in a struct block's field, or in a relation. So a
+    fallback between two reactive variables, `display : nickname ??
+    real_name`, is a merge: a change of real_name shows it even while
+    nickname is set. For the fallback, write one operand as something
+    other than a bare name, e.g. `nickname ?? real_name + ""`.
+  - Code: reactive.star (`_merge_operands`; at run time `_r_merge`).
+    Test: tests/extensions/reactive_merge.star.
 - Errors during an update: by default (contagious None, below, is on in a
   program with reactive variables) an error doesn't stop the program: it
   is printed with its traceback on stderr, and what failed gives a None
@@ -1109,6 +1139,9 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
 - Also in the type checker: for x a `T | None`, `x ?? y` is a `T` if y is
   (as `x or y` is typed, but without narrowing).
 - There is no `??=`.
+- In a reactive definition of only `??` between lone reactive variables,
+  `x : a ?? b`, it is a merge of events: see "Merges" under "Reactive
+  variables".
 - The type checker requires parentheses where `??` is mixed with a
   comparison, `and`, `or` or `not` (`x ?? 0 or 5`, `x ?? 1 == 1`): see
   [PRECEDENCE.md](PRECEDENCE.md).
