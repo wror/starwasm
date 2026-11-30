@@ -457,7 +457,7 @@ a per-member definition (relations come close; see chapter 12).
 | c08_multi_send | 8.1.2, several sends in one transaction | n/a (was gap) |
 | c08_cell_send_listen | 8.1.3, send and listen on a cell | direct |
 | c08_updates_value | 8.4, updates and value | direct (was workaround) |
-| c08_split | 8.5, split | gap |
+| c08_split | 8.5, split | direct (was gap) |
 | c08_defer | 8.5.1, defer | workaround |
 | c08_addressing | 8.6, scalable addressing | direct |
 
@@ -1016,15 +1016,31 @@ the line, combines its values first. (A transaction still can't span
 lines, which Sodium's Transaction.run allows; nothing in the survey needs
 it.)
 
+## Since then: splits
+
+`name : *list` (EXTENSIONS.md, "Splits") makes each element of a list an
+event of name in an update of its own, right after the update that made
+the list, as Sodium's split puts each in a transaction of its own. So
+c08_split is direct: `n : *packet` and a plain accumulator,
+`total on n: total + n`, print 100, 115, 175, 176, 181, one update each.
+
+The choice was between the runtime replaying the list (this) and each
+consumer expanding it (a fold looping over a list, `per` making several
+members of one event). Replaying composes: everything downstream deals
+in single events, so a fold, a trigger, `a zombie per n` or a component
+written for one event works on a batch unchanged; expanding would leak
+the list into every reader. What it costs is atomicity: the items are
+separate updates, so observers see each, and if one fails the earlier
+ones stay applied (as in Sodium). It can't loop: an item updates only
+what is defined after the split, and a split reads only what is defined
+before it.
+
 ## Where it stands
 
-61 scenarios: **55 direct, 3 workaround, 1 gap, 2 not applicable** (the
+61 scenarios: **56 direct, 3 workaround, 0 gap, 2 not applicable** (the
 survey began at 22 direct, 29 workaround and 10 gap).
 
-The gap:
-
-- **c08_split** (8.5): an update can't spawn further transactions; a
-  packet of commands is folded in one update.
+There are no gaps left.
 
 The workarounds, and what's missing in each:
 
@@ -1037,12 +1053,10 @@ The workarounds, and what's missing in each:
 - **Sequence** (c08_defer): a protocol's send and retry are one fold
   (sequential code in a step function), not separate definitions.
 
-What remains is small: split (an event that should become several
-updates, one after another); and three
-workarounds that are about structure (a widget tree), I/O and sequence
-rather than missing primitives. Components per member of a relation
-(`a zombie per spawn: new_zombie(...)`) would make per-member logic
-reusable, but no scenario needs it.
+What remains are three workarounds, about structure (a widget tree),
+I/O and sequence rather than missing primitives. Components per member
+of a relation (`a zombie per spawn: new_zombie(...)`) would make
+per-member logic reusable, but no scenario needs it.
 
 ## Summary: gaps and tradeoffs (as surveyed, before the changes above)
 

@@ -671,9 +671,15 @@ def transform(cg, mc):
                         _err(main, tr["pos"], tr["id"] + " is not a reactive variable (a trigger of " + name + ")")
                     elif not defined.get(tr["id"], False):
                         _err(main, tr["pos"], "reactive variable " + tr["id"] + " used before its definition")
+            spread = s.get("spread")  # `name : *list`: a split
+            if spread != None:
+                if not strict:
+                    _err(main, spread, "reactive variable " + name + " is a split (name : *list), which needs contagious None (not --nocontagiousnone)")
+                if redefined.get(name, False):
+                    _err(main, posn, "reactive variable " + name + " is a split (name : *list): it can't be redefined")
             if s["value"].get("block", False) and on == None:
                 _field_deps(s["value"], name, cx["reactive"])  # (before reads are rewritten)
-            merged = None if relation or cond != None or on != None else _merge_operands(s["value"], name, cx["reactive"], relations)
+            merged = None if relation or cond != None or on != None or spread != None else _merge_operands(s["value"], name, cx["reactive"], relations)
             deps, has_self = _top_uses(cx, defined, s["value"], name, reader = reader,
                                        triggers = {tr["id"]: True for tr in on} if on != None else None)
             if on != None:
@@ -685,6 +691,16 @@ def transform(cg, mc):
                 s["value"] = _prelude_call("_r_merge", [_name(VALUES, p), _name(STATE, p), _str(name, p), names], p)
             if has_self:
                 _in_context(s["value"])
+            if spread != None:
+                # `name : *list`: each element an event of name, in an update
+                # of its own after this one (_r_spread); name itself doesn't
+                # change in this update, and is computed as a definition
+                # with triggers is: its triggers, those it reads
+                if not [d for d in deps if d != name]:
+                    _err(main, spread, "a split (" + name + " : *list) must read a reactive variable: it splits what an update brings")
+                s["value"] = _prelude_call("_r_spread", [_name(VALUES, spread), _name(STATE, spread), _str(name, spread), s["value"]], spread)
+                if on == None:
+                    on = [{"id": d, "pos": posn} for d in deps if d != name]
             deps = cdeps + [d for d in deps if d not in cdeps]
             # a struct block that reads no reactive variable is the
             # constructor of the values standard input gives it (_r_ctor):
@@ -1180,6 +1196,8 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("guard", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("pers", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
+        (_str("split", posn), {"kind": "list", "elems": [], "pos": posn}),
+        (_str("split_depth", posn), {"kind": "int", "val": 0, "pos": posn}),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
         (_str("trigger", posn), _none(posn)),
@@ -1372,9 +1390,12 @@ def _r_transact(values, nodes, state, assigns, depth):
     saved_unset = dict(state["unset"])
     state["abort"] = []
     state["reported"] = {}
+    state["split"] = []
     errors = _n_errors()  # (ext/none.star: with --rollback, caught errors undo the update)
     observers = []
     ok = _try(lambda: _reactive_update(values, nodes, state, assigns, observers))
+    splits = state["split"]  # (the updates this one makes: _r_spread)
+    state["split"] = []
     aborted = state["abort"]
     state["abort"] = []
     state["changed"] = {}
@@ -1387,18 +1408,18 @@ def _r_transact(values, nodes, state, assigns, depth):
         state["unset"].clear()
         state["unset"].update(saved_unset)
     if not ok or _n_failed(errors):
-        return
+        return False
     if aborted:
         if depth > 0:
             for name, _, _, f, _ in aborted:
                 _eprint("update of " + name + "'s errors not applied: " + (f or name) + " is None")
-            return
+            return False
         _r_report(nodes, state, aborted)
         _r_transact(values, nodes, state, [
             (name + "Error", struct(**{name + "_id": mid, "trigger": trigger, "field": f, "value": x}))
             for name, mid, trigger, f, x in aborted
         ], depth + 1)
-        return
+        return False
     # (an observer that fails undoes the update, as an error in the update
     # does: without contagious None, or with --rollback)
     if not _try(lambda: [_n_try(f) for f in observers]) or _n_failed(errors):
@@ -1406,6 +1427,48 @@ def _r_transact(values, nodes, state, assigns, depth):
         values.update(saved)
         state["unset"].clear()
         state["unset"].update(saved_unset)
+        return False
+    return _r_splits(values, nodes, state, splits)
+
+_R_SPLIT_DEPTH = 100  # splits whose items make splits, at most this deep
+
+def _r_splits(values, nodes, state, splits):
+    """The updates that splits (_r_spread) made in an update that
+    succeeded: for each (name, items), in order, an update giving name
+    each item in turn (as standard input would; a split's own items may
+    make splits, applied right after the item that made them). If one
+    fails, the rest are dropped (those applied stay). Returns whether
+    all were applied."""
+    if not splits:
+        return True
+    if state["split_depth"] >= _R_SPLIT_DEPTH:
+        _eprint("<stdin>:" + str(state["lineno"]) + ": split " + splits[0][0] + " not applied: splits made by splits " +
+                str(_R_SPLIT_DEPTH) + " deep (does a split's item make it again?)")
+        return False
+    state["split_depth"] += 1
+    ok = True
+    for name, items in splits:
+        for x in items:
+            if not _r_transact(values, nodes, state, [(name, x)], 0):
+                ok = False
+                break
+        if not ok:
+            break
+    state["split_depth"] -= 1
+    return ok
+
+def _r_spread(values, state, name, items):
+    """The value of `name : *items` in an update: no event now (name keeps
+    its value); each element of items will be one, in an update of its
+    own once this one is done (_r_splits). A None (a trigger that didn't
+    fire, a filter) splits nothing."""
+    if _n_none(items):
+        return items
+    if type(items) != "list" and type(items) != "tuple":
+        fail("split " + name + " : *value: want a list or tuple, got " + type(items))
+    if items:
+        state["split"].append((name, list(items)))
+    return _n_tag(None, "absent", name, "", 0)
 
 def _r_report(nodes, state, aborted):
     """An update was not applied (aborted: what _r_bad and _r_input_bad

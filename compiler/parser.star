@@ -40,7 +40,9 @@
 #                              `a name per source while cond:`; per: the
 #                              source {id, pos} of `a name per source:`.
 #                              In a struct block, a field `f on t1, t2: v`
-#                              has on: its triggers (as {id, pos})
+#                              has on: its triggers (as {id, pos});
+#                              spread: the position of the "*" of
+#                              `name : *expr` (a split)
 
 # A port of starlark-go's parser (go.starlark.net/syntax/parse.go): the same
 # grammar, error messages and positions. Assignment targets and parameter
@@ -286,10 +288,18 @@ def parse_on_def(p):
         n["implicit_id"] = len([a for a in n["value"]["args"] if a["name"] == "id"]) == 0
         return n
     consume(p, ":")
+    _parse_spread(p, n)
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
     return n
+
+def _parse_spread(p, n):
+    """`name : *expr` (or `name on t: *expr`): a split, each element of
+    the list expr an event of name in an update of its own (extension:
+    reactive variables). Sets n["spread"], the "*"'s position."""
+    if tok(p) == "*":
+        n["spread"] = pos(advance(p))
 
 def parse_while_def(p):
     """`name while cond : component(args)`: an instance of a component that
@@ -497,6 +507,7 @@ def parse_small_stmt(p):
         n = node("reactive", t)
         n["name"] = x["id"]
         n["colon"] = pos(colon)
+        _parse_spread(p, n)
         n["value"] = parse_expr(p, False)
         if tok(p) == "while":
             error_here(p, "a condition goes before the colon: " + x["id"] + " while cond: component(args)")

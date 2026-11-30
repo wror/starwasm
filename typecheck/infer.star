@@ -201,7 +201,7 @@ def check_module(st, path, from_ctx = None):
             b = scope["vars"].get(s["name"])
             if b != None and b["kind"] == "relation":
                 unify(st, b["type"], _per_shape(st, fc, s), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
-        if s["kind"] == "reactive" and (s.get("on") != None or s.get("guard") != None):
+        if s["kind"] == "reactive" and (s.get("on") != None or s.get("guard") != None or s.get("spread") != None):
             b = scope["vars"].get(s["name"])
             if b != None and b["kind"] == "var":
                 unify(st, b["type"], mk_opt(_fresh(st, fc)), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
@@ -1394,6 +1394,16 @@ def _infer_reactive(st, fc, s):
     if s.get("when") != None:
         infer_expr(st, rfc, s["when"])
     t = infer_expr(st, rfc, s["value"])
+    if s.get("spread") != None:
+        # `name : *list`: name is an element of the list, None until one
+        # comes (as a definition with triggers: own)
+        if st["contagious"] and maybe_none(st, t) != None:
+            t = maybe_none(st, t)
+        elem = _fresh(st, fc)
+        add_pred(st, pred("iter", t, [elem], _ctx(fc, s["spread"], "split over it")), _ctx(fc, s["spread"]))
+        t = elem
+        if own == None:
+            own = _fresh(st, fc)
     if s.get("implicit_id", False):
         h = head(st, t)
         if h["k"] == "rec":
@@ -1404,7 +1414,7 @@ def _infer_reactive(st, fc, s):
     if st["contagious"]:
         # (in a block with triggers, a field reading one that hasn't fired
         # yet is None: kept)
-        if s.get("on") == None or not s["value"].get("block", False):
+        if (s.get("on") == None or not s["value"].get("block", False)) and s.get("spread") == None:
             t = _committed(st, s["value"], t)
         st.setdefault("committed", []).append(t)  # (_pin_committed)
     if own != None:

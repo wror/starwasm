@@ -677,6 +677,44 @@ standard input.
     (`_infer_reactive`), host/repl_core.mjs (`reactiveDefs`),
     serve/serve.star (`analyze`). Tests: tests/extensions/reactive_on.star,
     reactive_on_err_*.star.
+- Splits: `name : *list` (or `name on t: *list`) makes each element of
+  the list an event of name, in an update of its own (Sodium's `split`):
+
+      packet : []
+      n : *packet                  # each number, one update each
+      total on n: total + n        # a plain accumulator, for single numbers
+
+  Sending `[100, 15, 60]` gives totals 100, 115, 175, each its own update
+  (observers run after each). Logic downstream deals in single events and
+  knows nothing of the batch: a fold, `x on n`, `a zombie per n` (one
+  member per element, so two spawns in a packet make two zombies), a
+  component.
+  - The items come right after the update that made the list (once its
+    observers have run), before the next input line, in order. A split
+    of an item's update (lines, then each line's words) is applied right
+    after that item: depth first. Can it loop? An item updates only what
+    is defined after the split, and a split reads only what is defined
+    before it, so no: chains are at most as deep as the program has
+    splits (and the runtime stops at 100).
+  - Each item is its own update: one that fails is reported as any
+    failed update, and the rest of that list (and of the splits made
+    before it) is dropped; the items applied stay. So a batch isn't
+    atomic, as in Sodium, where split's items are in transactions of
+    their own.
+  - name itself is an event: in the update that makes the list it
+    doesn't change; it is computed as a definition with triggers is (its
+    triggers, or else what it reads), isn't computed on the first run,
+    and reads as None until an item comes (`n ?? 0`). A None as the list
+    (a trigger that didn't fire, a filter `... if cond else None`)
+    splits nothing, as does an empty list; anything else but a list or
+    tuple is an error. Its type is the list's element type, `T | None`.
+  - Rules: the `*` is the whole value of a lone definition; it must read
+    a reactive variable (it splits what an update brings); it isn't
+    redefined; it needs contagious None. Code: parser.star
+    (`_parse_spread`), reactive.star (`transform`; at run time
+    `_r_spread`, `_r_splits`, called by `_r_transact`),
+    typecheck/infer.star (`_infer_reactive`). Tests:
+    tests/extensions/reactive_split.star, reactive_split_err_*.star.
 - Time: a program that declares a source named `time` (a number: the
   time, in whatever unit the program and its host agree on; bin/starserve
   uses seconds) and defines a variable named `alarm` (the time it next
