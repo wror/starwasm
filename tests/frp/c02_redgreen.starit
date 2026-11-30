@@ -1,9 +1,0 @@
-# Types inferred from c02_redgreen.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c02_redgreen.start instead.
-
-red: struct[id: int, clicked: bool]
-green: struct[id: int, clicked: bool]
-color: str | None
-redError: list[struct[id: int, red_id: int | None, trigger: str, field: str, value: None]]
-greenError: list[struct[id: int, green_id: int | None, trigger: str, field: str, value: None]]
-colorError: list[struct[id: int, color_id: int | None, trigger: str, field: str, value: None]]

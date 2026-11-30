@@ -1,7 +1,0 @@
-# Types inferred from c02_rt_unique_id.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c02_rt_unique_id.start instead.
-
-packet: str
-message: struct[id: int, text: str]
-packetError: list[struct[id: int, packet_id: int | None, trigger: str, field: str, value: None]]
-messageError: list[struct[id: int, message_id: int | None, trigger: str, field: str, value: None]]

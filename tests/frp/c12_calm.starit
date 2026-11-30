@@ -1,7 +1,0 @@
-# Types inferred from c12_calm.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c12_calm.start instead.
-
-sa: int
-calmed: int
-saError: list[struct[id: int, sa_id: int | None, trigger: str, field: str, value: None]]
-calmedError: list[struct[id: int, calmed_id: int | None, trigger: str, field: str, value: None]]

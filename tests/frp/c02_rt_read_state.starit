@@ -1,8 +1,0 @@
-# Types inferred from c02_rt_read_state.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c02_rt_read_state.start instead.
-
-rate: float
-def to_km(miles: float) -> float
-km: float
-rateError: list[struct[id: int, rate_id: int | None, trigger: str, field: str, value: None]]
-kmError: list[struct[id: int, km_id: int | None, trigger: str, field: str, value: None]]

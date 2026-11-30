@@ -1,7 +1,0 @@
-# Types inferred from c08_updates_value.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c08_updates_value.start instead.
-
-x: int
-updates: int | None
-xError: list[struct[id: int, x_id: int | None, trigger: str, field: str, value: None]]
-updatesError: list[struct[id: int, updates_id: int | None, trigger: str, field: str, value: None]]

@@ -1,9 +1,0 @@
-# Types inferred from c01_plague2_first.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c01_plague2_first.start instead.
-
-requested: bool
-online: bool
-talking: str
-requestedError: list[struct[id: int, requested_id: int | None, trigger: str, field: str, value: None]]
-onlineError: list[struct[id: int, online_id: int | None, trigger: str, field: str, value: None]]
-talkingError: list[struct[id: int, talking_id: int | None, trigger: str, field: str, value: None]]

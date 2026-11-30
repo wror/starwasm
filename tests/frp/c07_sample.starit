@@ -1,9 +1,0 @@
-# Types inferred from c07_sample.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c07_sample.start instead.
-
-x: int
-y: int
-scene: str
-xError: list[struct[id: int, x_id: int | None, trigger: str, field: str, value: None]]
-yError: list[struct[id: int, y_id: int | None, trigger: str, field: str, value: None]]
-sceneError: list[struct[id: int, scene_id: int | None, trigger: str, field: str, value: None]]

@@ -1,9 +1,0 @@
-# Types inferred from c01_airline.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c01_airline.start instead.
-
-dep: str
-ret: str
-valid: bool
-depError: list[struct[id: int, dep_id: int | None, trigger: str, field: str, value: None]]
-retError: list[struct[id: int, ret_id: int | None, trigger: str, field: str, value: None]]
-validError: list[struct[id: int, valid_id: int | None, trigger: str, field: str, value: None]]

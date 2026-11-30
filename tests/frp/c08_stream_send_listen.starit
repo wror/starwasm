@@ -1,9 +1,0 @@
-# Types inferred from c08_stream_send_listen.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c08_stream_send_listen.start instead.
-
-x: int
-x_plus_1: int
-sx_plus_1: int | None
-xError: list[struct[id: int, x_id: int | None, trigger: str, field: str, value: None]]
-x_plus_1Error: list[struct[id: int, x_plus_1_id: int | None, trigger: str, field: str, value: None]]
-sx_plus_1Error: list[struct[id: int, sx_plus_1_id: int | None, trigger: str, field: str, value: None]]

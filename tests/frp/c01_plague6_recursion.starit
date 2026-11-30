@@ -1,9 +1,0 @@
-# Types inferred from c01_plague6_recursion.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c01_plague6_recursion.start instead.
-
-want: bool
-tearing_down: bool
-sessions: int
-wantError: list[struct[id: int, want_id: int | None, trigger: str, field: str, value: None]]
-tearing_downError: list[struct[id: int, tearing_down_id: int | None, trigger: str, field: str, value: None]]
-sessionsError: list[struct[id: int, sessions_id: int | None, trigger: str, field: str, value: None]]

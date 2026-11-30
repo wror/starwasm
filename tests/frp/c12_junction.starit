@@ -1,6 +1,0 @@
-# Types inferred from c12_junction.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in c12_junction.start instead.
-
-client: list[struct[id: int, name: str, notification: str, active: bool]]
-clientError: list[struct[id: int, client_id: int | None, trigger: str, field: str, value: None]]
-def area[T: Iterable[struct[active: U, notification: V, name: W, **R]], U, V, W, **R](clients: T) -> list[str]
