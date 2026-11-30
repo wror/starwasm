@@ -2,6 +2,10 @@
 
 A self-hosting [Starlark](https://starlark-lang.org/) → WebAssembly (WasmGC) compiler, written in Starlark.
 
+Also: an attempt to make programming much better! There is relatively little human-written documentation, more to come:
+* [INTRODUCTION](INTRODUCTION.md)
+* [operator PRECEDENCE](PRECEDENCE.md)
+
 **[▶ Try the REPL in your browser](https://wror.github.io/starwasm/)**: the
 compiler, compiled to Wasm by itself, runs in the page and compiles each
 input you type. (Needs a browser with WebAssembly GC: Chrome/Edge 119+,
@@ -26,10 +30,8 @@ at the top of the checkout:
 A program's first run takes a while (it is compiled); the Wasm is cached
 in `__wasmcache__/` next to it.
 
-See [NOTES](NOTES.md) for the design and layout, and
-[EXTENSIONS](EXTENSIONS.md) for features beyond starlark-go, and
-[PRECEDENCE](PRECEDENCE.md) for the operator precedence the type
-checker requires.
+For a lot of text, see Claude's [NOTES as it goes along](NOTES.md) and its
+[attempt to document EXTENSIONS to starlark](EXTENSIONS.md).
 
 New language features on top of starlark:
 * reactive variables
