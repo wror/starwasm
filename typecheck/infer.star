@@ -1258,7 +1258,7 @@ def _infer_reactive(st, fc, s):
         # name itself, a self-reference, reads its previous value (or the
         # identity), never that None: its type without None (own)
         rfc["narrow"] = dict(fc["narrow"])
-        for tr in s["on"]:
+        for tr in s["on"] if len(s["on"]) > 1 else []:  # (a lone trigger has always fired)
             if tr["id"] != s["name"] and _find(fc["scope"], tr["id"]) != None:
                 rfc["narrow"][tr["id"]] = mk_opt(lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]}))
         own = _fresh(st, fc)

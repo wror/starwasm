@@ -5,5 +5,4 @@ focus: 1 | fields: ["An", ""]
 focus: 2 | fields: ["An", ""]
 focus: 2 | fields: ["An", "a"]
 focus: 2 | fields: ["An", "a@"]
-focus: 2 | fields: ["An", "a@"]
 submitted: {1: "An", 2: "a@"}
