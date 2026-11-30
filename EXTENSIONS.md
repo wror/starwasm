@@ -1906,7 +1906,11 @@ reading these relations:
   two services have.
 - Calling (`--grpc_target=[SERVICE=]HOST:PORT`, repeatable; without
   `SERVICE`, for any service): each new member of `M_call` (a new value,
-  for a lone variable) is a call, made while the program goes on. Its
+  for a lone variable) is a call, made while the program goes on. New
+  means an `id` not called yet: a member recomputed with the same `id`
+  (say, because state it reads changed) is not called again, so the
+  call made has its fields as they were then, whatever the member shows
+  later (tests/grpc_refire.sh). Its
   reply becomes a member of `M_reply`: the call's fields first (its
   *context*: what goes on from the reply can read everything there and
   nothing else, so that it is computed once, when the reply comes), then

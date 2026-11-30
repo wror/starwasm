@@ -14,8 +14,8 @@
 #     is in the request's own update, the member it added; a member of
 #     M_responseError for the request (its M_response_id) is an error.
 #   called (--grpc_target=...), if the program defines M_call:
-#     each new member of M_call (or new value, for a lone variable) is a
-#     request (of its fields that the request message has); the answer is
+#     each new member of M_call (one with an id not called yet; or new
+#     value, for a lone variable without an id) is a request (of its fields that the request message has); the answer is
 #     a new member of M_reply: the call's other fields (its context, so
 #     that what goes on from the reply needs to read nothing but it),
 #     then the reply's fields, M_call_id (the call's id) and id (the
@@ -96,7 +96,12 @@ def _members(v):
     return [] if v == None else [v]
 
 def _seen(v):
-    return (v.get("id"), repr(v)) if type(v) == "dict" else (None, repr(v))
+    """What tells calls apart: a call's id, if it has one (a member
+    recomputed with the same id, e.g. by a change of state it reads, is
+    the same call: it isn't made again), else its value."""
+    if type(v) == "dict" and v.get("id") != None:
+        return (v["id"], None)
+    return (None, repr(v))
 
 def setup(server, plan):
     """Remembers the plan in server; the calls already made (the first run,

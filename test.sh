@@ -86,6 +86,7 @@ tests/journal.sh || fail=1
 template/test.sh || fail=1
 tests/serve.sh || fail=1
 tests/grpc.sh || fail=1
+tests/grpc_refire.sh || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.
 tests/types.sh || fail=1
