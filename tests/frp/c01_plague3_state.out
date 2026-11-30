@@ -1,8 +1,10 @@
-OFFLINE
-CONNECTING
-ONLINE
-TEARING_DOWN
-OFFLINE
-CONNECTING
-ONLINE
-OFFLINE
+OFFLINE (network down)
+CONNECTING (network down)
+ONLINE (network up)
+TEARING_DOWN (network down)
+TEARING_DOWN (network down)
+OFFLINE (network down)
+OFFLINE (network failed)
+CONNECTING (network down)
+ONLINE (network up)
+OFFLINE (network down)

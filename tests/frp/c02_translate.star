@@ -1,27 +1,23 @@
-# frp: 2.8 workaround
+# frp: 2.8 direct
 # translate (listing 2.6): the user types, and the text is captured,
 # translated into mock Latin, only when Translate is clicked:
 # translate.sClicked.snapshot(english.text, ...).hold("").
 #
-# snapshot reads a cell without depending on it. In starwasm every read
-# is a dependency: a definition reading english is recomputed whenever
-# the user types (live, below: that's the book's label example, not
-# this one). The workaround: remember the id of the click last
-# translated, and translate only when the click's id differs from it;
-# when only english changed, keep the previous translation. That reads
-# the block's own previous value (a self-reference), and it relies on
-# the click being a struct with an id. (The `if latin.text else ""`: on
-# the first run latin.text is the identity, which, with contagious None,
-# would leave latin silently unset, and nothing reading it would run.)
+# snapshot reads a cell without depending on it. A definition with a
+# trigger is that: `latin on translate: ...` is recomputed only when
+# translate fires, and its read of english is a snapshot. (live, below,
+# is a plain definition: every read is a dependency, so it follows the
+# typing, the book's label example.) Until the first click latin is None
+# (it hasn't fired), and `?? ""` is hold's initial value. (Before
+# triggers, this needed the id of the click last translated, kept in the
+# block's own previous value: see ANALYSIS.md.)
 english : "I like FRP"
 translate:
-    clicked: False
+    clicked: True
 
 def latin_of(t):
     return " ".join([w + "us" for w in t.strip().split(" ")])
 
-live : latin_of(english)      # what every read gives: not a snapshot
-latin:
-    click: translate.id
-    text: latin_of(english) if translate.clicked and translate.id != latin.click else (latin.text if latin.text else "")
-print("latin:", repr(latin.text), "| live:", live)
+live : latin_of(english)
+latin on translate: latin_of(english)
+print("latin:", repr(latin ?? ""), "| live:", live)

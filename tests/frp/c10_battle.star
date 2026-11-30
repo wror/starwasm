@@ -13,10 +13,11 @@
 # needs nothing: a change of shift recomputes it. On mouse-up the fold
 # commits the element where it was shown, which needs the lock, so the
 # fold reads shift too (the committed document can't be a separate
-# definition: it would read shown, which reads the fold, a cycle). That
-# means a Shift change re-runs the fold on the last mouse event, which is
-# only safe because every branch of step is idempotent: re-running a
-# down, a move or an up gives the same state. Nothing checks that.
+# definition: it would read shown, which reads the fold, a cycle). The
+# fold is triggered by the mouse only (`drag on mouse`), so its read of
+# shift is a snapshot. Before triggers, a Shift change re-ran the fold on
+# the last mouse event, which was only safe because every branch of step
+# happened to be idempotent (see ANALYSIS.md).
 mouse:
     kind: "move"              # "down", "move", "up"
     x: 0
@@ -45,9 +46,11 @@ def step(d, m, lock):
         return struct(doc = translate(d.doc, d.id, d.x - d.x0, d.y - d.y0, lock), id = "", x0 = 0, y0 = 0, x = 0, y = 0)
     return struct(doc = d.doc, id = d.id, x0 = d.x0, y0 = d.y0, x = m.x, y = m.y)
 
-drag : step(drag if drag else struct(doc = DOC, id = "", x0 = 0, y0 = 0, x = 0, y = 0), mouse, shift)
+D0 = struct(doc = DOC, id = "", x0 = 0, y0 = 0, x = 0, y = 0)
+drag on mouse: step(drag if drag else D0, mouse, shift)
+d : drag ?? D0
 
 # the document as shown: the drag's document with the element moved
-shown : translate(drag.doc, drag.id, drag.x - drag.x0, drag.y - drag.y0, shift) if drag.id else drag.doc
+shown : translate(d.doc, d.id, d.x - d.x0, d.y - d.y0, shift) if d.id else d.doc
 
-print("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in shown], "| dragging:", repr(drag.id), "| lock:", shift)
+print("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in shown], "| dragging:", repr(d.id), "| lock:", shift)

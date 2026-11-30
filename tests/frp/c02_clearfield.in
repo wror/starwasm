@@ -1,6 +1,6 @@
-typed : struct(text = "abc")
+typed : "abc"
 clear : struct()
-typed : struct(text = "xyz")
+typed : "xyz"
 clear : struct()
-# clearing an empty field: no visible change
+# clearing an empty field: cleared fires, but text (a plain merge) stays ""
 clear : struct()

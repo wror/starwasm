@@ -4,12 +4,11 @@ net : struct(status = "up", sessions = 2)
 connect : struct(on = False)
 ack : struct()
 ack : struct()
-# synchronous: the connection fails within requestConnect(true). The
-# merge passes only connect (the leftmost), so the failure is lost: the
-# state stays CONNECTING (printed once, below), where Sodium, combining
-# simultaneous events, would see the failure too
+# synchronous: the connection fails within requestConnect(true): both
+# events are seen, in step's order (before triggers, the merge kept only
+# connect, and the state stayed CONNECTING)
 connect : struct(on = True); net : struct(status = "failed")
-# retry (no change: still CONNECTING), then up, with no clients
+# retry, then up, with no clients
 connect : struct(on = True)
 net : struct(status = "up", sessions = 0)
 # zero clients: straight to OFFLINE

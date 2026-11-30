@@ -9,8 +9,7 @@ pulses : struct(n = 30)
 # change the preset to $8 while still fast
 keypad : struct(key = "C")
 keypad : struct(key = "8")
-# near the preset: slow, and the keypad locks (the 9 is ignored, no beep;
-# the display line repeats, unchanged, as kp records the key it ignored)
+# near the preset: slow, and the keypad locks (the 9 is ignored, no beep)
 pulses : struct(n = 9)
 keypad : struct(key = "9")
 # reached: stopped

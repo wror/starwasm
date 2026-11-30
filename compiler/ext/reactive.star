@@ -245,7 +245,7 @@ def _merge_operands(e, self, reactive, relations):
         return None
     return names
 
-def _top_uses(cx, defined, e, self = None, observer = False, reader = None):
+def _top_uses(cx, defined, e, self = None, observer = False, reader = None, triggers = None):
     """The reactive variables top-level expression e reads, checked to be
     defined already; each read is rewritten to %reactive["x"] (for a
     relation, its current member; in an observer, %reactive["x[]"], the
@@ -280,9 +280,14 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None):
         if cx["relations"].get(n, False) and not observer:
             args = [_name(VALUES, posn), _name(STATE, posn), _str(n, posn), _str(reader, posn) if reader != None else _none(posn),
                     _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}]
-            u.update(_prelude_call("_r_read", args, posn))
+            read = _prelude_call("_r_read", args, posn)
         else:
-            u.update(_value_ref(n + "[]" if observer and cx["relations"].get(n, False) else n, posn))
+            read = _value_ref(n + "[]" if observer and cx["relations"].get(n, False) else n, posn)
+        if triggers != None and triggers.get(n, False):
+            # a trigger of `x on t: ...`: None unless it changed in this update
+            read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
+                                              _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+        u.update(read)
     return deps, has_self
 
 # ---------------------------------------------------------------- self-reference
@@ -601,10 +606,28 @@ def transform(cg, mc):
                 cdeps, cond_self = _top_uses(cx, defined, cond, name)
                 if cond_self:
                     _in_context(cond)
-            if s["value"].get("block", False):
+            on = s.get("on")  # `name on t1, t2: ...`: its triggers
+            if on != None:
+                if not strict:
+                    _err(main, posn, "reactive variable " + name + " has triggers (on), which need contagious None (not --nocontagiousnone)")
+                if relation:
+                    _err(main, posn, "a relation can't have triggers (on): only a lone reactive variable")
+                if redefined.get(name, False):
+                    _err(main, posn, "reactive variable " + name + " has triggers (on): it can't be redefined")
+                for tr in on:
+                    if tr["id"] == name:
+                        _err(main, tr["pos"], "reactive variable " + name + " can't be its own trigger")
+                    elif cx["reactive"].get(tr["id"]) == None:
+                        _err(main, tr["pos"], tr["id"] + " is not a reactive variable (a trigger of " + name + ")")
+                    elif not defined.get(tr["id"], False):
+                        _err(main, tr["pos"], "reactive variable " + tr["id"] + " used before its definition")
+            if s["value"].get("block", False) and on == None:
                 _field_deps(s["value"], name, cx["reactive"])  # (before reads are rewritten)
-            merged = None if relation or cond != None else _merge_operands(s["value"], name, cx["reactive"], relations)
-            deps, has_self = _top_uses(cx, defined, s["value"], name, reader = reader)
+            merged = None if relation or cond != None or on != None else _merge_operands(s["value"], name, cx["reactive"], relations)
+            deps, has_self = _top_uses(cx, defined, s["value"], name, reader = reader,
+                                       triggers = {tr["id"]: True for tr in on} if on != None else None)
+            if on != None:
+                deps = deps + [tr["id"] for tr in on if tr["id"] not in deps]
             if merged != None:
                 # `x : a ?? b`: a merge of events (_r_merge)
                 p = s["value"]["pos"]
@@ -666,6 +689,16 @@ def transform(cg, mc):
                     init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(name + ERRORS, posn)], posn)
                     out.append({"kind": "expr", "pos": posn, "x": init})
                     defined[name + ERRORS] = True
+                if on != None:
+                    # not computed on the first run (nothing has fired): it is
+                    # a None that says so, until a trigger fires (_r_on)
+                    trig = {"kind": "tuple", "pos": posn, "elems": [_str(tr["id"], posn) for tr in on]}
+                    out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_on_def", [_name(STATE, posn), _str(name, posn), trig], posn)})
+                    unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+                    out.append(_assign(_value_ref(name, posn), unfired, s["colon"]))
+            if relation or on != None:
+                pass
+            else:
                 if keyed:
                     out.append(_tid_stmt(name, deps, False, posn))
                 value = s["value"]
@@ -709,6 +742,12 @@ def transform(cg, mc):
                     fns.append(_name(fname + suffix, posn))
                 call = _prelude_call("_r_when", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn)] + fns, posn)
                 thunk = ([{"kind": "return", "value": call, "pos": posn}], _str(name, posn))
+            elif on != None:
+                v = _prelude_call("_r_on", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), _copy(s["value"])], posn)
+                body = [{"kind": "return", "value": v, "pos": posn}]
+                if keyed:
+                    body = [_tid_stmt(name, deps, relation, posn)] + body
+                thunk = (body, _str(name, posn))
             elif deps or relation:
                 body = [{"kind": "return", "value": _partial(_copy(s["value"]), name, relation), "pos": posn}]
                 if keyed:
@@ -966,6 +1005,8 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("abort", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("reported", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
+        (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("kept", posn), _name("False", posn)),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
         (_str("trigger", posn), _none(posn)),
@@ -1193,6 +1234,8 @@ def _r_report(nodes, state, aborted):
             kind, id, file, line = origin
             if kind == "self":
                 msg += ": it reads its own previous value, and has none yet"
+            elif kind == "absent" or kind == "unfired":
+                msg += ": " + _r_why_event(origin)
             else:
                 msg += ": " + ("None" if kind == "literal" else kind + " " + str(id)) + " at " + file + ":" + str(line)
         _eprint(msg)
@@ -1238,7 +1281,7 @@ def _reactive_update(values, nodes, state, assigns, observers):
         changed[name] = True
     for name, f, deps, required in nodes[:]:  # a copy: an error would leave nodes marked as iterated
         hit = False
-        for d in deps:
+        for d in state["on"].get(name, deps):  # (`x on t: ...`: only its triggers)
             if changed.get(d, False):
                 hit = True
                 break
@@ -1267,6 +1310,8 @@ def _reactive_update(values, nodes, state, assigns, observers):
             return
         if v != values[name] or _n_changed(values[name], v):
             changed[name] = True
+        elif name in state["on"] and not state["kept"]:
+            changed[name] = True  # it fired: an event, even with the same value
         values[name] = v
         state["unset"].pop(name, None)
 
@@ -1277,6 +1322,9 @@ def _r_bad(values, state, name, v):
     (name, the id of v if it has one, the trigger, the field, the None)."""
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones)
+    if name in state["on"]:
+        # (`name on ...`: a field whose trigger hasn't fired yet is None)
+        nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
     if not nones:
         return False
     mid = getattr(v, "id", None) if type(v) == "struct" else None
@@ -1409,6 +1457,12 @@ def _r_init(state, name, v, file, line):
         state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
     return v
 
+def _r_why_event(origin):
+    kind, id, file, line = origin
+    if kind == "absent":
+        return id + " didn't fire in this update (at " + file + ":" + str(line) + ")"
+    return id + " hasn't fired yet (defined at " + file + ":" + str(line) + "; ?? gives a value till then)"
+
 def _r_report_init(nodes, state):
     """At the end of the first run: report on stderr each variable that a
     None left unset (_r_init), unless the program reads its relation of
@@ -1422,7 +1476,7 @@ def _r_report_init(nodes, state):
             read[d] = True
     for name, f, x, file, line in state["init_nones"]:
         origin = _n_origin(x)  # (ext/none.star)
-        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error")):
+        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error", "unfired")):
             continue
         what = name + "." + f if f else name
         msg = file + ":" + str(line) + ": " + name + " is unset: " + what + " would be None"
@@ -1439,6 +1493,74 @@ def _r_set(state, names):
         if state["unset"].get(n, False):
             return False
     return True
+
+# ---- triggers (`x on t1, t2: expr`): x is recomputed only in an update in
+# which a trigger changed; in expr, a trigger that didn't reads as None, and
+# a value that is None (or, for a struct block, a field) because of one
+# keeps x's value (or the field's); x isn't computed on the first run, and
+# reads as None until it is (but as the identity in its own definition)
+
+def _r_on_def(state, name, triggers):
+    state["on"][name] = triggers
+
+def _r_unfired(name, file, line):
+    """x's value before a trigger has fired: a None that says so."""
+    return _n_tag(None, "unfired", name, file, line)
+
+def _r_is_unfired(v, name):
+    return _n_none(v) and _n_origin(v)[:2] == ("unfired", name)
+
+def _r_fired(state, t, v, file, line):
+    """v, the value of trigger t, if t changed in this update, else a None
+    that says it didn't fire."""
+    if state["changed"].get(t, False):
+        return v
+    return _n_tag(None, "absent", t, file, line)
+
+def _r_unfired_none(v):
+    """Is v a None that says a trigger hasn't fired yet? In a field of
+    `x on ...: <block>`, that is a value, not a fault."""
+    o = _n_origin(v) if _n_none(v) else ()
+    return len(o) > 0 and o[0] == "unfired"
+
+def _r_absent(v):
+    """Is v a None from a trigger that didn't fire (or a variable that
+    hasn't yet)?"""
+    if not _n_none(v):
+        return False
+    o = _n_origin(v)
+    return len(o) > 0 and (o[0] == "absent" or o[0] == "unfired")
+
+def _r_on(values, state, name, v):
+    """The new value of `name on ...: v`: v, except where it is None only
+    because a trigger didn't fire: then name keeps its value (or, for a
+    struct, each such field keeps its own), and state["kept"] says whether
+    nothing changed at all."""
+    prev = values[name]
+    state["kept"] = False
+    if _r_absent(v):
+        state["kept"] = True
+        return prev
+    if type(v) != "struct":
+        return v
+    have = type(prev) == "struct"
+    fields = {}
+    fresh = False
+    for f in dir(v):
+        x = getattr(v, f)
+        if _r_absent(x) and have and hasattr(prev, f):
+            fields[f] = getattr(prev, f)
+        elif _r_absent(x):    # no previous value: its trigger hasn't fired yet
+            o = _n_origin(x)
+            fields[f] = _r_unfired(o[1], o[2], o[3])
+        else:
+            fields[f] = x
+            if f != "id" and not _r_absent(x):
+                fresh = True
+    if not fresh and have:
+        state["kept"] = True
+        return prev
+    return struct(**fields)
 
 def _r_merge(values, state, name, names):
     """The value of `name : a ?? b ?? ...` (names: the operands, lone
@@ -1855,7 +1977,9 @@ def _r_unit(op, other):
     return 1  # * / // %
 
 def _r_self(values, name):
-    return values[name] if name in values and not _is_unset(values[name]) else _identity
+    if name not in values or _is_unset(values[name]) or _r_is_unfired(values[name], name):
+        return _identity
+    return values[name]
 
 def _r_isnone(x):
     """Is x a None, with contagious None (which passes through the
