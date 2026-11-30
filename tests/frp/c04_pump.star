@@ -1,4 +1,4 @@
-# frp: 4.11 workaround
+# frp: 4.11 direct
 # The complete petrol pump (sections 4.6 to 4.11, listing 4.14): liters
 # from fuel pulses times calibration (4.6), dollars at the price captured
 # when the fill started (4.7), the point-of-sale lock (4.8: after the
@@ -10,27 +10,22 @@
 # NotifyPointOfSale, Keypad, Preset) wired by Inputs and Outputs, two
 # StreamLoops and a CellLoop.
 #
-# Here it is one flat program (there are no modules: see c03), and
-# each fold is a definition with triggers: recomputed only when one of
-# its events fires, reading the rest as snapshots, with the events that
-# didn't fire reading as None.
-#   - The life cycle is triggered by the nozzles and the point of sale
-#     (no tags: the nozzles carry their fuel), the meter by pulses and
-#     the point of sale.
-#   - capturePrice is a snapshot of the fuel's price at sStart:
-#     `fill_price on starts: ...`.
-#   - The keypad's gate reads keypadActive, which Preset computes from
-#     the keypad's own value: a cycle, a CellLoop in Sodium. Here the
-#     keypad's fold, triggered by keys (and the point of sale's clear),
-#     computes it from its own previous value (a self-reference sees the
-#     old value, as Sodium's snapshot of the loop does), reading dollars
-#     and liters as snapshots.
-#   - Output streams (beep, sale complete) are a counter and an event,
-#     printed by observers.
-# Before triggers, each fold read a merge of tagged events, the price
-# capture remembered the count of starts it last saw, the keypad
-# remembered the id of the last key (every pulse re-ran it on that key),
-# and sale needed a NO_SALE value (see ANALYSIS.md).
+# Here the modules are components (a def holding reactive definitions,
+# instantiated at top level): life_cycle (LifeCycle and the point of
+# sale's lock), fill (Fill: liters, the price captured at the start,
+# dollars) and keypad_preset (Keypad and Preset together: the keypad's
+# gate reads keypadActive, which Preset computes from the keypad's own
+# value, a CellLoop in Sodium; a component can't loop to another one, so
+# the two are one, and the keypad's fold computes it from its own
+# previous value, as Sodium's snapshot of the loop sees the old value).
+# Their inputs are parameters, their outputs the return value; the
+# point of sale's notification and the outputs are at top level. Each
+# fold is a definition with triggers: recomputed only when one of its
+# events fires, reading the rest as snapshots, with the events that
+# didn't fire reading as None. Before components and triggers, this was
+# one flat program, with tagged merges, an id remembered to capture the
+# price, a keypad remembering its last key and a NO_SALE value (see
+# ANALYSIS.md).
 
 # ---- inputs
 nozzle1:
@@ -53,7 +48,7 @@ price1 : 2.0
 price2 : 2.5
 price3 : 3.0
 
-# ---- life cycle and point of sale: IDLE -> FILLING -> POS -> IDLE
+# ---- LifeCycle and the point of sale's lock: IDLE -> FILLING -> POS -> IDLE
 def phase_step(p, nozzles, cleared):
     for e in nozzles:
         if e.up and p.phase == "IDLE":
@@ -66,26 +61,28 @@ def phase_step(p, nozzles, cleared):
     return p
 
 P0 = struct(phase = "IDLE", fuel = 0, flowing = 0, starts = 0, ends = 0)
-pos on nozzle1, nozzle2, nozzle3, clear_sale: phase_step(pos if pos else P0,
-    [n for n in [nozzle1 ?? False, nozzle2 ?? False, nozzle3 ?? False] if n], clear_sale ?? False)
-st : pos ?? P0
 
-# ---- fill: liters, captured price, dollars
+def life_cycle(nozzle1, nozzle2, nozzle3, clear_sale):
+    pos on nozzle1, nozzle2, nozzle3, clear_sale: phase_step(pos if pos else P0,
+        [n for n in [nozzle1 ?? False, nozzle2 ?? False, nozzle3 ?? False] if n], clear_sale ?? False)
+    return pos ?? P0
+
+# ---- Fill: liters, the price captured at the start, dollars
 def meter(total, pulses, cleared):
     return (0 if cleared else total) + (pulses.n if pulses else 0)
-
-total on pulses, clear_sale: meter(total if total else 0, pulses ?? False, clear_sale ?? False)
-liters : (total ?? 0) * calibration
 
 def price_of(fuel, p1, p2, p3):
     return p1 if fuel == 1 else p2 if fuel == 2 else p3 if fuel == 3 else 0.0
 
-starts : st.starts
-fill_price on starts: price_of(st.fuel, price1, price2, price3)      # capturePrice
-price : fill_price ?? 0.0
-dollars : liters * price
+def fill(pulses, clear_sale, calibration, price1, price2, price3, lc):
+    total on pulses, clear_sale: meter(total if total else 0, pulses ?? False, clear_sale ?? False)
+    liters : (total ?? 0) * calibration
+    starts : lc.starts
+    fill_price on starts: price_of(lc.fuel, price1, price2, price3)      # capturePrice
+    price : fill_price ?? 0.0
+    return struct(liters = liters, price = price, dollars = liters * price)
 
-# ---- keypad and preset
+# ---- Keypad and Preset
 def speed_of(preset, price, dollars, liters):
     if preset == 0 or price == 0.0:
         return "FAST"
@@ -109,18 +106,25 @@ def key_step(k, key, cleared, active):
     return struct(value = x10 + int(key.key), beeps = k.beeps + 1)
 
 K0 = struct(value = 0, beeps = 0)
-kp on keypad, clear_sale: key_step(kp if kp else K0, keypad ?? False, clear_sale ?? False,
-    keypad_active_of(st.flowing, speed_of(kp.value if kp else 0, price, dollars, liters)))
-keys : kp ?? K0
-speed : speed_of(keys.value, price, dollars, liters)
-keypad_active : keypad_active_of(st.flowing, speed)
+
+def keypad_preset(keypad, clear_sale, lc, fl):
+    kp on keypad, clear_sale: key_step(kp if kp else K0, keypad ?? False, clear_sale ?? False,
+        keypad_active_of(lc.flowing, speed_of(kp.value if kp else 0, fl.price, fl.dollars, fl.liters)))
+    keys : kp ?? K0
+    speed : speed_of(keys.value, fl.price, fl.dollars, fl.liters)
+    return struct(value = keys.value, beeps = keys.beeps, speed = speed)
+
+# ---- the pump
+lc : life_cycle(nozzle1, nozzle2, nozzle3, clear_sale)
+fl : fill(pulses, clear_sale, calibration, price1, price2, price3, lc)
+ke : keypad_preset(keypad, clear_sale, lc, fl)
 
 def delivery_of(flowing, speed):
     if not flowing or speed == "STOPPED":
         return "OFF"
     return speed + str(flowing)
 
-delivery : delivery_of(st.flowing, speed)
+delivery : delivery_of(lc.flowing, ke.speed)
 
 # ---- outputs
 def fmt2(x):                  # "%.2f": the % operator has no %f here
@@ -133,13 +137,13 @@ def price_lcd(fuel, active, fill_price, idle):
         return fmt2(fill_price) if active == fuel else ""
     return fmt2(idle)
 
-lcds : [price_lcd(1, st.fuel, price, price1), price_lcd(2, st.fuel, price, price2), price_lcd(3, st.fuel, price, price3)]
-print("delivery %s | preset %d | $%s | %sL | prices %s" % (delivery, keys.value, fmt2(dollars), fmt2(liters), lcds))
+lcds : [price_lcd(1, lc.fuel, fl.price, price1), price_lcd(2, lc.fuel, fl.price, price2), price_lcd(3, lc.fuel, fl.price, price3)]
+print("delivery %s | preset %d | $%s | %sL | prices %s" % (delivery, ke.value, fmt2(fl.dollars), fmt2(fl.liters), lcds))
 
 clears on clear_sale: clears + 1
-beeps : keys.beeps + (clears ?? 0)  # sBeep: NotifyPointOfSale's orElse the keypad's
+beeps : ke.beeps + (clears ?? 0)  # sBeep: NotifyPointOfSale's orElse the keypad's
 print("beep", beeps)
 
-ends : st.ends
-sale on ends: struct(fuel = st.fuel, price = price, dollars = dollars, liters = liters)   # sSaleComplete
+ends : lc.ends
+sale on ends: struct(fuel = lc.fuel, price = fl.price, dollars = fl.dollars, liters = fl.liters)   # sSaleComplete
 print("sale complete: fuel %d, %sL at %s = $%s" % (sale.fuel, fmt2(sale.liters), fmt2(sale.price), fmt2(sale.dollars))) if (sale ?? False) else None

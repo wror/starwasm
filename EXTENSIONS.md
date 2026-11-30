@@ -94,7 +94,8 @@ standard input.
   - Functions (defs and lambdas, at any depth) may not refer to a reactive
     variable: they get reactive values as arguments, so what a computation
     depends on is visible at top level. A parameter or local of the same
-    name is fine.
+    name is fine. (A def holding reactive definitions is a component, not
+    a function: see "Components" below.)
   - At top level, a reactive variable may be read only in a reactive
     definition or in an expression statement (not in `w = x + 1`, a
     default value, an `if` or a loop: those would run once and silently go
@@ -653,6 +654,48 @@ standard input.
     (`_infer_reactive`), host/repl_core.mjs (`reactiveDefs`),
     serve/serve.star (`analyze`). Tests: tests/extensions/reactive_on.star,
     reactive_on_err_*.star.
+- Components: a `def` whose body holds reactive definitions is a
+  component, a piece of reactive logic that the program instantiates as
+  many times as it likes, each instance with its own state:
+
+      def spinner(plus, minus, init = 0):
+          value on plus, minus: (value if value else init) + (1 if plus ?? False else 0) - (1 if minus ?? False else 0)
+          text : "[%d]" % (value ?? init)
+          return struct(value = value ?? init, text = text)
+
+      s1 : spinner(plus1, minus1)
+      s2 : spinner(plus2, minus2, init = 10)
+      print(s1.text, s2.text)
+
+  - An instance is a top-level reactive definition whose value is a call
+    of the component, `name : component(args)`. It is expanded where it
+    stands, at compile time: each of the component's definitions `x`
+    becomes the instance's reactive variable `name.x` (a name the program
+    can't write, so instances never clash; it shows in errors and in the
+    type checker's output), and `name` itself is the value of the
+    component's `return` (read as fields: `s1.text`).
+  - The arguments replace the parameters wherever the component reads
+    them: a reactive variable given is read by reference (a dependency,
+    or a trigger); any other expression is evaluated where the
+    parameter is read; a parameter with a default may be left out. A
+    parameter used as a trigger (`on plus`) must be given a reactive
+    variable. Names bound inside the component (a comprehension's, a
+    lambda's) aren't replaced, and a name that is neither a parameter nor
+    the component's is the program's (a reactive variable or a global).
+  - A component may instantiate components (`sp : spinner(plus, minus)`
+    inside `labeled`: `l1.sp.value`), but not itself.
+  - The body is reactive definitions (lone ones, with or without
+    triggers, struct blocks, instances) and ends with `return <outputs>`;
+    a docstring may come first. No relations, no other statements; the
+    parameters are named (no `*args`). A component isn't a function: it
+    can only be instantiated, not called (else "component c can only be
+    instantiated by a top-level reactive definition").
+  - For now components are defined in the main file only, and instances
+    are static (the program's graph is still fixed when it compiles).
+  - Code: compiler/ext/component.star (`expand_components`, run first by
+    reactive.star's `transform`, and by the type checker's
+    `check_module`). Tests: tests/extensions/reactive_component.star,
+    reactive_component_err_*.star.
 - Errors during an update: by default (contagious None, below, is on in a
   program with reactive variables) an error doesn't stop the program: it
   is printed with its traceback on stderr, and what failed gives a None
