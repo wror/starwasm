@@ -7,7 +7,7 @@
 # (takeUntil): it exists only while dragging, so it can assume it is.
 #
 # Here the drag logic is a component, instantiated while a shape is
-# held (`dr : drag(...) while held ?? False`): it exists only while
+# held (`dr while held ?? False: drag(...)`): it exists only while
 # dragging, begins fresh on each mouse-down over a shape, and needs no
 # "am I dragging?" check, as with flatMapLatest. Released, it ends; the
 # document takes what it was just before the release (a forward
@@ -32,7 +32,8 @@ DOC = [struct(id = "cat", x = 50, y = 50, w = 70, h = 80), struct(id = "dog", x 
 
 # the document: on a release, what the drag made of it (dr: below, as it
 # was before the release)
-released on mouse: dr.doc if mouse.kind == "up" and (dr ?? False) else None
+NO_DRAG = struct(id = "", doc = [])
+released on mouse: (dr ?? NO_DRAG).doc if mouse.kind == "up" and (dr ?? NO_DRAG).id else None
 doc : released ?? DOC
 
 # a press on a shape grabs it; a release lets it go
@@ -43,10 +44,10 @@ def drag(mouse, base, id, x0, y0):
     """The drag of shape id, grabbed at (x0, y0): it exists only while
     dragging, so it can assume it is."""
     moved on mouse: shift(base, id, mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else None
-    return struct(id = id, doc = moved ?? base)
+    return struct(id = id ?? "", doc = moved ?? base)
 
-dr : drag(mouse, doc, grab.id, grab.x0, grab.y0) while held ?? False
-
-shown : dr.doc if dr ?? False else doc
-dragging : dr.id if dr ?? False else ""
+dr while held ?? False: drag(mouse, doc, grab.id, grab.x0, grab.y0)
+d : dr ?? NO_DRAG
+shown : d.doc if d.id else doc
+dragging : d.id
 print("doc:", ["%s@%d,%d" % (s.id, s.x, s.y) for s in shown], "| dragging:", repr(dragging))

@@ -27,7 +27,7 @@ def expand_components(stmts):
         if s["kind"] == "def" and _is_component(s):
             comps[s["name"]] = s
     if not comps:
-        errors = [(s["whilepos"], "only an instance of a component can have a condition (name : component(...) while cond)")
+        errors = [(s["whilepos"], "only an instance of a component can have a condition (name while cond: component(...))")
                   for s in stmts if s["kind"] == "reactive" and s.get("while") != None]
         return stmts, errors
     errors = []
@@ -44,7 +44,7 @@ def expand_components(stmts):
             out.extend(_instantiate(s["name"], s["value"], comps, s["pos"], [], errors, None, s.get("while")))
             continue
         if s["kind"] == "reactive" and s.get("while") != None:
-            errors.append((s["whilepos"], "only an instance of a component can have a condition (name : component(...) while cond)"))
+            errors.append((s["whilepos"], "only an instance of a component can have a condition (name while cond: component(...))"))
             continue
         _no_calls(s, comps, errors)
         out.append(s)
@@ -77,7 +77,7 @@ def _check_body(c, comps, errors):
             if s.get("relation", False):
                 errors.append((s["pos"], "a component (" + c["name"] + ") can't define a relation: only lone reactive variables"))
             if s.get("while") != None and _component_of(s["value"], comps) == None:
-                errors.append((s["whilepos"], "only an instance of a component can have a condition (name : component(...) while cond)"))
+                errors.append((s["whilepos"], "only an instance of a component can have a condition (name while cond: component(...))"))
             continue
         if k == "return" and i == len(body) - 1 and s["value"] != None:
             continue
@@ -133,7 +133,7 @@ def _bind(c, call, errors):
 def _instantiate(inst, call, comps, posn, stack, errors, guard = None, cond = None):
     """The statements of instance inst of component call["fn"]: its
     definitions renamed under inst, then inst : <its return value>. With a
-    condition (`inst : c(...) while cond`), first the instance's guard,
+    condition (`inst while cond: c(...)`), first the instance's guard,
     inst.(while), and each definition says it is guarded: it exists only
     while the guard is True (ext/reactive.star). guard: the guard of the
     instance that this one is part of, if any (a nested instance's guard

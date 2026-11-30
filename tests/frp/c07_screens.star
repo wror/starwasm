@@ -9,7 +9,7 @@
 # means holding on to its scene cell.
 #
 # The game is a component, instantiated while its screen or the pause
-# screen shows (`game : game_screen(...) while ...`): leaving it for the
+# screen shows (`game while ...: game_screen(...)`): leaving it for the
 # title ends it, and Play begins a new one, with fresh state (Sodium's
 # switch to new logic); pausing keeps it (it is held, as the book's pause
 # screen holds the game's scene) but stops its clock (it is given whether
@@ -38,10 +38,12 @@ def nav(s, k, over):
         return "game" if k == "resume" else None
     return None               # input for another screen: ignored (gated)
 
-screen on input: nav(screen if screen else "title", input.kind, game.over if game ?? False else False)   # (game: below)
+NO_GAME = struct(score = 0, over = False)
+screen on input: nav(screen if screen else "title", input.kind, (game ?? NO_GAME).over)   # (game: below)
 sc : screen ?? "title"
-game : game_screen(input, sc == "game") while sc in ("game", "pause")
+game while sc in ("game", "pause"): game_screen(input, sc == "game")
 prefs on input: sorted(set(prefs if prefs else []) ^ set([input.option])) if sc == "prefs" and input.kind == "toggle" else None
 
-shown : "over" if (game.over if game ?? False else False) else sc
-print("screen:", shown, "| score", game.score if game ?? False else 0, "| prefs", prefs ?? [])
+g : game ?? NO_GAME
+shown : "over" if g.over else sc
+print("screen:", shown, "| score", g.score, "| prefs", prefs ?? [])

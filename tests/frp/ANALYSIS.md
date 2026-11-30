@@ -920,7 +920,7 @@ c06_line_stretch); a definition with a trigger is a promise
 
 ## Since then: conditional instances
 
-`name : component(args) while cond` (EXTENSIONS.md, "Components") is an
+`name while cond: component(args)` (EXTENSIONS.md, "Components") is an
 instance that exists only while cond holds: when cond becomes true it
 begins with fresh state, and while it's false nothing in it is computed
 and it reads as None. That's Sodium's switch over a known set of logic,

@@ -6,8 +6,8 @@
 # screen = Cell.switchC(selected).
 #
 # Each channel is a component (a decoder of its feed, counting the
-# frames it decodes), instantiated while it is selected (`ch1 :
-# channel(one) while button.channel == 1`): only the selected channel's
+# frames it decodes), instantiated while it is selected (`ch1 while
+# button.channel == 1: channel(one)`): only the selected channel's
 # logic exists and runs, as with switchC, so the frames of a channel not
 # shown cost nothing (below, two's frames while one is shown aren't
 # decoded), and a channel begins afresh when selected. The screen shows
@@ -25,8 +25,8 @@ def channel(feed):
     decoded on feed: (decoded if decoded else 0) + 1
     return struct(image = feed, frames = decoded ?? 0)
 
-ch1 : channel(one) while button.channel == 1
-ch2 : channel(two) while button.channel == 2
+ch1 while button.channel == 1: channel(one)
+ch2 while button.channel == 2: channel(two)
 screen : (ch1.image if ch1 ?? False else ch2.image if ch2 ?? False else fuzz)
-frames : [ch1.frames if ch1 ?? False else "-", ch2.frames if ch2 ?? False else "-"]
+frames : [str(ch1.frames) if ch1 ?? False else "-", str(ch2.frames) if ch2 ?? False else "-"]
 print("screen:", screen, "| frames decoded by channel 1, 2:", frames)

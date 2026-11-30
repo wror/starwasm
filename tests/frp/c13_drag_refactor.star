@@ -50,7 +50,7 @@ p : pending ?? NONE_P
 # Dragging: started once the mouse has moved THRESHOLD from where it was
 # pressed; the drop, on mouse-up, moves the element where it was dragged
 # to (dragging as it was before the mouse-up: a forward reference)
-drop on mouse: moved(dragging.elt, dragging.x - dragging.x0, dragging.y - dragging.y0) if mouse.kind == "up" and (dragging ?? NONE_D).active else None
+drop on mouse: moved((dragging ?? NONE_D).elt, (dragging ?? NONE_D).x - (dragging ?? NONE_D).x0, (dragging ?? NONE_D).y - (dragging ?? NONE_D).y0) if mouse.kind == "up" and (dragging ?? NONE_D).active else None
 
 def follow(d, p, m):
     if m.kind == "up":

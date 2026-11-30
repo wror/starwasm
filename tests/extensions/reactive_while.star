@@ -1,4 +1,4 @@
-# Conditional instances: `name : component(args) while cond` is an
+# Conditional instances: `name while cond: component(args)` is an
 # instance that exists only while cond holds. When cond becomes true it
 # begins with fresh state (its definitions computed anew, its triggers
 # unfired); while cond is false nothing in it is computed, and it reads
@@ -17,5 +17,5 @@ def dragging(mouse, x0, y0):
     pos : ((mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (0, 0))
     return struct(moves = moves ?? 0, by = pos)
 
-d : dragging(mouse, down_at[0], down_at[1]) while pressed ?? False
+d while pressed ?? False: dragging(mouse, down_at[0], down_at[1])
 print("drag:", d ?? "(not dragging)")

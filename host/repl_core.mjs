@@ -141,7 +141,8 @@ function looksLikeStatement(src) {
 }
 
 // Reactive definitions in Starlark text: `name : ...` (or `a name :` /
-// `an name :` / `a name when cond :`, a relation; or `name on t1, t2 :`)
+// `an name :` / `a name when cond :`, a relation; or `name on t1, t2 :`,
+// or `name while cond :`)
 // starting a top-level statement (a line at column
 // 0, outside brackets and strings). Returns [{name, rest, relation}], rest
 // being the text of the definition after its name.
@@ -170,7 +171,8 @@ function reactiveDefs(text) {
     const m = /^(an?[ \t]+)?([A-Za-z_]\w*)[ \t]*:/.exec(stmt) ??
       /^(an?[ \t]+)([A-Za-z_]\w*)(?=[ \t]+when\b)[^\n]*:[ \t]*(?:#[^\n]*)?(?=\n|$)/.exec(stmt) ??
       // (`name on t1, t2: ...`: a definition with triggers, not a relation)
-      /^(?:)([A-Za-z_]\w*)(?=[ \t]+on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*[ \t]*:)/.exec(stmt)?.reduce((a, x, i) => (i === 1 ? a.push(undefined, x) : a.push(x), a), []);
+      // (or `name while cond: component(args)`: a conditional instance)
+      /^(?:)([A-Za-z_]\w*)(?=[ \t]+(?:on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*[ \t]*:|while\b[^\n]*:))/.exec(stmt)?.reduce((a, x, i) => (i === 1 ? a.push(undefined, x) : a.push(x), a), []);
     if (m && !NOT_NAMES.has(m[2])) defs.push({ name: m[2], rest: stmt.slice((m[1] ?? "").length + m[2].length), relation: m[1] !== undefined });
   });
   return defs;

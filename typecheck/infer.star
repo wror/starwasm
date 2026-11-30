@@ -193,7 +193,15 @@ def check_module(st, path, from_ctx = None):
 
     fc = {"scope": scope, "ret": None, "narrow": {}, "mod": mod, "def": None}
     declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, "")
-    infer_block(st, fc, stmts)
+    # a variable with triggers, or part of a conditional instance, may be
+    # None: so its type says before anything reads it (a forward reference
+    # may be inferred before the definition)
+    for s in stmts:
+        if s["kind"] == "reactive" and (s.get("on") != None or s.get("guard") != None):
+            b = scope["vars"].get(s["name"])
+            if b != None and b["kind"] == "var":
+                unify(st, b["type"], mk_opt(_fresh(st, fc)), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+    infer_block(st, fc, _forward_order(stmts))
     finish_scope(st, scope)
     if st["pb"] != None:
         _grpc_outputs(st, fc, scope)
@@ -856,6 +864,45 @@ def _forget(fc, stmts):
 
 # ---------------------------------------------------------------- statements
 
+def _forward_order(stmts):
+    """stmts, in the order to infer them: a definition with triggers that
+    reads a reactive variable defined later (a forward reference: its value
+    before the update) moves to just after the last such definition, so
+    that what it reads has its type first (else `x ?? False`, x not yet
+    inferred, would make x a bool)."""
+    at = {}
+    reads = []  # what each statement reads
+    for i, s in enumerate(stmts):
+        if s["kind"] == "reactive":
+            at[s["name"]] = i
+        uses = []
+        if s["kind"] == "reactive":
+            free_names(s["value"], {}, uses)
+        elif s["kind"] == "expr":
+            free_names(s["x"], {}, uses)
+        reads.append({u["id"]: True for u in uses})
+    after = {}  # index -> the statements to infer just after it
+    out = []
+    for i, s in enumerate(stmts):
+        last = -1
+        if s["kind"] == "reactive" and s.get("on") != None:
+            for n in reads[i]:
+                j = at.get(n, -1)
+                if j > i and j > last:
+                    last = j
+            # (not past a statement that reads it: that one would see its
+            # type unknown; in a cycle, some type must come first)
+            for k in range(i + 1, last + 1):
+                if reads[k].get(s["name"], False):
+                    last = -1
+                    break
+        if last > i:
+            after.setdefault(last, []).append(s)
+            continue
+        out.append(s)
+        out.extend(after.get(i, []))
+    return out
+
 def infer_block(st, fc, stmts):
     for s in stmts:
         infer_stmt(st, fc, s)
@@ -1258,9 +1305,15 @@ def _infer_reactive(st, fc, s):
         # name itself, a self-reference, reads its previous value (or the
         # identity), never that None: its type without None (own)
         rfc["narrow"] = dict(fc["narrow"])
-        for tr in s["on"] if len(s["on"]) > 1 else []:  # (a lone trigger has always fired)
+        for tr in s["on"]:
             if tr["id"] != s["name"] and _find(fc["scope"], tr["id"]) != None:
-                rfc["narrow"][tr["id"]] = mk_opt(lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]}))
+                tt = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
+                if len(s["on"]) > 1:
+                    rfc["narrow"][tr["id"]] = mk_opt(tt)
+                else:
+                    # a lone trigger has always fired: never None here
+                    stripped = _strip_opt(tt)
+                    rfc["narrow"][tr["id"]] = stripped if stripped != None else tt
         own = _fresh(st, fc)
         rfc["narrow"][s["name"]] = own
     if s.get("when") != None:
@@ -1280,7 +1333,8 @@ def _infer_reactive(st, fc, s):
             t = _committed(st, s["value"], t)
         st.setdefault("committed", []).append(t)  # (_pin_committed)
     if own != None:
-        flow_report(st, t, own, _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+        # (a None as its value is "no event": it keeps its value)
+        flow_report(st, t, mk_opt(own), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
         t = mk_opt(own)  # None until a trigger fires
     if s.get("guard") != None:
         t = mk_opt(t)  # part of an instance with a condition: None while it doesn't exist

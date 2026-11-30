@@ -10,8 +10,8 @@
 # referenced, and dropping the reference (or the unlisten() returned by
 # listen) ends it. Here nothing is registered, so nothing leaks; and a
 # part of the program that should stop (a dialog closed) is a component
-# instantiated while it is wanted (`dialog : view(price) while not
-# closed`): closed, it ends, and nothing in it is computed any more (its
+# instantiated while it is wanted (`dialog while not closed:
+# view(price)`): closed, it ends, and nothing in it is computed any more (its
 # count of recomputations stops). Before conditional instances, it was
 # guarded by state and still recomputed on every change of what it read
 # (see ANALYSIS.md).
@@ -24,5 +24,5 @@ def view(price):
     computed on price: (computed if computed else 0) + 1
     return struct(text = text, computed = computed ?? 0)
 
-dialog : view(price) while not closed
-print(dialog.text if dialog ?? False else "(closed)", "- computed", dialog.computed if dialog ?? False else "no more", "times")
+dialog while not closed: view(price)
+print(dialog.text if dialog ?? False else "(closed)", "- computed", str(dialog.computed) if dialog ?? False else "no more", "times")

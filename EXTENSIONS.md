@@ -736,12 +736,12 @@ standard input.
     parameters are named (no `*args`). A component isn't a function: it
     can only be instantiated, not called (else "component c can only be
     instantiated by a top-level reactive definition").
-  - Conditional instances: `name : component(args) while cond` is an
+  - Conditional instances: `name while cond: component(args)` is an
     instance that exists only while cond holds (Sodium's switch over a
     known set of logic: flatMapLatest's "removing invalid states", a
     game's screens, a TV's channels):
 
-        d : dragging(mouse, down_at[0], down_at[1]) while pressed ?? False
+        d while pressed ?? False: dragging(mouse, down_at[0], down_at[1])
         print("drag:", d ?? "(not dragging)")
 
     When cond becomes true, the instance begins with fresh state: its
@@ -755,7 +755,11 @@ standard input.
     evaluated while it exists (`down_at[0]` above needn't make sense
     otherwise). cond is held in a variable of its own, `name.(while)`
     (`bool(cond) ?? False`); a conditional instance inside a component
-    exists while both conditions hold. To keep an instance's state while
+    exists while both conditions hold. (The condition goes before the
+    colon, as `on` and a relation's `when` do; `while` because it bounds
+    the instance's life, state included: a relation's `when` instead
+    picks the members an update applies to, and the others keep their
+    values.) To keep an instance's state while
     it isn't shown (a paused game), keep it alive (`while screen in
     ("game", "pause")`) and give it what it needs to know (`active =
     screen == "game"`). Only an instance can have a condition. The types

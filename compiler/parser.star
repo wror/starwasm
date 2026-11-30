@@ -34,7 +34,9 @@
 #                              implicit_id: True if no field is "id";
 #                              relation: True for `a name:` / `an name:`;
 #                              when: the condition of `a name when cond:`
-#                              (else absent)
+#                              (else absent); on: the triggers of
+#                              `name on t1, t2: ...`; while: the condition
+#                              of `name while cond: component(args)`
 
 # A port of starlark-go's parser (go.starlark.net/syntax/parse.go): the same
 # grammar, error messages and positions. Assignment targets and parameter
@@ -189,6 +191,8 @@ def parse_stmt(p, out):
         out.append(parse_struct_def(p, True, article))
     elif k == "name" and starts_on_def(p):
         out.append(parse_on_def(p))
+    elif k == "name" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "while":
+        out.append(parse_while_def(p))
     elif (k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and p["i"] + 2 < len(p["toks"]) and
           p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 2]["kind"] == "name" and p["toks"][p["i"] + 2]["val"] == "on"):
         error_at(p, p["toks"][p["i"] + 2], "a relation can't have triggers (on): only a lone reactive variable")
@@ -263,6 +267,24 @@ def parse_on_def(p):
         n["value"] = parse_struct_block(p, t)
         n["implicit_id"] = len([a for a in n["value"]["args"] if a["name"] == "id"]) == 0
         return n
+    consume(p, ":")
+    n["value"] = parse_expr(p, False)
+    if tok(p) != "eof":
+        consume(p, "newline")
+    return n
+
+def parse_while_def(p):
+    """`name while cond : component(args)`: an instance of a component that
+    exists only while cond holds (extension: reactive variables; see
+    compiler/ext/component.star)."""
+    t = advance(p)
+    n = node("reactive", t)
+    n["name"] = t["val"]
+    n["whilepos"] = pos(advance(p))  # while
+    n["while"] = parse_test(p)
+    n["colon"] = pos(peek(p))
+    if starts_struct_block(p, -1):
+        error_here(p, "an instance with a condition is `name while cond: component(args)`, not a struct block")
     consume(p, ":")
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
@@ -444,10 +466,7 @@ def parse_small_stmt(p):
         n["colon"] = pos(colon)
         n["value"] = parse_expr(p, False)
         if tok(p) == "while":
-            # `name : component(args) while cond`: an instance that exists
-            # only while cond holds (compiler/ext/component.star)
-            n["whilepos"] = pos(advance(p))
-            n["while"] = parse_test(p)
+            error_here(p, "a condition goes before the colon: " + x["id"] + " while cond: component(args)")
         return n
     n = node("expr", t)
     n["x"] = x
