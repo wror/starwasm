@@ -1,4 +1,4 @@
-# frp: 8.4 workaround
+# frp: 8.4 direct
 # updates and value (8.4, listings 8.4, 8.5): Operational.updates(x)
 # is a stream of x's steps (not its current value); value(x) fires
 # once with the current value, then the steps (listing 8.5 shows the
@@ -7,11 +7,12 @@
 #
 # Every observer is value(x) in a transaction: it runs with the current
 # value on the first run (so listing 8.5's trap can't happen), then
-# after each step. updates(x) needs a guard that skips the first run (a
-# counter of x's steps). Unlike Sodium, a computed variable's steps are
-# only real changes (equal values are filtered, which Sodium leaves to
-# calm, chapter 12); an assigned variable steps on every assignment.
+# after each step. updates(x) is a definition with x as its trigger:
+# it fires on each step, not on the first run. (Unlike Sodium, a
+# computed variable's steps are only real changes; an assigned one, as
+# here, steps on every assignment.) (Before triggers, updates needed a
+# counter to skip the first run: see ANALYSIS.md.)
 x : 1
 print("value:", x)
-steps : steps + 1 if x or not x else 0     # (reads x: counts its steps)
-print("updates:", x) if steps > 1 else None
+updates on x: x
+print("updates:", updates) if (updates ?? False) else None

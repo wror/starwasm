@@ -1,22 +1,20 @@
-# frp: 2.9.4 workaround
+# frp: 2.9.4 direct
 # Does snapshot see the new value or the old value (2.9.4)? In Sodium, an
 # event that both updates cell A (through hold) and snapshots it sees A's
 # value from before the transaction: hold's updates are made at its
 # end.
 #
-# In starwasm a definition sees the values of this transaction:
-# everything above it in the program is already recomputed. Only a
-# self-reference sees the previous value. So below, the click updates
-# count, and `seen` (which reads count) sees the new count, where a
-# Sodium snapshot would see the old one. To get the old value, keep it:
-# `before` holds count's value from before the click, using the same
-# trick as c02_translate (a field remembering the click's id).
+# In starwasm a definition sees the values of this transaction: what is
+# above it in the program is already recomputed. A definition with
+# triggers can read a variable defined below it, and then gets its value
+# from before the update (a forward reference): the order of the
+# definitions chooses. Below, the click updates count; `seen` (above
+# count) sees the old count, as Sodium's snapshot does, and `after`
+# (below it) the new one. (Before forward references, the old value had
+# to be kept by hand: see ANALYSIS.md.)
 click:
-    clicked: False
-count : count + (1 if click.clicked else 0)
-seen : "count %d" % count     # Sodium's snapshot would give count - 1
-history:
-    at: click.id
-    before: history.now if history.now else 0
-    now: count
-print("seen:", seen, "| before the click:", history.before)
+    clicked: True
+seen on click: count          # (count: below, before this click)
+count on click: (count if count else 0) + 1
+after on click: count
+print("before the click:", seen ?? 0, "| after:", after ?? 0)

@@ -1,20 +1,22 @@
-# frp: 9.4 gap
+# frp: 9.4 direct
 # Measuring time (9.4, listing 9.7): a periodic timer firing every 1000
 # ms, alongside "main" events sent about every 990 ms; each prints the
 # time. Sodium's TimerSystem lets FRP logic ask for an alarm at a future
 # time (periodic() holds the next alarm time), and the system fires it
 # then: "1000 timer", "2000 timer", ... interleaved with the main events.
 #
-# starwasm can't ask for an alarm. The host sends inputs, and the program
-# can only notice that a period has passed when the next input arrives
-# (here, each main event, with its time). So the timer fires late (at the
-# next main event: "1013 timer" instead of 1000), and never at all if no
-# input comes. Timing has to be the host's job.
+# The program declares `time` and defines `alarm`, the next tick's time;
+# the runtime fires each alarm at exactly its time, before an input that
+# moves time past it, so the output is the book's. (Here the host is the
+# test's input: each main event comes with its time; bin/starserve sends
+# real time.) Before time, the timer could only notice a period had passed
+# at the next input: "1013 timer" (see ANALYSIS.md).
+time : 0
 main:
-    t: 0
+    n: 0
 PERIOD = 1000
-alarm:
-    next: PERIOD if not alarm.next else (alarm.next + PERIOD if main.t >= alarm.next else alarm.next)
-    fired: main.t >= (alarm.next if alarm.next else PERIOD)
-print("%d timer (due %d)" % (main.t, alarm.next - PERIOD)) if alarm.fired else None
-print("%d main" % main.t) if main.id > 1 else None
+ticks on time: (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * PERIOD else None
+alarm : ((ticks ?? 0) + 1) * PERIOD
+print("%d timer" % (ticks * PERIOD)) if ticks ?? False else None
+seen on main: time
+print("%d main" % seen) if (seen ?? -1) >= 0 else None

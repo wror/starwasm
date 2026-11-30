@@ -1,4 +1,4 @@
-# frp: 6.6 gap
+# frp: 6.6 direct
 # Autocomplete (listing 6.13): look the text up on a server when the
 # user stops typing for 100 ms (debounce) or presses Tab, but not if it
 # is the same text as last time (calm); show the results in a pop-up
@@ -12,15 +12,15 @@
 #     calls: a relation Lookup_call (each new member is a call) and the
 #     reply relation Lookup_reply (here given on standard input, as the
 #     server would).
-# The gap is time: there is no clock and no timer, so debounce can't be
-# written. The host has to send the "idle" event itself (idle below);
-# the program can only react to it. RxJS's debounce(100), Sodium's
-# periodic timers (chapter 9) have no equivalent.
+#   - debounce: the program declares `time` and asks for an alarm 100 ms
+#     after the last key (alarm); idle fires when that time comes with
+#     no other key in between. The runtime fires the alarm at exactly its
+#     time (here the input gives the times; bin/starserve sends real
+#     time). Before time, the host had to send the "idle" event itself
+#     (see ANALYSIS.md).
 key:                          # a key press, and the field's text after it
     code: 0                   # 9 Tab, 13 Enter, 27 Esc, else typing
     text: ""
-idle:                         # from the host: no key for 100 ms (debounce)
-    n: 0
 picked:                       # a city picked in the pop-up
     city: ""
 a Lookup_reply:               # from the server (here: standard input)
@@ -30,11 +30,19 @@ a Details_reply:
     city: ""
     info: ""
 
+# debounce: idle fires 100 ms after the last key, if no key came since
+time : 0.0
+DEBOUNCE = 0.1
+last_key on key: time
+idle on time: time if time >= last_key + DEBOUNCE and (idle if idle else -1.0) < last_key else None
+alarm : ((last_key + DEBOUNCE) if (idle ?? -1.0) < last_key else None) ?? None
+
 ev : key ?? picked ?? idle
 text : ev.text if ev == key else (ev.city if ev == picked else (text if text else ""))
 
 # what to look up: the text when idle or on Tab, calmed
-query : text if (ev == idle or (ev == key and ev.code == 9)) and text else (query if query else "")
+idle_at : idle ?? -1.0        # (None until the first pause)
+query : text if (ev == idle_at or (ev == key and ev.code == 9)) and text else (query if query else "")
 a Lookup_call:
     q: query
 print("lookup", repr(Lookup_call[-1].q)) if Lookup_call else None

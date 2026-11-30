@@ -47,9 +47,9 @@ consequences of having no stream type come up again and again below.
 | c01_airline | 1.12, flight booking | direct |
 | c01_plague1_order | B.1, unpredictable order | direct |
 | c01_plague2_first | B.2, missed first event | direct |
-| c01_plague3_state | B.3, messy state | direct (with `on`; was workaround) |
+| c01_plague3_state | B.3, messy state | direct (was workaround) |
 | c01_plague45_threads_leaks | B.4 and B.5, threads and leaks | workaround |
-| c01_plague6_recursion | B.6, accidental recursion | direct (compile error) |
+| c01_plague6_recursion | B.6, accidental recursion | direct |
 
 - **Lift** (airline): a definition reading two variables, `valid : dep <=
   ret`, is the book's `lift`, with less ceremony. There's no wrapper type
@@ -107,19 +107,19 @@ consequences of having no stream type come up again and again below.
 
 | Test | Section | Verdict |
 |---|---|---|
-| c02_clearfield | 2.1, clearfield (stream, map) | direct (with `on`; was workaround) |
+| c02_clearfield | 2.1, clearfield (stream, map) | direct (was workaround) |
 | c02_label_reverse | 2.5, label and reverse (cell, map on cells) | direct |
-| c02_gamechat | 2.6, gamechat (merge, orElse) | workaround |
-| c02_merge_simultaneous | 2.6.1, simultaneous events | gap |
+| c02_gamechat | 2.6, gamechat (merge, orElse) | direct (was workaround) |
+| c02_merge_simultaneous | 2.6.1, simultaneous events | direct (was gap) |
 | c02_merge_many | 2.6.2, collection variants of merge | direct |
-| c02_redgreen | 2.7, redgreen (hold) | workaround |
-| c02_translate | 2.8, translate (snapshot) | direct (with `on`; was workaround) |
+| c02_redgreen | 2.7, redgreen (hold) | direct (was workaround) |
+| c02_translate | 2.8, translate (snapshot) | direct (was workaround) |
 | c02_spinner | 2.9, spinner (accumulator, forward reference) | direct |
-| c02_snapshot_old_new | 2.9.4, does snapshot see the old value? | workaround |
+| c02_snapshot_old_new | 2.9.4, does snapshot see the old value? | direct (was workaround) |
 | c02_nonegative | 2.10, nonegative (filter) | direct |
 | c02_add | 2.11, add (lift) | direct |
 | c02_never_constant | 2.5.2 and 2.12, constant and never | gap |
-| c02_rt_read_state | 2.13, don't read outside state | direct (compile error) |
+| c02_rt_read_state | 2.13, don't read outside state | direct |
 | c02_rt_modify_state | 2.13, don't modify outside state | direct |
 | c02_rt_unique_id | 2.13, unique ID per message | direct |
 | c02_rt_split | 2.13, tuple and split | direct |
@@ -215,8 +215,8 @@ Two pitfalls found here, in starwasm itself:
 
 | Test | Section | Verdict |
 |---|---|---|
-| c03_spinner_widget | 3.1, SSpinner as a standalone widget | direct (with components; was gap) |
-| c03_form_validation | 3.2, form validation | direct (with components; was workaround) |
+| c03_spinner_widget | 3.1, SSpinner as a standalone widget | direct (was gap) |
+| c03_form_validation | 3.2, form validation | direct (was workaround) |
 
 - **No reusable reactive components.** This is the biggest structural
   gap so far. Sodium's `SSpinner` is a class: FRP logic packaged with
@@ -247,7 +247,7 @@ Two pitfalls found here, in starwasm itself:
 | Test | Section | Verdict |
 |---|---|---|
 | c04_lifecycle | 4.4, LifeCycle | direct |
-| c04_pump | 4.6 to 4.11, the complete pump | direct (with components and `on`; was workaround) |
+| c04_pump | 4.6 to 4.11, the complete pump | direct (was workaround) |
 
 - **The whole pump works**, in about 150 lines, about the size of the
   book's logic without its `Inputs`/`Outputs` boilerplate. c04_pump
@@ -310,7 +310,7 @@ Two pitfalls found here, in starwasm itself:
 
 | Test | Section | Verdict |
 |---|---|---|
-| c05_compositionality | 5.3, lack of compositionality illustrated | gap |
+| c05_compositionality | 5.3, lack of compositionality illustrated | direct (was gap) |
 
 The chapter is mostly argument (caches and the von Neumann machine,
 compositionality, immutability). Its one concrete scenario is the
@@ -333,10 +333,10 @@ checker rejects definitions that mutate what they didn't make.
 | Test | Section | Verdict |
 |---|---|---|
 | c06_connect_dots | 6.2.3, scan | direct |
-| c06_line_stretch | 6.2.4, withLatestFrom | workaround |
-| c06_select | 6.3, BehaviorSubject (and Kefir, Flapjax) | direct (with `on`; was workaround) |
+| c06_line_stretch | 6.2.4, withLatestFrom | direct (was workaround) |
+| c06_select | 6.3, BehaviorSubject (and Kefir, Flapjax) | direct (was workaround) |
 | c06_glitch | 6.4.1, glitches in combineLatest | direct |
-| c06_autocomplete | 6.6, autocomplete | gap (debounce needs time) |
+| c06_autocomplete | 6.6, autocomplete | direct (was gap) |
 
 The chapter judges RxJS by Sodium's standards, so it's a useful mirror.
 On the points where RxJS falls short, starwasm sides with Sodium, and on
@@ -453,10 +453,10 @@ a per-member definition (relations come close; see chapter 12).
 
 | Test | Section | Verdict |
 |---|---|---|
-| c08_stream_send_listen | 8.1.1, send and listen on a stream | workaround |
+| c08_stream_send_listen | 8.1.1, send and listen on a stream | direct (was workaround) |
 | c08_multi_send | 8.1.2, several sends in one transaction | gap |
 | c08_cell_send_listen | 8.1.3, send and listen on a cell | direct |
-| c08_updates_value | 8.4, updates and value | workaround |
+| c08_updates_value | 8.4, updates and value | direct (was workaround) |
 | c08_split | 8.5, split | gap |
 | c08_defer | 8.5.1, defer | workaround |
 | c08_addressing | 8.6, scalable addressing | direct |
@@ -517,9 +517,9 @@ a per-member definition (relations come close; see chapter 12).
 
 | Test | Section | Verdict |
 |---|---|---|
-| c09_fwoomph_cross | 9.2, position as a function of time | workaround |
-| c09_periodic | 9.4, measuring time: a periodic timer | gap |
-| c09_bounce | 9.4.3, the bouncing ball | workaround |
+| c09_fwoomph_cross | 9.2, position as a function of time | direct (was workaround) |
+| c09_periodic | 9.4, measuring time: a periodic timer | direct (was gap) |
+| c09_bounce | 9.4.3, the bouncing ball | direct (was workaround) |
 
 - **"Rasterizing time" works.** Definitions are functions of a `time`
   variable, and whoever sends the time samples the animation at any
@@ -595,10 +595,10 @@ A starwasm drag lands between the classic version and FRP:
 
 | Test | Section | Verdict |
 |---|---|---|
-| c11_lookup | 11.1, an I/O action: dictionary lookup, busy, errors | direct (with `on`; was workaround) |
-| c11_promise | 11.2, promises: early, late, lift | workaround |
+| c11_lookup | 11.1, an I/O action: dictionary lookup, busy, errors | direct (was workaround) |
+| c11_promise | 11.2, promises: early, late, lift | direct (was workaround) |
 | c11_map_viewer | 11.2.1 and 11.2.2, map viewer, the spark idiom | workaround |
-| c11_unit_test | 11.4, unit-testing the keypad | workaround |
+| c11_unit_test | 11.4, unit-testing the keypad | direct (was workaround) |
 
 - **I/O as the host's job** is starwasm's strongest structural match to
   the book's advice, "keep I/O out of the logic". The book's I/O action
@@ -661,11 +661,11 @@ A starwasm drag lands between the classic version and FRP:
 | Test | Section | Verdict |
 |---|---|---|
 | c12_calm | 12.1, calming | direct |
-| c12_pause | 12.2, pausing a game clock | direct (with `on`; was workaround) |
+| c12_pause | 12.2, pausing a game clock | direct (was workaround) |
 | c12_junction | 12.3, junction / client registry | workaround |
-| c12_writable_remote | 12.4, writable remote values, lens | direct (with components and `on`; was workaround) |
+| c12_writable_remote | 12.4, writable remote values, lens | direct (was workaround) |
 | c12_persistence | 12.5, persistence | direct |
-| c12_fridgets | 12.7, an FRP-based GUI system | workaround (with components; was gap) |
+| c12_fridgets | 12.7, an FRP-based GUI system | workaround (was gap) |
 
 - **calm** (12.1) is built in for computed variables (they change only
   if the value differs) and never applies to assigned ones. The book
@@ -725,7 +725,7 @@ A starwasm drag lands between the classic version and FRP:
 
 | Test | Section | Verdict |
 |---|---|---|
-| c13_drag_refactor | 13.2 to 13.5, drag-and-drop: floating element, click vs drag, refactoring | workaround |
+| c13_drag_refactor | 13.2 to 13.5, drag-and-drop: floating element, click vs drag, refactoring | direct (was workaround) |
 
 The features work: the element floats while dragged, and a click with
 a small wobble (under 5 pixels) isn't a drag. The refactoring doesn't
@@ -756,7 +756,7 @@ fold.
 | Test | Section | Verdict |
 |---|---|---|
 | c14_immutable_library | 14.2, changing to immutable data structures | direct |
-| c14_player | 14.3, streams instead of callbacks: player and controller | direct (with `on`; was workaround) |
+| c14_player | 14.3, streams instead of callbacks: player and controller | direct (was workaround) |
 
 - **Immutability** (14.2): an accum over an immutable library is a
   self-reference returning a new dict. The mutable version the book
@@ -888,7 +888,84 @@ c07_zombies can't use components (the number of characters changes at
 run time, which static instances can't do), nor can the refactoring
 scenarios (c10, c13), whose parts form a cycle and must stay one fold.
 
-## Summary: gaps and tradeoffs
+## Since then: forward references and time
+
+Two more changes (EXTENSIONS.md, "Triggers" and "Time"):
+
+- **Forward references**: in a definition with triggers, a read of a
+  variable defined later is its value from before the update, and not a
+  dependency, as Sodium's snapshot of a CellLoop. That closes loops
+  without cycles: the pump's Keypad and Preset are separate components
+  again (the keypad reads `pr.active`, the preset instance below it); the
+  refactoring chapter's DragPending, Dragging, DrawFloating and the
+  document are separate definitions (c13, now direct); a deselect reads
+  the selection before the click (c02_merge_simultaneous, c05); and the
+  order of definitions chooses whether a snapshot sees a value before or
+  after the update (c02_snapshot_old_new).
+- **Time**: a program with a source `time` and a variable `alarm` has
+  its alarms fired at exactly their time, by the runtime, before an
+  input that moves time past them; bin/starserve sends real time. The
+  book's periodic timer now prints its exact output (c09_periodic), the
+  autocomplete debounces itself (c06_autocomplete), each bounce of the
+  ball is an event at its exact time (c09_bounce), and a program can
+  make its first requests at startup (c11_map_viewer).
+
+Most of the rest was triggers again: a definition with several triggers
+sees every event that fired in the update, which is merge with a
+combining function (c02_merge_simultaneous and c05, both gaps before);
+`x on t` is a stream where a plain definition is a cell
+(c08_stream_send_listen, c08_updates_value, c02_redgreen, c02_gamechat,
+c06_line_stretch); a definition with a trigger is a promise
+(c11_promise); and a component can be unit-tested alone (c11_unit_test).
+
+## Where it stands
+
+61 scenarios: **48 direct, 9 workaround, 4 gap** (the survey began at 22,
+29 and 10).
+
+The gaps:
+
+- **c07_drag_invalid_states** (7.8, switch / flatMapLatest): logic can't
+  be created on an event and destroyed on another, so "not dragging" is
+  always a representable state that the code must check.
+- **c08_split** (8.5): an update can't spawn further transactions; a
+  packet of commands is folded in one update.
+- **c08_multi_send** (8.1.2): two sends to the same input in one
+  transaction keep the last; a source can't be given a combining
+  function (and a transaction can't span input lines).
+- **c02_never_constant** (2.12): there's no stream that can't fire: every
+  source can be set by input.
+
+The workarounds, and what's missing in each:
+
+- **Dynamic structure (no switch)**: c07_zombies (characters created and
+  destroyed at run time: a list in one fold, not a component per
+  character), c07_screens (screens' logic always present; one fold),
+  c07_tv_remote (every channel always computed), c10_battle (the drag's
+  "not dragging" state, as above).
+- **Collections**: c12_junction (clients join a relation, but a relation
+  has no delete, and only observers can read all of its members: no
+  aggregate in a definition).
+- **Composition beyond components**: c12_fridgets (widgets are
+  components, but layout and focus are wiring, not composed through a
+  widget tree).
+- **Leaks** (c01_plague45): nothing registers so nothing leaks, but
+  nothing can be dropped either: a part no longer wanted is guarded by
+  state and still recomputed.
+- **I/O granularity** (c11_map_viewer): a relation gains one member per
+  update, so several requests go out as one batch call, and a call can't
+  be cancelled.
+- **Sequence** (c08_defer): a protocol's send and retry are one fold
+  (sequential code in a step function), not separate definitions.
+
+So what remains is mostly one thing, a dynamic graph (switch): creating
+and destroying logic as the program runs, with collections whose members
+each have their own reactive logic. The natural next step would be the
+one sketched earlier: components instantiated per member of a relation
+(`a spinner : spinner(...)`), with a definition able to read all of a
+relation's members.
+
+## Summary: gaps and tradeoffs (as surveyed, before the changes above)
 
 61 scenarios: **22 direct, 29 workaround, 10 gap** (before triggers;
 see above). The gaps:

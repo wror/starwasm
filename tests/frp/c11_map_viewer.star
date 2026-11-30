@@ -16,12 +16,12 @@
 #     spark is needed: the batch is a value);
 #   - fetches can't be disposed: a call made is made, and a tile that
 #     arrives after scrolling away is just kept;
-#   - the tiles needed at startup (0, 4, 1, 5) are never fetched: a
-#     relation's definition isn't evaluated on the first run, so no call
-#     can be made then (and bin/starserve takes a lone M_call's first-run
-#     value as already sent). Below, tiles 0 and 1 arrive only because
-#     the input sends them unasked; a real program would need an input
-#     to kick it off.
+#   - startup: a relation's definition isn't evaluated on the first run,
+#     so no call can be made then. The program asks to be woken at once
+#     (an alarm, EXTENSIONS.md "Time"), and makes its first batch then:
+#     bin/starserve fires it in real time; here the input moves time.
+#     (Before time, the tiles needed at startup were never fetched: see
+#     ANALYSIS.md.)
 TILE = 100
 COLS = 4
 ROWS = 3
@@ -44,7 +44,10 @@ needed : needed_tiles(scroll.x, scroll.y)
 fetch:                        # requested so far, and what this scroll adds
     have: sorted(set(fetch.have + needed))
     new: [t for t in needed if t not in fetch.have]
-batch : fetch.new if fetch.new else (batch if batch else [])
+time : 0
+alarm : 1                     # wake at once: the first batch
+started on time: True
+batch : (fetch.new if fetch.new else (batch if batch else [])) if started ?? False else []
 a Tiles_call:
     tiles: batch
 print("fetch", Tiles_call[-1].tiles) if Tiles_call else None

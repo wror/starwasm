@@ -1,4 +1,4 @@
-# frp: 5.3 gap
+# frp: 5.3 direct
 # Lack of compositionality illustrated (5.3): the drawing program's
 # cursor (arrow while anything is selected, else crosshair), kept from
 # selection and deselection events. One click on the octagon, while the
@@ -6,33 +6,27 @@
 # transaction. Sodium keeps both, in an order chosen locally:
 # sSelected.merge(sDeselected, (s, d) -> s.append(d)).
 #
-# Translated directly (merge the two streams, fold them into the set of
-# selected items), starwasm's merge keeps only the leftmost event: the
-# deselect of the triangle is lost, and the triangle stays selected
-# forever. There's no flicker (observers run once per transaction), but
-# the state is wrong, and no local choice can fix it, which is the
-# chapter's point about merge and compositionality. (c02_merge_simultaneous
-# shows the workaround: compute both changes from the click.)
+# Here the select and the deselect are definitions with triggers (the
+# click), the deselect reading the selection as it was before the click
+# (a forward reference to `selected`, below), and the set of selected
+# items a fold triggered by both: in a transaction where both fire, it
+# sees both, and applies them in the order it chooses (selections first,
+# as the book's append). There's no flicker either (observers run once
+# per transaction). Before triggers, the `??` merge kept only the
+# leftmost event, and the triangle stayed selected forever (see
+# ANALYSIS.md).
 click : ""
 
-prev:                         # what was selected before this click
-    item: prev.now if prev.now else ""
-    now: click
-selected_ev:
-    kind: "select"
-    item: click
-deselected_ev:
-    kind: "deselect"
-    item: prev.item
+deselect on click: selected if selected else None   # (selected: below, before this click)
+select on click: click if click else None
 
-change : selected_ev ?? deselected_ev     # Sodium: merge(..., append)
+def apply(items, sel, desel):
+    if sel:
+        items = sorted(set(items + [sel]))
+    return [i for i in items if i != desel]
 
-def apply(items, c):
-    if c.item == "":
-        return items
-    if c.kind == "select":
-        return sorted(set(items + [c.item]))
-    return [i for i in items if i != c.item]
+items on select, deselect: apply(items if items else [], select ?? "", deselect ?? "")
+shown : items ?? []
+print("selected:", shown, "| cursor:", "arrow" if shown else "crosshair")
 
-items : apply(items if items else [], change)
-print("selected:", items, "| cursor:", "arrow" if items else "crosshair")
+selected : click
