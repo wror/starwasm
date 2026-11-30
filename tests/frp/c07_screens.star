@@ -1,4 +1,4 @@
-# frp: 7.9 workaround
+# frp: 7.9 direct
 # Switching between screens (7.9, figure 7.10): title (Play,
 # Preferences), the game (Pause; it ends with Game Over), pause
 # (Resume), preferences (Back), game over (Quit back to the title). Each
@@ -8,44 +8,40 @@
 # stream, held and switched by the main loop; keeping a screen's state
 # means holding on to its scene cell.
 #
-# starwasm has no logic to switch: one fold holds the current screen and
-# the game's state, and the step function gates every input by screen
-# (the book's advice too). Preserving the game's state while paused is
-# free (it's just a field), and a new game is a reset of the field; but
-# all screens' logic is in one function, and nothing is ever freed.
+# The game is a component, instantiated while its screen or the pause
+# screen shows (`game : game_screen(...) while ...`): leaving it for the
+# title ends it, and Play begins a new one, with fresh state (Sodium's
+# switch to new logic); pausing keeps it (it is held, as the book's pause
+# screen holds the game's scene) but stops its clock (it is given whether
+# it's active). The screen is a definition with the input as trigger,
+# reading whether the game is over as it was before the input (a forward
+# reference: the game is below). Preferences are the program's, kept
+# across visits. Before conditional instances, everything was one fold,
+# and a new game was a reset of its field (see ANALYSIS.md).
 input:                        # a button press, or a clock tick
-    kind: "tick"              # "tick", or a button: "play", "prefs", "back", "pause", "resume", "quit"
+    kind: "tick"              # "tick", or a button: "play", "prefs", "back", "toggle", "pause", "resume", "quit"
     option: ""                # for prefs: the option toggled
 
-def game_step(g):             # the game: a score that counts ticks; over at 3
-    return struct(score = g.score + 1, over = g.score + 1 >= 3)
+def game_screen(input, active):
+    """The game: a score that counts ticks while active; over at 3."""
+    score on input: (score if score else 0) + 1 if input.kind == "tick" and active and (score if score else 0) < 3 else None
+    return struct(score = score ?? 0, over = (score ?? 0) >= 3)
 
-def step(s, e):
-    k = e.kind
-    if s.screen == "title":
-        if k == "play":
-            return struct(screen = "game", game = struct(score = 0, over = False), prefs = s.prefs)
-        if k == "prefs":
-            return struct(screen = "prefs", game = s.game, prefs = s.prefs)
-    elif s.screen == "prefs":
-        if k == "back":
-            return struct(screen = "title", game = s.game, prefs = s.prefs)
-        if k == "toggle":
-            return struct(screen = "prefs", game = s.game, prefs = sorted(set(s.prefs) ^ set([e.option])))
-    elif s.screen == "game":
-        if k == "pause":
-            return struct(screen = "pause", game = s.game, prefs = s.prefs)
-        if k == "tick":
-            g = game_step(s.game)
-            return struct(screen = "over" if g.over else "game", game = g, prefs = s.prefs)
-    elif s.screen == "pause":
-        if k == "resume":
-            return struct(screen = "game", game = s.game, prefs = s.prefs)   # the same game
-    elif s.screen == "over":
-        if k == "quit":
-            return struct(screen = "title", game = s.game, prefs = s.prefs)
-    return s                  # input for another screen: ignored (gated)
+def nav(s, k, over):
+    if s == "title":
+        return "game" if k == "play" else "prefs" if k == "prefs" else None
+    if s == "prefs":
+        return "title" if k == "back" else None
+    if s == "game":
+        return "title" if over and k == "quit" else "pause" if not over and k == "pause" else None
+    if s == "pause":
+        return "game" if k == "resume" else None
+    return None               # input for another screen: ignored (gated)
 
-START = struct(screen = "title", game = struct(score = 0, over = False), prefs = [])
-state : step(state if state else START, input) if input.id > 1 else START
-print("screen:", state.screen, "| score", state.game.score, "| prefs", state.prefs)
+screen on input: nav(screen if screen else "title", input.kind, game.over if game ?? False else False)   # (game: below)
+sc : screen ?? "title"
+game : game_screen(input, sc == "game") while sc in ("game", "pause")
+prefs on input: sorted(set(prefs if prefs else []) ^ set([input.option])) if sc == "prefs" and input.kind == "toggle" else None
+
+shown : "over" if (game.over if game ?? False else False) else sc
+print("screen:", shown, "| score", game.score if game ?? False else 0, "| prefs", prefs ?? [])

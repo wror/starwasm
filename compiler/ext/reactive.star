@@ -222,6 +222,13 @@ def _stmts(cx, stmts, bound, fn):
         elif k == "return":
             _expr(cx, s["value"], bound, fn)
 
+def _r_alive_test(guard, posn):
+    """%reactive[guard] == True: is a guarded instance alive?"""
+    return {"kind": "binop", "op": "==", "x": _value_ref(guard, posn), "y": _name("True", posn), "pos": posn}
+
+def _r_dead_value(name, posn):
+    return _prelude_call("_r_dead", [_str(name, posn)], posn)
+
 def _merge_operands(e, self, reactive, relations):
     """If e, the definition of lone variable self, is `a ?? b ?? ...` with
     every operand the bare name of another lone reactive variable (at
@@ -620,6 +627,9 @@ def transform(cg, mc):
                 cdeps, cond_self = _top_uses(cx, defined, cond, name)
                 if cond_self:
                     _in_context(cond)
+            guard = s.get("guard")  # an instance's definition, while its condition holds
+            if guard != None:
+                out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_guard_def", [_name(STATE, posn), _str(name, posn), _str(guard, posn)], posn)})
             on = s.get("on")  # `name on t1, t2: ...`: its triggers
             if on != None:
                 if not strict:
@@ -709,6 +719,8 @@ def transform(cg, mc):
                     trig = {"kind": "tuple", "pos": posn, "elems": [_str(tr["id"], posn) for tr in on]}
                     out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_on_def", [_name(STATE, posn), _str(name, posn), trig], posn)})
                     unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+                    if guard != None:
+                        unfired = {"kind": "cond", "test": _r_alive_test(guard, posn), "then": unfired, "else_": _r_dead_value(name, posn), "pos": posn}
                     out.append(_assign(_value_ref(name, posn), unfired, s["colon"]))
             if relation or on != None:
                 pass
@@ -716,6 +728,9 @@ def transform(cg, mc):
                 if keyed:
                     out.append(_tid_stmt(name, deps, False, posn))
                 value = s["value"]
+                if guard != None:
+                    # (not computed while dead: _r_dead_value, a None)
+                    value = {"kind": "cond", "test": _r_alive_test(guard, posn), "then": value, "else_": _r_dead_value(name, posn), "pos": posn}
                 if required:
                     value = _if_ready(value, required, _name("%prelude._unset", posn))
                 if strict:
@@ -1021,6 +1036,7 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("guard", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
@@ -1274,7 +1290,7 @@ def _r_report(nodes, state, aborted):
             kind, id, file, line = origin
             if kind == "self":
                 msg += ": it reads its own previous value, and has none yet"
-            elif kind == "absent" or kind == "unfired":
+            elif kind == "absent" or kind == "unfired" or kind == "dead":
                 msg += ": " + _r_why_event(origin)
             else:
                 msg += ": " + ("None" if kind == "literal" else kind + " " + str(id)) + " at " + file + ":" + str(line)
@@ -1325,6 +1341,20 @@ def _reactive_update(values, nodes, state, assigns, observers):
             if changed.get(d, False):
                 hit = True
                 break
+        g = state["guard"].get(name) if name != None else None
+        if g != None:
+            # part of an instance that exists only while g holds
+            if values[g] != True:
+                if changed.get(g, False):   # it ends: name reads as None
+                    values[name] = _r_dead(name)
+                    changed[name] = True
+                continue
+            if changed.get(g, False):       # it begins, with fresh state
+                values[name] = _r_unfired(name, "", 0)  # (a self-reference reads the identity)
+                changed[name] = True
+                if name in state["on"]:
+                    continue        # (an event before it existed isn't its)
+                hit = True
         if not hit or not _r_ready(values, required):
             continue
         # (_n_try: with contagious None, an error in f is printed and gives
@@ -1365,6 +1395,9 @@ def _r_bad(values, state, name, v):
     if name in state["on"]:
         # (`name on ...`: a field whose trigger hasn't fired yet is None)
         nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
+    if name in state["guard"]:
+        # (part of an instance: None while it doesn't exist)
+        nones = [(f, x) for f, x in nones if _n_origin(x)[:2] != ("dead", name)]
     if not nones:
         return False
     mid = getattr(v, "id", None) if type(v) == "struct" else None
@@ -1492,6 +1525,8 @@ def _r_init(state, name, v, file, line):
         return v              # not computed: it reads an unset variable (_r_skip)
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones)
+    if name in state["guard"]:
+        nones = [(f, x) for f, x in nones if _n_origin(x)[:2] != ("dead", name)]
     if nones:
         state["unset"][name] = True
         state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
@@ -1501,6 +1536,8 @@ def _r_why_event(origin):
     kind, id, file, line = origin
     if kind == "absent":
         return id + " didn't fire in this update (at " + file + ":" + str(line) + ")"
+    if kind == "dead":
+        return id + " doesn't exist now (its instance's condition is false; ?? gives a value then)"
     return id + " hasn't fired yet (defined at " + file + ":" + str(line) + "; ?? gives a value till then)"
 
 def _r_report_init(nodes, state):
@@ -1516,7 +1553,7 @@ def _r_report_init(nodes, state):
             read[d] = True
     for name, f, x, file, line in state["init_nones"]:
         origin = _n_origin(x)  # (ext/none.star)
-        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error", "unfired")):
+        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error", "unfired", "dead")):
             continue
         what = name + "." + f if f else name
         msg = file + ":" + str(line) + ": " + name + " is unset: " + what + " would be None"
@@ -1548,6 +1585,14 @@ def _r_prev(values, state, name):
         return before[name]
     return values[name]
 
+def _r_guard_def(state, name, guard):
+    """name is part of an instance that exists only while guard is True."""
+    state["guard"][name] = guard
+
+def _r_dead(name):
+    """The value of a guarded instance's variable while it doesn't exist."""
+    return _n_tag(None, "dead", name, "", 0)
+
 def _r_on_def(state, name, triggers):
     state["on"][name] = triggers
 
@@ -1556,7 +1601,7 @@ def _r_unfired(name, file, line):
     return _n_tag(None, "unfired", name, file, line)
 
 def _r_is_unfired(v, name):
-    return _n_none(v) and _n_origin(v)[:2] == ("unfired", name)
+    return _n_none(v) and (_n_origin(v)[:2] == ("unfired", name) or _n_origin(v)[:2] == ("dead", name))
 
 def _r_fired(state, t, v, file, line):
     """v, the value of trigger t, if t changed in this update, else a None

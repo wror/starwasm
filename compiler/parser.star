@@ -443,6 +443,11 @@ def parse_small_stmt(p):
         n["name"] = x["id"]
         n["colon"] = pos(colon)
         n["value"] = parse_expr(p, False)
+        if tok(p) == "while":
+            # `name : component(args) while cond`: an instance that exists
+            # only while cond holds (compiler/ext/component.star)
+            n["whilepos"] = pos(advance(p))
+            n["while"] = parse_test(p)
         return n
     n = node("expr", t)
     n["x"] = x

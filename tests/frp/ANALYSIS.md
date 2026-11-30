@@ -48,7 +48,7 @@ consequences of having no stream type come up again and again below.
 | c01_plague1_order | B.1, unpredictable order | direct |
 | c01_plague2_first | B.2, missed first event | direct |
 | c01_plague3_state | B.3, messy state | direct (was workaround) |
-| c01_plague45_threads_leaks | B.4 and B.5, threads and leaks | workaround |
+| c01_plague45_threads_leaks | B.4 and B.5, threads and leaks | direct (was workaround) |
 | c01_plague6_recursion | B.6, accidental recursion | direct |
 
 - **Lift** (airline): a definition reading two variables, `valid : dep <=
@@ -391,10 +391,10 @@ the rest it sits between the two:
 | Test | Section | Verdict |
 |---|---|---|
 | c07_sample | 7.1, sample | direct |
-| c07_tv_remote | 7.2, switch: the TV remote | workaround |
+| c07_tv_remote | 7.2, switch: the TV remote | direct (was workaround) |
 | c07_zombies | 7.3 to 7.5, zombies: characters, a bite, creation and destruction | workaround |
-| c07_drag_invalid_states | 7.8, removing invalid states (flatMapLatest) | gap |
-| c07_screens | 7.9, switching between screens | workaround |
+| c07_drag_invalid_states | 7.8, removing invalid states (flatMapLatest) | direct (was gap) |
+| c07_screens | 7.9, switching between screens | direct (was workaround) |
 
 This is the chapter where the two designs part ways. `switch` lets FRP
 build FRP: the graph changes as the program runs. A starwasm program's
@@ -918,16 +918,36 @@ combining function (c02_merge_simultaneous and c05, both gaps before);
 c06_line_stretch); a definition with a trigger is a promise
 (c11_promise); and a component can be unit-tested alone (c11_unit_test).
 
+## Since then: conditional instances
+
+`name : component(args) while cond` (EXTENSIONS.md, "Components") is an
+instance that exists only while cond holds: when cond becomes true it
+begins with fresh state, and while it's false nothing in it is computed
+and it reads as None. That's Sodium's switch over a known set of logic,
+the first of the book's two uses of switch (one of a known set active).
+The graph is still static: instances are switched on and off, not
+created. Four tests were rewritten with it:
+
+- c07_drag_invalid_states is direct (was a gap): the drag logic is a
+  component that exists only while a shape is held, so it needs no "am I
+  dragging?" check (flatMapLatest's "removing invalid states").
+- c07_screens is direct: the game is a component alive while its screen
+  or the pause screen shows; Play begins a fresh one, Quit ends it, and
+  pausing stops its clock but keeps it.
+- c07_tv_remote is direct: each channel is a component alive while
+  selected, so a channel not shown costs nothing, and begins afresh when
+  selected.
+- c01_plague45_threads_leaks is direct: a dialog no longer wanted is a
+  conditional instance, and once closed nothing in it is computed (the
+  book's "dropping the reference").
+
 ## Where it stands
 
-61 scenarios: **48 direct, 9 workaround, 4 gap** (the survey began at 22,
+61 scenarios: **52 direct, 6 workaround, 3 gap** (the survey began at 22,
 29 and 10).
 
 The gaps:
 
-- **c07_drag_invalid_states** (7.8, switch / flatMapLatest): logic can't
-  be created on an event and destroyed on another, so "not dragging" is
-  always a representable state that the code must check.
 - **c08_split** (8.5): an update can't spawn further transactions; a
   packet of commands is folded in one update.
 - **c08_multi_send** (8.1.2): two sends to the same input in one
@@ -938,32 +958,27 @@ The gaps:
 
 The workarounds, and what's missing in each:
 
-- **Dynamic structure (no switch)**: c07_zombies (characters created and
-  destroyed at run time: a list in one fold, not a component per
-  character), c07_screens (screens' logic always present; one fold),
-  c07_tv_remote (every channel always computed), c10_battle (the drag's
-  "not dragging" state, as above).
-- **Collections**: c12_junction (clients join a relation, but a relation
-  has no delete, and only observers can read all of its members: no
-  aggregate in a definition).
+- **Many of a kind, created at run time** (the second use of switch):
+  c07_zombies (characters created and destroyed at run time: a list in
+  one fold, not a component per character), c12_junction (clients join a
+  relation, but a relation has no delete, and only observers can read
+  all of its members: no aggregate in a definition).
 - **Composition beyond components**: c12_fridgets (widgets are
   components, but layout and focus are wiring, not composed through a
   widget tree).
-- **Leaks** (c01_plague45): nothing registers so nothing leaks, but
-  nothing can be dropped either: a part no longer wanted is guarded by
-  state and still recomputed.
+- **c10_battle**: the drag's "not dragging" state, which a conditional
+  instance would now remove as in c07_drag_invalid_states (not yet
+  rewritten: the test is about the three paradigms, and keeps the fold).
 - **I/O granularity** (c11_map_viewer): a relation gains one member per
   update, so several requests go out as one batch call, and a call can't
   be cancelled.
 - **Sequence** (c08_defer): a protocol's send and retry are one fold
   (sequential code in a step function), not separate definitions.
 
-So what remains is mostly one thing, a dynamic graph (switch): creating
-and destroying logic as the program runs, with collections whose members
-each have their own reactive logic. The natural next step would be the
-one sketched earlier: components instantiated per member of a relation
-(`a spinner : spinner(...)`), with a definition able to read all of a
-relation's members.
+What remains is mostly the second use of switch, many of a kind
+created at run time: components instantiated per member of a relation,
+a definition able to read all of a relation's members, and a delete.
+After that, the small ones: split, combining sends, never.
 
 ## Summary: gaps and tradeoffs (as surveyed, before the changes above)
 

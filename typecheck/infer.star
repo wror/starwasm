@@ -1282,6 +1282,8 @@ def _infer_reactive(st, fc, s):
     if own != None:
         flow_report(st, t, own, _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
         t = mk_opt(own)  # None until a trigger fires
+    if s.get("guard") != None:
+        t = mk_opt(t)  # part of an instance with a condition: None while it doesn't exist
     flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
 
 def _marked_none(e):

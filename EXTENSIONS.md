@@ -736,8 +736,36 @@ standard input.
     parameters are named (no `*args`). A component isn't a function: it
     can only be instantiated, not called (else "component c can only be
     instantiated by a top-level reactive definition").
-  - For now components are defined in the main file only, and instances
-    are static (the program's graph is still fixed when it compiles).
+  - Conditional instances: `name : component(args) while cond` is an
+    instance that exists only while cond holds (Sodium's switch over a
+    known set of logic: flatMapLatest's "removing invalid states", a
+    game's screens, a TV's channels):
+
+        d : dragging(mouse, down_at[0], down_at[1]) while pressed ?? False
+        print("drag:", d ?? "(not dragging)")
+
+    When cond becomes true, the instance begins with fresh state: its
+    definitions are computed anew (a self-reference reads the identity
+    again), and its definitions with triggers are unfired (the event in
+    which it begins isn't one of its own). While cond is false, nothing in
+    it is computed, and each of its variables, the instance's own
+    included, reads as None (`("dead", name, ...)`), so outside it reads
+    as `d ?? default`; a plain definition reading it must say so, as for
+    a variable with triggers that hasn't fired. Its arguments are only
+    evaluated while it exists (`down_at[0]` above needn't make sense
+    otherwise). cond is held in a variable of its own, `name.(while)`
+    (`bool(cond) ?? False`); a conditional instance inside a component
+    exists while both conditions hold. To keep an instance's state while
+    it isn't shown (a paused game), keep it alive (`while screen in
+    ("game", "pause")`) and give it what it needs to know (`active =
+    screen == "game"`). Only an instance can have a condition. The types
+    of its variables are `T | None`. Code: component.star (the guard),
+    reactive.star (`_r_guard_def`, `_r_dead`, and in `_reactive_update`
+    what begins and ends). Tests: tests/extensions/reactive_while.star,
+    reactive_while_err_plain.star.
+  - For now components are defined in the main file only, and the
+    program's graph is fixed when it compiles (conditional instances are
+    switched on and off, not created).
   - Code: compiler/ext/component.star (`expand_components`, run first by
     reactive.star's `transform`, and by the type checker's
     `check_module`). Tests: tests/extensions/reactive_component.star,
