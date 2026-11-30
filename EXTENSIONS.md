@@ -414,6 +414,20 @@ standard input.
     apply; it has no relation of errors of its own. Defining `xError`
     yourself is a compile error ("defined twice"). In the REPL, a new
     member is echoed as `orderError = struct(...)`.
+    When nothing in the program reads xError (no definition or
+    observer), the rejected update is also reported on stderr, one line
+    per None, so that a line that changed nothing doesn't pass
+    unnoticed: `<stdin>:3: update not applied: sale would be None
+    (after a change of phase): it reads its own previous value, and has
+    none yet`, or, for a None that started elsewhere, where it did
+    (`None at prog.star:21`, `relation bite at prog.star:16`). Not
+    when the None is an error's (its traceback was printed when it
+    happened), nor for an input that doesn't fit (reported as such, see
+    above). In the REPL the positions are `<input N>`'s; there, a
+    relation's errors are echoed instead (the echo reads them).
+    Code: reactive.star (`_r_report`, called by `_r_transact`;
+    none.star's `_n_origin`). Test:
+    tests/extensions/reactive_rejected.star.
     Code: reactive.star (`transform` registers xError; `_shape` records
     each block's fields in `%rstate["relations"]`; at run time `_r_nones`,
     `_r_reject`). Test: tests/extensions/none_reactive_relation.star,

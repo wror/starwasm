@@ -8,7 +8,9 @@
 # (a self-reference), and each part is a definition reading it: no
 # tuple or split needed. (Before the first down, down is the identity,
 # and with contagious None that leaves it unset: nothing reading it runs,
-# which here is what's wanted, though nothing says so.)
+# which here is what's wanted, though nothing says so. The move before
+# the first down is in fact rejected, as down would be None: since
+# rejected updates are reported, c02_rt_split.err shows it.)
 mouse:
     type: "move"
     x: 0

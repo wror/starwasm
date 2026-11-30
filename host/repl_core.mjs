@@ -713,20 +713,22 @@ export class Session {
   mapPositions(text, entries, path = this.sessionPath) {
     const chunks = codeOf(entries);
     const updates = entries.filter((c) => c.update);
-    text = text.replace(/<stdin>:(\d+):(\d+)/g, (all, n, col) =>
-      updates[n - 1] ? `<input ${updates[n - 1].num}>:1:${col}` : all);
-    const re = new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:(\\d+):(\\d+)`, "g");
-    return text.replace(re, (_, ln, col) => {
+    // (a message about a whole line has no column: "<stdin>:3: ...")
+    text = text.replace(/<stdin>:(\d+)(?::(\d+))?/g, (all, n, col) =>
+      updates[n - 1] ? `<input ${updates[n - 1].num}>:1` + (col ? `:${col}` : "") : all);
+    const re = new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:(\\d+)(?::(\\d+))?`, "g");
+    return text.replace(re, (_, ln, colNum) => {
+      const col = colNum ?? "";
       let line = Number(ln);
       for (let i = 0; i < chunks.length; i++) {
         const n = chunks[i].code.split("\n").length;
         if (line <= n) {
           const userLine = Math.max(1, line - chunks[i].offset);
-          return `<input ${chunks[i].num}>:${userLine}:${col}`;
+          return `<input ${chunks[i].num}>:${userLine}` + (col ? `:${col}` : "");
         }
         line -= n;
       }
-      return `<repl>:${ln}:${col}`;
+      return `<repl>:${ln}` + (col ? `:${col}` : "");
     });
   }
 

@@ -1,0 +1,3 @@
+<stdin>:1: update not applied: sale would be None (after a change of phase): it reads its own previous value, and has none yet
+<stdin>:2: update not applied: human.bites would be None (after a change of person): relation bite at tests/extensions/reactive_rejected.star:16
+<stdin>:3: update not applied: view would be None (after a change of closed): None at tests/extensions/reactive_rejected.star:21

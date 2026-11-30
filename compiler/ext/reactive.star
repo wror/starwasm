@@ -963,6 +963,7 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("nullable", posn), table(reactive, "nullable")),
         (_str("unset", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("abort", posn), {"kind": "list", "elems": [], "pos": posn}),
+        (_str("reported", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
         (_str("trigger", posn), _none(posn)),
@@ -1127,6 +1128,7 @@ def _r_transact(values, nodes, state, assigns, depth):
     saved = dict(values)
     saved_unset = dict(state["unset"])
     state["abort"] = []
+    state["reported"] = {}
     errors = _n_errors()  # (ext/none.star: with --rollback, caught errors undo the update)
     observers = []
     ok = _try(lambda: _reactive_update(values, nodes, state, assigns, observers))
@@ -1148,6 +1150,7 @@ def _r_transact(values, nodes, state, assigns, depth):
             for name, _, _, f, _ in aborted:
                 _eprint("update of " + name + "'s errors not applied: " + (f or name) + " is None")
             return
+        _r_report(nodes, state, aborted)
         _r_transact(values, nodes, state, [
             (name + "Error", struct(**{name + "_id": mid, "trigger": trigger, "field": f, "value": x}))
             for name, mid, trigger, f, x in aborted
@@ -1160,6 +1163,35 @@ def _r_transact(values, nodes, state, assigns, depth):
         values.update(saved)
         state["unset"].clear()
         state["unset"].update(saved_unset)
+
+def _r_report(nodes, state, aborted):
+    """An update was not applied (aborted: what _r_bad and _r_input_bad
+    noted). Report each None on standard error, unless the program reads
+    the variable's relation of errors (then that is how it is told), or
+    _r_input_bad already said why, or the None is an error's (printed
+    with its traceback when it happened): else nothing would show that
+    the line did nothing."""
+    read = {}
+    for _, _, deps, _ in nodes:
+        for d in deps:
+            read[d] = True
+    for name, _, trigger, f, x in aborted:
+        if read.get(name + "Error", False) or (not f and state["reported"].get(name, False)):
+            continue
+        what = name + "." + f if f else name
+        msg = "<stdin>:" + str(state["lineno"]) + ": update not applied: " + what + " would be None"
+        if trigger and trigger != name:
+            msg += " (after a change of " + trigger + ")"
+        origin = _n_origin(x)  # (ext/none.star)
+        if origin and origin[0] == "error":
+            continue
+        if origin:
+            kind, id, file, line = origin
+            if kind == "self":
+                msg += ": it reads its own previous value, and has none yet"
+            else:
+                msg += ": " + ("None" if kind == "literal" else kind + " " + str(id)) + " at " + file + ":" + str(line)
+        _eprint(msg)
 
 def _r_freeze():
     """A placeholder: a call of it in the main module is compiled to code
@@ -1286,6 +1318,7 @@ def _r_input_bad(values, state, name, v):
         why = _r_mismatch(old, v, "")
     if why:
         _eprint("<stdin>:" + str(state["lineno"]) + ": " + name + ": " + why)
+        state["reported"][name] = True  # (not again by _r_report)
         found.append(("", _n_tag(None, "error", why, "<stdin>", state["lineno"])))
     if not found:
         return False

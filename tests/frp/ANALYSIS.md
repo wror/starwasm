@@ -938,8 +938,9 @@ These aren't design gaps but diagnostics that would have saved time:
   `xError` relation. Nothing goes to stderr. Three tests (the leaks
   test's `closed : True`, the pump's sale, and addressing) appeared to
   ignore their input, or do nothing at all, until the error relations
-  were inspected. Printing the rejection
-  when no program reads `xError` would fix it.
+  were inspected. (Since fixed: when nothing reads `xError`, a rejected
+  update is now also reported on stderr, "update not applied: sale would
+  be None ...": EXTENSIONS.md, under relations' "Errors".)
 - **The identity in a field silently unsets a variable.** On the first
   run, a self-reference is the identity. If a struct field holds it, the
   variable is quietly unset and nothing reading it runs (c02_translate,
