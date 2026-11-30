@@ -241,3 +241,89 @@ Two pitfalls found here, in starwasm itself:
   whole list (only observers do). That will matter again whenever a
   computation needs all the members of a collection (chapter 7's games,
   chapter 12's junction).
+
+## Chapter 4: Writing a real application (the petrol pump)
+
+| Test | Section | Verdict |
+|---|---|---|
+| c04_lifecycle | 4.4, LifeCycle | direct |
+| c04_pump | 4.6 to 4.11, the complete pump | workaround |
+
+- **The whole pump works**, in about 150 lines, about the size of the
+  book's logic without its `Inputs`/`Outputs` boilerplate. c04_pump
+  checks:
+  - liters from pulses times calibration;
+  - the price captured at the start of the fill, unaffected by a price
+    change during it;
+  - the point-of-sale lock (other nozzles are ignored while filling and
+    while waiting for the point of sale);
+  - the keypad's three-digit limit and its beeps;
+  - the preset's slow-down and stop, and the keypad locking once slow;
+  - the two beep sources merged;
+  - the sale sent at hang-up.
+- **The lifecycle is simpler than the book's.** The nozzles carry their
+  fuel, so one merge and a fold with a phase guard replace whenLifted,
+  whenSetDown, three orElses, a filterOptional over a snapshot and a
+  CellLoop. A pure step function with explicit phases is easy to read,
+  and the book itself moves this way in 4.8 (`Phase` and `gate`).
+- **But it's one flat program.** The book's argument in 4.9 and 4.10 is
+  modularity: Keypad is a module with explicit inputs and outputs, which
+  makes it reusable (a silent keypad drops its `sBeep`) and testable
+  (chapter 11 unit-tests it). starwasm can't package reactive logic
+  (chapter 3), so the keypad is a step function plus top-level wiring.
+  The step function is reusable and testable as plain code; the wiring
+  isn't.
+- **Cycles need the self-reference trick.** Sodium's `keypadActive` is a
+  `CellLoop`: Preset computes it from the keypad's value, and the keypad
+  reads it through `gate`. starwasm has no forward references, so the
+  keypad's fold computes "active" itself from its *own previous* value.
+  That's the right semantics (Sodium's snapshot of a loop also sees the
+  old value), but now the keypad's fold reads dollars and liters, so
+  every pulse re-runs it on the last key. It has to remember which key it
+  last applied, the same stale-event problem as in plague 3 and
+  translate. In general, the trick for a cycle widens the fold's
+  dependencies, and every widened dependency is a new chance of applying
+  a stale event twice.
+- **Optional has no counterpart.** With contagious None, None means
+  "something went wrong", and `x == None` doesn't compile. "No fill" is
+  fuel 0. That's fine here, but a value that can legitimately be absent
+  needs a sentinel, or `?? None` everywhere it flows.
+- **A silent, total failure** (a starwasm pitfall). The first version of
+  `sale` was a filter, `make_sale(...) if pos.phase == "POS" else sale`.
+  Before the first sale, its fallback (its own previous value) doesn't
+  exist. So every update that recomputed it produced a None, and the
+  *whole update* was rolled back: the nozzle lift, the price change,
+  everything. The pump never started. Nothing was printed to stderr: the
+  only trace was a member of `saleError`, which nothing read. Atomic
+  rollback is the right policy, but an update rejected for a reason no
+  program reads should at least be reported on stderr. The fix was an
+  explicit initial value (`NO_SALE`).
+- **Output streams** (the beep, the sale) are values that change once
+  per event, printed by observers. An observer re-runs whenever
+  anything it reads changes, though, so the display line repeats when
+  the keypad records an ignored key. That's the calming problem the
+  book solves in 12.1.
+- Minor: starwasm's `%` doesn't support `%.2f`; the test formats money
+  by hand.
+
+## Chapter 5: New concepts
+
+| Test | Section | Verdict |
+|---|---|---|
+| c05_compositionality | 5.3, lack of compositionality illustrated | gap |
+
+The chapter is mostly argument (caches and the von Neumann machine,
+compositionality, immutability). Its one concrete scenario is the
+drawing program's cursor, fixed in FRP by
+`sSelected.merge(sDeselected, append)`, which keeps both of a click's
+simultaneous events. The direct starwasm translation (merge the two
+event variables, fold them into the set of selected items) loses the
+deselect, and the triangle stays selected forever. The chapter's thesis
+is that how simultaneous events combine must be decidable locally, at
+the merge. starwasm's merge decides it locally too (leftmost wins), but
+offers no other choice, so any combination other than "drop all but
+one" has to be designed around the merge, not expressed with it.
+
+On immutability (5.5): starwasm gets it largely for free. Struct values
+are immutable, the module is frozen after the first run, and the type
+checker rejects definitions that mutate what they didn't make.
