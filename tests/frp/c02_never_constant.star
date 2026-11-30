@@ -1,17 +1,18 @@
-# frp: 2.12 gap
+# frp: 2.12 direct
 # never and constant (2.5.2, 2.12): a stream that never fires, and a cell
 # whose value never changes (equivalent to holding never). STextField(s,
 # init) has a stream to set the text; STextField(init) passes never.
 #
-# A constant is any non-reactive value (DOZEN below): direct. But there
-# is no never: a reactive variable that reads no other is a source, and
-# standard input can set it, even when its definition is a constant
-# expression (`never : DOZEN + 0`). So a stream that can't fire exists
-# only by convention (a source that nothing sends to). Below, the field
-# "without a programmatic input" merges with never, and an input line
-# sets never anyway, which changes the field.
+# A constant is any non-reactive value (DOZEN below), or, as a reactive
+# variable, a hold of never (`dozen : never ?? DOZEN`: computed, so
+# standard input can't set it). never is the lone reactive variable that
+# never fires, there when the program reads it (EXTENSIONS.md, "Never"):
+# below, the field "without a programmatic input" merges with never, and
+# an input line can't set never. Before never, a stream that can't fire
+# existed only by convention (a source that nothing sends to), and an
+# input line could set it.
 DOZEN = 12
 typed : "init"
-never : DOZEN + 0             # meant never to fire
 field : typed ?? never
-print("field:", field, "| dozen:", DOZEN)
+dozen : never ?? DOZEN
+print("field:", field, "| dozen:", dozen)

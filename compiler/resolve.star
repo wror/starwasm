@@ -552,3 +552,33 @@ def walk_expr(e, sc):
         else:
             walk_expr(e["body"], cs)
         e["scope"] = cs
+
+def reads_reactive_name(stmts, name):
+    """Does a reactive definition (its value, condition, triggers or
+    source) or a top-level expression statement among stmts read the
+    global name? (Extension: reactive variables; `never`.)"""
+    for s in stmts:
+        k = s["kind"]
+        xs = []
+        if k == "reactive":
+            if s["name"] == name:
+                return False
+            xs = [s["value"], s.get("when"), s.get("while")]
+            ids = [t["id"] for t in s.get("on", None) or []]
+            if s.get("per") != None:
+                ids.append(s["per"]["id"])
+            if s["value"].get("block", False):
+                for a in s["value"]["args"]:
+                    ids += [t["id"] for t in a.get("on", None) or []]
+            if name in ids:
+                return True
+        elif k == "expr":
+            xs = [s["x"]]
+        for x in xs:
+            if x == None:
+                continue
+            uses = []
+            free_names(x, {}, uses)
+            if [u for u in uses if u["id"] == name]:
+                return True
+    return False

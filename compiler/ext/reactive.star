@@ -52,7 +52,7 @@ load("../../lib/runtime.star", "S")
 load("../../lib/wasm.star", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.star", "parse_file")
 load("component.star", "expand_components")
-load("../resolve.star", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "target_names")
+load("../resolve.star", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "reads_reactive_name", "target_names")
 
 V = EQREF
 U8A = ref("U8")
@@ -75,6 +75,7 @@ VALUES = "%reactive"  # module variable holding the reactive values
 NODES = "%nodes"  # module variable listing what to recompute
 STATE = "%rstate"  # module variable: {"lineno": input lines read}
 ERRORS = "Error"  # relation x's implicit relation of errors is xError
+NEVER = "never"  # the lone variable that never fires (if the program doesn't define one)
 
 # ---------------------------------------------------------------- checks
 
@@ -567,6 +568,12 @@ def transform(cg, mc):
             reactive[n] = {"kind": "reactive", "name": n, "relation": True, "pos": u["pos"], "value": {"args": []}}
             relations[n] = True
             implicit.append(n)
+    # never: a lone variable that never fires, there when the program
+    # reads it and nothing else defines it (_r_never); standard input
+    # can't set it (_r_line)
+    never = reactive.get(NEVER) == None and bound.get(NEVER) == None and reads_reactive_name(stmts, NEVER)
+    if never:
+        reactive[NEVER] = {"kind": "reactive", "name": NEVER, "pos": stmts[0]["pos"], "value": _none(stmts[0]["pos"])}
     # each relation has an implicit one, <name>Error (see _r_reject): a
     # definition with no fields, which is never evaluated; with contagious
     # None, so does every lone variable (a None it may not hold makes an
@@ -598,6 +605,14 @@ def transform(cg, mc):
         _assign(_name(NODES, first), {"kind": "list", "elems": [], "pos": first}, first),
         _assign(_name(STATE, first), _state_dict(reactive, relations, [n for n in relations if reactive[n].get("when") != None], _needed(stmts, implicit), first), first),
     ]
+    if never:
+        posn = first
+        out.append(_assign(_value_ref(NEVER, posn), _prelude_call("_r_unfired", [_str(NEVER, posn), _str("", posn), {"kind": "int", "val": 0, "pos": posn}], posn), posn))
+        out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_never", [_name(STATE, posn)], posn)})
+        defined[NEVER] = True
+        if mc["contagious_none"] != False:
+            out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_relation", [_name(VALUES, posn), _str(NEVER + ERRORS, posn)], posn)})
+            defined[NEVER + ERRORS] = True
     # implicit relations are there from the start, empty (and so are
     # their relations of errors)
     for name in implicit:
@@ -1180,6 +1195,7 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("guard", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("pers", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
+        (_str("never", posn), _name("False", posn)),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
         (_str("trigger", posn), _none(posn)),
@@ -1954,6 +1970,12 @@ def _r_per_member(values, state, name, src, fields, cond, mid, prev, fired):
         return None
     return (m, True)
 
+def _r_never(state):
+    """The program reads never, which it doesn't define: a lone variable
+    that never fires (an unfired None, which nothing recomputes and
+    standard input can't set: _r_line)."""
+    state["never"] = True
+
 def _r_merge(values, state, name, names):
     """The value of `name : a ?? b ?? ...` (names: the operands, lone
     reactive variables): a merge of events. In an update, the first of
@@ -2615,6 +2637,8 @@ def _r_line(p, values, nodes, state):
             return _r_fail(p, "want a reactive variable name, then : and a value", t["pos"])
         if t["v"] not in values:
             return _r_fail(p, t["v"] + " is not a reactive variable", t["pos"])
+        if t["v"] == "never" and state["never"]:
+            return _r_fail(p, "never never fires: it can't be given a value", t["pos"])
         ds = _r_derived(nodes, t["v"])
         if ds:
             return _r_fail(p, t["v"] + " is computed from other reactive variables (" + ", ".join(ds) +
