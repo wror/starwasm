@@ -1,4 +1,3 @@
 typed : "abc"
-# never can't fire: an input line can't set it, nor the constant
+# never fires after all: a source can be set
 never : 5
-dozen : 5

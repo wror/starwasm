@@ -1,2 +1,0 @@
-<stdin>:2:1: never never fires: it can't be given a value
-<stdin>:3:1: dozen is computed from other reactive variables (never): it can't be given a new value

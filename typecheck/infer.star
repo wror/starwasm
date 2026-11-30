@@ -30,7 +30,7 @@
 
 load("../compiler/parser.star", "parse_file")
 load("../compiler/ext/component.star", "expand_components")
-load("../compiler/resolve.star", "called_names", "dotted_names", "free_names", "read_fields", "reads_reactive_name")
+load("../compiler/resolve.star", "called_names", "dotted_names", "free_names", "read_fields")
 load("../compiler/spell.star", "nearest")
 load("mutation.star", "analyze_module")
 load("nones.star", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
@@ -334,10 +334,6 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     collect_bound(stmts, bound, order)
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
-        if "never" not in bound and len([s for s in stmts if s["kind"] == "reactive"]) > 0 and reads_reactive_name(stmts, "never"):
-            # never: the lone reactive variable that never fires
-            # (compiler/ext/reactive.star), when nothing else defines it
-            _bound(bound, order, "never", (0, 0))["reactive"] = {"never": True}
         if st["contagious"]:
             # with contagious None, a lone reactive variable has a relation
             # of errors too (as a relation does: collect_bound)
@@ -365,9 +361,6 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             continue
         if name in scope["vars"]:
             continue  # a parameter, assigned in the body
-        if info["reactive"] != None and info["reactive"].get("never", False):
-            _declare(scope, name, {"kind": "var", "type": con("None", [], _ctx(fc, pos, "never, which never fires")), "pos": pos})
-            continue
         if info["reactive"] != None and info["reactive"].get("errors_of") != None:
             # relation x's errors: struct(id, x_id, trigger, field, value)
             at = _ctx(fc, pos, "the errors of relation '" + info["reactive"]["errors_of"] + "'")

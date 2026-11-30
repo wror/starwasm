@@ -703,22 +703,6 @@ standard input.
     serve/serve.star (`tick`, the time sent with each update),
     host/serve/main.go (`now()`, the ticker). Test:
     tests/extensions/reactive_time.star.
-- Never: `never` is a lone reactive variable that never fires (Sodium's
-  `new Stream()`), there when the program reads it and doesn't define
-  one itself:
-
-      field : typed ?? never        # a text field with no programmatic input
-      dozen : never ?? 12           # a constant (Sodium: hold of never)
-
-  It reads as a None that says it hasn't fired (so a merge never picks it,
-  `never ?? x` is x, and `x on never: ...` is never computed), nothing
-  recomputes it, and standard input can't set it ("never never fires").
-  A definition reading it is computed, so standard input can't set that
-  either: `dozen` above is a constant reactive variable. Its type is
-  `None`. A program that defines `never` gets its own, as before. Code:
-  reactive.star (`transform`, `_r_never`, `_r_line`), resolve.star
-  (`reads_reactive_name`), typecheck/infer.star (`declare_scope`). Test:
-  tests/extensions/reactive_never.star.
 - Components: a `def` whose body holds reactive definitions is a
   component, a piece of reactive logic that the program instantiates as
   many times as it likes, each instance with its own state:
