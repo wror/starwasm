@@ -12,9 +12,7 @@
 # part of the program that should stop (a dialog closed) is a component
 # instantiated while it is wanted (`dialog while not closed:
 # view(price)`): closed, it ends, and nothing in it is computed any more (its
-# count of recomputations stops). Before conditional instances, it was
-# guarded by state and still recomputed on every change of what it read
-# (see ANALYSIS.md).
+# count of recomputations stops).
 closed : False
 price : 10
 

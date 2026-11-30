@@ -9,9 +9,7 @@
 # the widget's inputs as parameters and its outputs as the return value,
 # instantiated as often as wanted (`s1 : spinner(...)`), each instance
 # with its own state. The StreamLoop is the self-reference of `text on
-# typed, plus, minus`; a trigger that didn't fire reads as None. Before
-# components, this was a gap: the second spinner was a copy of the first
-# with every name renamed (see ANALYSIS.md).
+# typed, plus, minus`; a trigger that didn't fire reads as None.
 def parse_int(t):
     return int(t) if t.lstrip("-").isdigit() else 0
 

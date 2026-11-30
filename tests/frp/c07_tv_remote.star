@@ -11,9 +11,7 @@
 # logic exists and runs, as with switchC, so the frames of a channel not
 # shown cost nothing (below, two's frames while one is shown aren't
 # decoded), and a channel begins afresh when selected. The screen shows
-# the live one, or fuzz. Before conditional instances, every channel was
-# always computed, and the screen recomputed for any of them (see
-# ANALYSIS.md).
+# the live one, or fuzz.
 fuzz : "fuzz"
 one : "news, frame 0"
 two : "cartoon, frame 0"

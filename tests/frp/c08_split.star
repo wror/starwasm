@@ -6,9 +6,7 @@
 # A split (`n : *packet`, EXTENSIONS.md "Splits") makes each element of
 # the list an event of n in an update of its own, right after the
 # packet's: the accumulator is the plain one for single numbers, and
-# knows nothing of packets, as with Sodium's split. (Before splits, the
-# accumulator folded over the packet in one update, and kept running
-# totals as a list: logic downstream had to deal in lists.)
+# knows nothing of packets, as with Sodium's split.
 packet : []
 n : *packet
 total on n: total + n

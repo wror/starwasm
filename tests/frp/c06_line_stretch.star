@@ -9,8 +9,6 @@
 # up. The line is a snapshot of the last down on each up: `line on up`,
 # which reads down without depending on it. withLatestFrom's "nothing
 # until there has been a mouse-down" is down being None until it fires.
-# (Before triggers, the line remembered the id of the up it last drew,
-# with a "fresh" flag for the observer: see ANALYSIS.md.)
 down:
     x: 0
     y: 0

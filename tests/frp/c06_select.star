@@ -8,9 +8,7 @@
 # selected is a filter on the clicks (a click on neither shape keeps the
 # selection): direct. The alert on OK is a snapshot of selected:
 # `alert on ok: ...`, computed only when OK fires (an event, so the
-# observer runs once per OK, even for the same text). Before triggers,
-# this was a block that remembered OK's id, with a "fresh" flag that had
-# to read selected too, or the alert repeated (see ANALYSIS.md).
+# observer runs once per OK, even for the same text).
 SHAPES = [("cat", (48, 54, 123, 134)), ("dog", (154, 58, 237, 130))]   # bounding boxes
 
 def hit(x, y):

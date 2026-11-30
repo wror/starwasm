@@ -10,9 +10,7 @@
 # enabled, its error), instantiated four times, each row separately
 # reactive: editing one email recomputes only its row. The loop of the
 # book is the four instances (instances are written out: they can't be
-# made in a loop). Before components, the emails were one reactive list,
-# set as a whole, and every row was recomputed on any edit (see
-# ANALYSIS.md).
+# made in a loop).
 MAX_EMAILS = 4
 name : ""
 number : 1

@@ -5,9 +5,7 @@
 # observer. A send of the same value again is an event in Sodium (it
 # prints 4 again). A plain definition is a cell: x_plus_1 below misses
 # the repeated 3, as its value doesn't change. A definition with a
-# trigger is a stream: `sx_plus_1 on x` fires on every send. (Before
-# triggers, the workaround was a struct block per send: see
-# ANALYSIS.md.)
+# trigger is a stream: `sx_plus_1 on x` fires on every send.
 x : 0
 x_plus_1 : x + 1
 print("x + 1:", x_plus_1)

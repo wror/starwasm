@@ -11,9 +11,7 @@
 # dragging, begins fresh on each mouse-down over a shape, and needs no
 # "am I dragging?" check, as with flatMapLatest. Released, it ends; the
 # document takes what it was just before the release (a forward
-# reference, as Sodium's hold of the dragged document). Before
-# conditional instances, the drag was a fold in which "not dragging" was
-# always a representable state, checked by every case (see ANALYSIS.md).
+# reference, as Sodium's hold of the dragged document).
 mouse:                        # kind: "down", "move" or "up"
     kind: "move"
     x: 0

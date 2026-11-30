@@ -15,9 +15,7 @@
 # there's no observable moment between tracks. (Telling the real player
 # to play is the host's job: an output, like M_call.) The fold is
 # triggered by the player's events only (`player on player_ev`), and
-# reads pause as a snapshot. Before triggers, un-pausing re-ran it on the
-# last tick and added a second that never played, and the fold had to
-# remember the last event it applied (see ANALYSIS.md).
+# reads pause as a snapshot.
 PLAYLIST = ["intro", "song", "outro"]
 player_ev:                    # from the player's I/O: a playback tick or the end
     kind: "none"

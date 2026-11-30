@@ -9,8 +9,7 @@
 # the runtime fires each alarm at exactly its time, before an input that
 # moves time past it, so the output is the book's. (Here the host is the
 # test's input: each main event comes with its time; bin/starserve sends
-# real time.) Before time, the timer could only notice a period had passed
-# at the next input: "1013 timer" (see ANALYSIS.md).
+# real time.)
 time : 0
 main:
     n: 0

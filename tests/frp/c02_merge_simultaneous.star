@@ -10,8 +10,7 @@
 # event that fired in the update is present (one that didn't reads as
 # None), so both are kept, combined as Sodium's function would (here
 # into a list). The deselect reads the selection as it was before the
-# click: `selected` is defined below, a forward reference. (Before
-# triggers, the `??` merge kept only the leftmost event: see ANALYSIS.md.)
+# click: `selected` is defined below, a forward reference.
 click : ""                    # what was clicked ("" for empty space)
 
 deselect on click: selected if selected else None   # (selected: below, before this click)

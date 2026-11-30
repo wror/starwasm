@@ -12,9 +12,8 @@
 # server would). The request is a definition with a trigger, `request on
 # look_up`: only a click computes it, with a snapshot of the word and of
 # busy, so a click while busy is dropped for good (Sodium's gate), and an
-# answer clearing busy can't resend it. (Before triggers, this took three
-# tries and two hidden bugs: a late call, then a duplicate: see
-# ANALYSIS.md.) The call relation reads n and the word through sent, a
+# answer clearing busy can't resend it. The call relation reads n and
+# the word through sent, a
 # plain struct that changes only with a new request (a struct block's
 # implicit id would change on every request computed, even a dropped one).
 word : ""

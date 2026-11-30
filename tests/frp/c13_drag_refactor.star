@@ -17,10 +17,7 @@
 # it with a CellLoop: pending reads the document as it was before the
 # update, and drop reads dragging as it was before the mouse-up. Each is
 # a definition with triggers (the mouse; the document: the drop), so
-# only its events recompute it. Before triggers and forward references,
-# the cycle forced everything into one fold, refactored only into
-# functions, the traditional refactoring of figure 13.7 (see
-# ANALYSIS.md).
+# only its events recompute it.
 mouse:
     kind: "none"              # "down", "move", "up"
     x: 0

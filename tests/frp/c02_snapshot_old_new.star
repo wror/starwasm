@@ -10,8 +10,7 @@
 # from before the update (a forward reference): the order of the
 # definitions chooses. Below, the click updates count; `seen` (above
 # count) sees the old count, as Sodium's snapshot does, and `after`
-# (below it) the new one. (Before forward references, the old value had
-# to be kept by hand: see ANALYSIS.md.)
+# (below it) the new one.
 click:
     clicked: True
 seen on click: count          # (count: below, before this click)

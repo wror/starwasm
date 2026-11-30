@@ -7,9 +7,7 @@
 # The keypad is a component (as in c04_pump), so a test instantiates it
 # alone, with its inputs, and checks its outputs: input lines in, the
 # observers' output compared (every test in this directory works so).
-# Its pure step function is tested directly too, as plain code. (Before
-# components, only the step function could be tested apart from the
-# whole program: see ANALYSIS.md.)
+# Its pure step function is tested directly too, as plain code.
 def key_step(k, key, cleared, active):
     if cleared:
         return struct(value = 0, beeps = k.beeps)

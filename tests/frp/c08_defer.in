@@ -1,4 +1,4 @@
 initiate : struct(msg = "hello")
 # no reply: a timeout retries
-timeout : struct()
-timeout : struct()
+timeout : True
+timeout : True

@@ -16,8 +16,7 @@
 # it's active). The screen is a definition with the input as trigger,
 # reading whether the game is over as it was before the input (a forward
 # reference: the game is below). Preferences are the program's, kept
-# across visits. Before conditional instances, everything was one fold,
-# and a new game was a reset of its field (see ANALYSIS.md).
+# across visits.
 input:                        # a button press, or a clock tick
     kind: "tick"              # "tick", or a button: "play", "prefs", "back", "toggle", "pause", "resume", "quit"
     option: ""                # for prefs: the option toggled

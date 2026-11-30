@@ -8,9 +8,7 @@
 # translate fires, and its read of english is a snapshot. (live, below,
 # is a plain definition: every read is a dependency, so it follows the
 # typing, the book's label example.) Until the first click latin is None
-# (it hasn't fired), and `?? ""` is hold's initial value. (Before
-# triggers, this needed the id of the click last translated, kept in the
-# block's own previous value: see ANALYSIS.md.)
+# (it hasn't fired), and `?? ""` is hold's initial value.
 english : "I like FRP"
 translate:
     clicked: True

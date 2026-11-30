@@ -19,9 +19,7 @@
 # doesn't write again; until the value is known, an edit writes nothing
 # (`... else None`: a None written in an `on` definition is "no event").
 # The three fields' writes are merged into the calls (a `??` merge: the
-# book's StreamJunction). Before components and triggers, the plumbing
-# was written once for the whole date, and the write had to remember the
-# edit it applied (see ANALYSIS.md).
+# book's StreamJunction).
 remote:                       # from the back end
     known: False
     year: 0

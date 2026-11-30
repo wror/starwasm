@@ -13,10 +13,7 @@
 # c07_drag_invalid_states). The document shown is a lift of the drag and
 # the Shift state, so 10.3 needs nothing: a change of shift recomputes it.
 # On mouse-up, the document takes what was shown just before (a forward
-# reference to shown), axis lock included. Before conditional instances,
-# the drag was a fold over the mouse events with the classic shape's
-# check, and the fold had to read shift itself to commit with the lock
-# (see ANALYSIS.md).
+# reference to shown), axis lock included.
 mouse:
     kind: "move"              # "down", "move", "up"
     x: 0
