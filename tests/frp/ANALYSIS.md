@@ -945,7 +945,10 @@ These aren't design gaps but diagnostics that would have saved time:
   run, a self-reference is the identity. If a struct field holds it, the
   variable is quietly unset and nothing reading it runs (c02_translate,
   c02_rt_split). With `--nocontagiousnone` the same program prints
-  `<built-in function _identity>`.
+  `<built-in function _identity>`. (Since fixed: the end of the first run
+  now reports each variable left unset this way, "latin is unset:
+  latin.text would be None: it reads its own previous value...": see
+  EXTENSIONS.md, "Atomic updates".)
 - **Partial updates and output flags.** A field reading only the trigger
   keeps its old value when another dependency changes, so a "fresh"
   flag must read everything the block reads (c06_select).
