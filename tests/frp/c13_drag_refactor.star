@@ -17,10 +17,7 @@
 # it with a CellLoop: pending reads the document as it was before the
 # update, and drop reads dragging as it was before the mouse-up. Each is
 # a definition with triggers (the mouse; the document: the drop), so
-# only its events recompute it. Before triggers and forward references,
-# the cycle forced everything into one fold, refactored only into
-# functions, the traditional refactoring of figure 13.7 (see
-# ANALYSIS.md).
+# only its events recompute it.
 mouse:
     kind: "none"              # "down", "move", "up"
     x: 0
@@ -50,7 +47,7 @@ p : pending ?? NONE_P
 # Dragging: started once the mouse has moved THRESHOLD from where it was
 # pressed; the drop, on mouse-up, moves the element where it was dragged
 # to (dragging as it was before the mouse-up: a forward reference)
-drop on mouse: moved(dragging.elt, dragging.x - dragging.x0, dragging.y - dragging.y0) if mouse.kind == "up" and (dragging ?? NONE_D).active else None
+drop on mouse: moved((dragging ?? NONE_D).elt, (dragging ?? NONE_D).x - (dragging ?? NONE_D).x0, (dragging ?? NONE_D).y - (dragging ?? NONE_D).y0) if mouse.kind == "up" and (dragging ?? NONE_D).active else None
 
 def follow(d, p, m):
     if m.kind == "up":

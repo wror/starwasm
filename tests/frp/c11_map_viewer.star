@@ -10,18 +10,17 @@
 #
 # Fetches are outgoing calls (a relation, Tiles_call, as bin/starserve
 # makes for gRPC) and arrivals incoming members (Tiles_reply, here from
-# standard input). Two differences:
-#   - a relation gains one member per update, so the tiles a scroll
-#     newly needs go out as one batch call, not one call per tile (no
-#     spark is needed: the batch is a value);
+# standard input). The tiles a scroll newly needs are split
+# (`tile : *...`), and the calls are a relation per tile: one call per
+# tile, each in an update of its own (no spark is needed: the list of new
+# tiles is a value). Two differences remain:
 #   - fetches can't be disposed: a call made is made, and a tile that
 #     arrives after scrolling away is just kept;
-#   - startup: a relation's definition isn't evaluated on the first run,
-#     so no call can be made then. The program asks to be woken at once
-#     (an alarm, EXTENSIONS.md "Time"), and makes its first batch then:
-#     bin/starserve fires it in real time; here the input moves time.
-#     (Before time, the tiles needed at startup were never fetched: see
-#     ANALYSIS.md.)
+#   - startup: definitions with triggers and relations aren't computed on
+#     the first run, so no call can be made then. The program asks to be
+#     woken at once (an alarm, EXTENSIONS.md "Time"), and makes its first
+#     calls then: bin/starserve fires it in real time; here the input
+#     moves time.
 TILE = 100
 COLS = 4
 ROWS = 3
@@ -46,11 +45,11 @@ fetch:                        # requested so far, and what this scroll adds
     new: [t for t in needed if t not in fetch.have]
 time : 0
 alarm : 1                     # wake at once: the first batch
-started on time: True
-batch : (fetch.new if fetch.new else (batch if batch else [])) if started ?? False else []
-a Tiles_call:
-    tiles: batch
-print("fetch", Tiles_call[-1].tiles) if Tiles_call else None
+started on time: None if started else True   # (once)
+tile : *(fetch.new if started ?? False else [])   # each tile to fetch, one update each
+a Tiles_call per tile:
+    tile: tile
+print("fetch", Tiles_call[-1].tile) if Tiles_call else None
 
 a Tiles_reply:                # a tile arrived
     tile: 0

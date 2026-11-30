@@ -262,7 +262,10 @@ standard input.
     tests/extensions/reactive_relation_when.star,
     reactive_relation_err_when_block.star, the end of tests/repl/session.in.
   - Read in a definition, a relation is its *current member*, the one
-    last added. Read in an observer (a top-level expression statement, or
+    last added; iterated over (a comprehension's `for m in x`, or the
+    argument of a builtin that iterates, `len(x)`, `sorted(x)`, ...), it is
+    the list of its members there too, and a dependency (in a relation's
+    own definition, the list as it was before the update). Read in an observer (a top-level expression statement, or
     an expression typed in the REPL), it is the list of members.
   - Keyed reads: in the definition of a relation x (one without `when`),
     when the update has a key (the triggering change's id, above), a
@@ -547,7 +550,10 @@ standard input.
   err_mutation.star, modules/journal.star.
 - Input lines: `name : value`, several separated by `;` (`name = value`
   is refused: "want : after name"); blank lines and `#` comments are
-  ignored. A value is a literal, nothing else: an int or float (with an
+  ignored. A line is one update, so it gives a lone variable at most one
+  value (`x : 1; x : 2` is refused: "x is given a value twice on this
+  line"); a relation may be given several members (`fill : ...; fill :
+  ...`). Test: tests/extensions/reactive_input_twice.star. A value is a literal, nothing else: an int or float (with an
   optional sign; any Starlark spelling, `0x10`, `1e2`), a string (any
   quoting, raw or not), `True`, `False`, `None`, a list of values
   (`[1, "a"]`), or `struct(name = value, ...)`. No expressions, names,
@@ -671,6 +677,44 @@ standard input.
     (`_infer_reactive`), host/repl_core.mjs (`reactiveDefs`),
     serve/serve.star (`analyze`). Tests: tests/extensions/reactive_on.star,
     reactive_on_err_*.star.
+- Splits: `name : *list` (or `name on t: *list`) makes each element of
+  the list an event of name, in an update of its own (Sodium's `split`):
+
+      packet : []
+      n : *packet                  # each number, one update each
+      total on n: total + n        # a plain accumulator, for single numbers
+
+  Sending `[100, 15, 60]` gives totals 100, 115, 175, each its own update
+  (observers run after each). Logic downstream deals in single events and
+  knows nothing of the batch: a fold, `x on n`, `a zombie per n` (one
+  member per element, so two spawns in a packet make two zombies), a
+  component.
+  - The items come right after the update that made the list (once its
+    observers have run), before the next input line, in order. A split
+    of an item's update (lines, then each line's words) is applied right
+    after that item: depth first. Can it loop? An item updates only what
+    is defined after the split, and a split reads only what is defined
+    before it, so no: chains are at most as deep as the program has
+    splits (and the runtime stops at 100).
+  - Each item is its own update: one that fails is reported as any
+    failed update, and the rest of that list (and of the splits made
+    before it) is dropped; the items applied stay. So a batch isn't
+    atomic, as in Sodium, where split's items are in transactions of
+    their own.
+  - name itself is an event: in the update that makes the list it
+    doesn't change; it is computed as a definition with triggers is (its
+    triggers, or else what it reads), isn't computed on the first run,
+    and reads as None until an item comes (`n ?? 0`). A None as the list
+    (a trigger that didn't fire, a filter `... if cond else None`)
+    splits nothing, as does an empty list; anything else but a list or
+    tuple is an error. Its type is the list's element type, `T | None`.
+  - Rules: the `*` is the whole value of a lone definition; it must read
+    a reactive variable (it splits what an update brings); it isn't
+    redefined; it needs contagious None. Code: parser.star
+    (`_parse_spread`), reactive.star (`transform`; at run time
+    `_r_spread`, `_r_splits`, called by `_r_transact`),
+    typecheck/infer.star (`_infer_reactive`). Tests:
+    tests/extensions/reactive_split.star, reactive_split_err_*.star.
 - Time: a program that declares a source named `time` (a number: the
   time, in whatever unit the program and its host agree on; bin/starserve
   uses seconds) and defines a variable named `alarm` (the time it next
@@ -736,12 +780,107 @@ standard input.
     parameters are named (no `*args`). A component isn't a function: it
     can only be instantiated, not called (else "component c can only be
     instantiated by a top-level reactive definition").
-  - For now components are defined in the main file only, and instances
-    are static (the program's graph is still fixed when it compiles).
+  - Conditional instances: `name while cond: component(args)` is an
+    instance that exists only while cond holds (Sodium's switch over a
+    known set of logic: flatMapLatest's "removing invalid states", a
+    game's screens, a TV's channels):
+
+        d while pressed ?? False: dragging(mouse, down_at[0], down_at[1])
+        print("drag:", d ?? "(not dragging)")
+
+    When cond becomes true, the instance begins with fresh state: its
+    definitions are computed anew (a self-reference reads the identity
+    again), and its definitions with triggers are unfired (the event in
+    which it begins isn't one of its own). While cond is false, nothing in
+    it is computed, and each of its variables, the instance's own
+    included, reads as None (`("dead", name, ...)`), so outside it reads
+    as `d ?? default`; a plain definition reading it must say so, as for
+    a variable with triggers that hasn't fired. Its arguments are only
+    evaluated while it exists (`down_at[0]` above needn't make sense
+    otherwise). cond is held in a variable of its own, `name.(while)`
+    (`bool(cond) ?? False`); a conditional instance inside a component
+    exists while both conditions hold. (The condition goes before the
+    colon, as `on` and a relation's `when` do; `while` because it bounds
+    the instance's life, state included: a relation's `when` instead
+    picks the members an update applies to, and the others keep their
+    values.) To keep an instance's state while
+    it isn't shown (a paused game), keep it alive (`while screen in
+    ("game", "pause")`) and give it what it needs to know (`active =
+    screen == "game"`). Only an instance can have a condition. The types
+    of its variables are `T | None`. Code: component.star (the guard),
+    reactive.star (`_r_guard_def`, `_r_dead`, and in `_reactive_update`
+    what begins and ends). Tests: tests/extensions/reactive_while.star,
+    reactive_while_err_plain.star.
+  - For now components are defined in the main file only, and the
+    program's graph is fixed when it compiles (conditional instances are
+    switched on and off, not created; for logic created as the program
+    runs, see "Relations per a source" below).
   - Code: compiler/ext/component.star (`expand_components`, run first by
     reactive.star's `transform`, and by the type checker's
     `check_module`). Tests: tests/extensions/reactive_component.star,
     reactive_component_err_*.star.
+- Relations per a source: `a name per source:` + a struct block is a
+  relation with a member per occurrence of source, each with its own
+  fields, which the program creates and removes as it runs (Sodium's
+  switch over a changing set of logic: the zombies of chapter 7, a client
+  registry):
+
+      a zombie per spawn while not zombie.fallen:
+          pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
+          fallen: zombie.pos in HOLES
+          moves on tick: (zombie.moves ?? 0) + 1
+
+      a scene per zombie:
+          label: "z" + str(zombie.id) + "@" + str(zombie.pos)
+
+  - A lone source is an event: each change of it (not to None) adds a
+    member, its `id` one more than the largest. A relation as the source
+    gives a member per member of it, with the same `id`: a member added or
+    changed there adds or recomputes this one (the source, read in the
+    block, is that member), and a member it loses goes here too. Only the
+    source creates members; it is one variable (merge several first,
+    `spawn : a ?? b`).
+  - Any other change that the block reads (or its condition) recomputes
+    every existing member. The source counts as changed only for the
+    member it makes (or remakes): in the others, a lone source reads as a
+    trigger that didn't fire (None), so an existing member never takes a
+    later spawn's value.
+  - The fields are computed in order, member by member. In the block, the
+    relation's name is the member being computed (a self-reference): its
+    fields computed so far in this update, the others as they were (for a
+    new member, the identity). A field that reads nothing else (a
+    constant, `zombie.pos in HOLES`) is recomputed whenever its member is;
+    another, when something it reads changed (a field of the member
+    computed before it, included); a new member's, always.
+  - A field can have triggers, `field on t1, t2: value`: it is computed
+    only when one fires, and reads them as `x on t: ...` does (one that
+    didn't fire is None; a value that is "no event" keeps the field's
+    value). The source can be one, which fires for a new member: so `pos
+    on spawn, tick: spawn ?? step(...)` starts where it spawned and steps
+    on each tick. A field whose triggers don't include the source is None
+    (unfired) until one fires: `zombie.moves ?? 0`.
+  - `while cond` (before the colon) removes, after each computation of a
+    member, the member it is false of (a None keeps it), and with it the
+    members of relations per this one: so above, a zombie that falls in a
+    hole leaves `zombie` and `scene`. A member removed at creation (a
+    spawn into a hole) is never seen.
+  - In the block, iterating over the relation (`[z.pos for z in zombie]`)
+    gives its members as they were before the update, so every member
+    computes from the same scene (all the zombies move at once). An
+    update in which a member gets a None its definition doesn't allow
+    fails, as for any variable (an unfired field is fine). Members keep
+    their place in the list; new ones go at the end.
+  - Rules: a relation per a source has no `id` field (its source gives
+    the ids) and no `when`; it isn't redefined; it needs contagious None.
+    Only its fields can have triggers. Standard input can't assign it.
+    The type checker types its members field by field (`T | None` for a
+    field with triggers that don't include the source).
+  - Code: parser.star (`parse_struct_def`'s `per`, `parse_struct_block`'s
+    field triggers, `_iterated`), reactive.star (`_per_def`; at run time
+    `_r_per`, `_r_per_member`, `_r_per_src`), typecheck/infer.star
+    (`_infer_per`, `_per_shape`). Tests:
+    tests/extensions/reactive_per.star, reactive_per_relation.star,
+    reactive_per_err_*.star.
 - Errors during an update: by default (contagious None, below, is on in a
   program with reactive variables) an error doesn't stop the program: it
   is printed with its traceback on stderr, and what failed gives a None

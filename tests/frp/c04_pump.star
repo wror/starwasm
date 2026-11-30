@@ -23,11 +23,7 @@
 # notification and the outputs are at top level. Each fold is a
 # definition with triggers: recomputed only when one of its events
 # fires, reading the rest as snapshots, with the events that didn't fire
-# reading as None. Before components, triggers and forward references,
-# this was one flat program with tagged merges, an id remembered to
-# capture the price, a keypad remembering its last key and a NO_SALE
-# value, and then Keypad and Preset had to be one component (see
-# ANALYSIS.md).
+# reading as None.
 
 # ---- inputs
 nozzle1:

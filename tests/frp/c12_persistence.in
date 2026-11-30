@@ -1,4 +1,4 @@
 item : "eight"
-save : struct(requested = True)
+save : True
 item : "nine"
-save : struct(requested = True)
+save : True

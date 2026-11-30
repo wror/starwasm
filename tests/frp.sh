@@ -16,19 +16,22 @@
 #   workaround  it can be said, but differently or with more work
 #   gap         starwasm can't say it; the test shows the nearest thing
 #               and what goes wrong
+#   n/a         the scenario doesn't apply to starwasm (the test shows
+#               why)
 # and the summary counts them.
 cd "$(dirname "$0")/.."
 mkdir -p out/frp
 fail=0
-direct=0; workaround=0; gap=0
+direct=0; workaround=0; gap=0; na=0
 for src in tests/frp/*.star; do
   name=$(basename "$src" .star)
-  verdict=$(sed -n 's/^# frp: [^ ]* \([a-z]*\).*/\1/p' "$src" | head -1)
+  verdict=$(sed -n 's/^# frp: [^ ]* \([a-z/]*\).*/\1/p' "$src" | head -1)
   case "$verdict" in
     direct) direct=$((direct+1));;
     workaround) workaround=$((workaround+1));;
     gap) gap=$((gap+1));;
-    *) echo "frp/$name: no '# frp: <section> direct|workaround|gap' line"; fail=1; continue;;
+    n/a) na=$((na+1));;
+    *) echo "frp/$name: no '# frp: <section> direct|workaround|gap|n/a' line"; fail=1; continue;;
   esac
   want=$(head -1 "$src" | sed -n 's/^# error: //p')
   if [ -n "$want" ]; then
@@ -60,5 +63,5 @@ for src in tests/frp/*.star; do
     echo "frp/$name: ok ($verdict)"
   fi
 done
-echo "frp: $direct direct, $workaround workaround, $gap gap"
+echo "frp: $direct direct, $workaround workaround, $gap gap, $na n/a"
 exit $fail

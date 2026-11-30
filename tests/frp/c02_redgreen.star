@@ -5,9 +5,7 @@
 # A definition with triggers is the map and the merge at once: `color on
 # red, green` fires on either button, and a trigger that didn't fire
 # reads as None (so `red ?? False` tells which). It holds its value
-# between events, and `?? ""` is hold's initial value. (Before triggers,
-# the clicks had to be mapped to struct blocks with a "no click yet"
-# value: see ANALYSIS.md.)
+# between events, and `?? ""` is hold's initial value.
 red:
     clicked: True
 green:

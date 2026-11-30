@@ -1,23 +1,30 @@
-# frp: 7.2 workaround
+# frp: 7.2 direct
 # switch, the TV remote (7.2.1, figure 7.1): three channels (fuzz, one,
 # two), each a Cell<Image>; buttons select one; the screen shows the
 # selected channel. Sodium: selected = sButton1.map(u -> one)
 # .orElse(sButton2.map(u -> two)).hold(fuzz), a Cell<Cell<Image>>, and
 # screen = Cell.switchC(selected).
 #
-# There are no cells of cells: a reactive variable holds a value, never
-# another reactive variable. When the channels are known in advance, the
-# screen can index them by the selection, and the value is right. What
-# differs is that the screen reads every channel, so it's recomputed
-# whenever any channel changes (twice below for a channel not shown),
-# and every channel is always computed: switch's "only the selected
-# logic runs" (7.2) can't be had.
+# Each channel is a component (a decoder of its feed, counting the
+# frames it decodes), instantiated while it is selected (`ch1 while
+# button.channel == 1: channel(one)`): only the selected channel's
+# logic exists and runs, as with switchC, so the frames of a channel not
+# shown cost nothing (below, two's frames while one is shown aren't
+# decoded), and a channel begins afresh when selected. The screen shows
+# the live one, or fuzz.
 fuzz : "fuzz"
 one : "news, frame 0"
 two : "cartoon, frame 0"
 button:                       # 0 fuzz (default), 1 or 2
     channel: 0
-screen:
-    image: [fuzz, one, two][button.channel]
-    computed: screen.computed + 1     # counts recomputations
-print("screen:", screen.image, "| computed", screen.computed, "times")
+
+def channel(feed):
+    """A channel's decoder: the image, and how many frames it decoded."""
+    decoded on feed: (decoded if decoded else 0) + 1
+    return struct(image = feed, frames = decoded ?? 0)
+
+ch1 while button.channel == 1: channel(one)
+ch2 while button.channel == 2: channel(two)
+screen : (ch1.image if ch1 ?? False else ch2.image if ch2 ?? False else fuzz)
+frames : [str(ch1.frames) if ch1 ?? False else "-", str(ch2.frames) if ch2 ?? False else "-"]
+print("screen:", screen, "| frames decoded by channel 1, 2:", frames)

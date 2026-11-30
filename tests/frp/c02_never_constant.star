@@ -1,17 +1,16 @@
-# frp: 2.12 gap
+# frp: 2.12 n/a
 # never and constant (2.5.2, 2.12): a stream that never fires, and a cell
 # whose value never changes (equivalent to holding never). STextField(s,
 # init) has a stream to set the text; STextField(init) passes never.
 #
-# A constant is any non-reactive value (DOZEN below): direct. But there
-# is no never: a reactive variable that reads no other is a source, and
-# standard input can set it, even when its definition is a constant
-# expression (`never : DOZEN + 0`). So a stream that can't fire exists
-# only by convention (a source that nothing sends to). Below, the field
-# "without a programmatic input" merges with never, and an input line
-# sets never anyway, which changes the field.
+# Not applicable: never exists in Sodium to fill a stream argument that a
+# use has nothing for. In starwasm, what a use has nothing for is left
+# out: the field without a programmatic input is just what is typed (a
+# merge with never would be the other operand), and a constant is any
+# non-reactive value (DOZEN). The one place a reactive variable is
+# required, a component's parameter used as a trigger, can be given a
+# source that nothing sends to (which standard input could still set).
 DOZEN = 12
 typed : "init"
-never : DOZEN + 0             # meant never to fire
-field : typed ?? never
+field : typed                 # STextField(init): nothing to merge
 print("field:", field, "| dozen:", DOZEN)

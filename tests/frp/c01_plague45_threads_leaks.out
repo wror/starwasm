@@ -1,5 +1,3 @@
-price: 10 - computed 1 times
-price: 11 - computed 2 times
-(closed) - computed 3 times
-(closed) - computed 4 times
-(closed) - computed 5 times
+price: 10 - computed 0 times
+price: 11 - computed 1 times
+(closed) - computed no more times

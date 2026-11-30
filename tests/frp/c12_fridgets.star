@@ -17,8 +17,6 @@
 # FrFlow), and the focus, kept at top level rather than passed through
 # the widget tree. (starwasm's own GUI is HTML: bin/starserve renders
 # templates from the reactive variables and posts forms back as inputs.)
-# Before components, the whole GUI was one fold, the object-oriented
-# toolkit's event loop (see ANALYSIS.md).
 # Layout: widgets stacked, each 20 high; a click focuses what it hits.
 event:
     kind: "none"              # "click" (at y) or "key" (a character)

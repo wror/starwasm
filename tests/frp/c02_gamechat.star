@@ -3,8 +3,7 @@
 # the text field: sOnegai.orElse(sThanks). A definition with triggers
 # fires on either button (every click, even of the same button again),
 # and when both fire in one transaction it sees both: here, as orElse,
-# the left one wins. (Before triggers, the `??` merge needed each click
-# mapped to a struct block to keep repeats distinct: see ANALYSIS.md.)
+# the left one wins.
 onegai:
     clicked: True
 thanks:

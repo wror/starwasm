@@ -16,8 +16,7 @@
 #     after the last key (alarm); idle fires when that time comes with
 #     no other key in between. The runtime fires the alarm at exactly its
 #     time (here the input gives the times; bin/starserve sends real
-#     time). Before time, the host had to send the "idle" event itself
-#     (see ANALYSIS.md).
+#     time).
 key:                          # a key press, and the field's text after it
     code: 0                   # 9 Tab, 13 Enter, 27 Esc, else typing
     text: ""

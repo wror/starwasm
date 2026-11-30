@@ -11,9 +11,7 @@
 # observer prints it once it is there, early or late alike (statement
 # order is irrelevant), and lift is a plain definition, None until both
 # are delivered (it must say `?? None`: a definition that may be None
-# says so, or an update in which it is would fail). (Before triggers, "not delivered" was a
-# sentinel: None could only be tested with `??`, and a self-reference's
-# first value isn't None: see ANALYSIS.md.)
+# says so, or an update in which it is would fail).
 deliver1 : ""                 # the delivery streams (from the I/O)
 deliver2 : ""
 promise1 on deliver1: deliver1 if not promise1 else None     # once

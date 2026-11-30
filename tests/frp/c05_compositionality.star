@@ -12,9 +12,7 @@
 # items a fold triggered by both: in a transaction where both fire, it
 # sees both, and applies them in the order it chooses (selections first,
 # as the book's append). There's no flicker either (observers run once
-# per transaction). Before triggers, the `??` merge kept only the
-# leftmost event, and the triangle stayed selected forever (see
-# ANALYSIS.md).
+# per transaction).
 click : ""
 
 deselect on click: selected if selected else None   # (selected: below, before this click)

@@ -15,12 +15,7 @@
 # so simultaneous events are all seen, applied in an order step chooses.
 # The edge cases need no code of their own: "synchronous" is two events
 # in one input line.
-#
-# Before triggers this was a workaround: the events were merged with
-# `??`, which needed a tag (kind) to tell them apart and kept only the
-# leftmost of simultaneous events (the synchronous failure below was
-# lost: the state stayed CONNECTING); and step couldn't read other state
-# without being re-run on the last event (see ANALYSIS.md).
+
 connect:                      # requestConnect()
     on: False
 net:                          # the network connection

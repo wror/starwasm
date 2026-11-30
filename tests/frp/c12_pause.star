@@ -7,13 +7,11 @@
 #
 # The pause state is a fold triggered by the pause and resume events
 # only (`pz on pause, resume`), reading the clock as a snapshot; a trigger
-# that didn't fire reads as None (`pause ?? False`). Before triggers, a
-# clock tick re-ran the fold on the last event, which would capture the
-# clock again, so the fold had to remember the events it applied (see
-# ANALYSIS.md). It stays one fold, not two definitions (the pause time,
-# the time lost): the time lost on resume needs the pause time from before
-# the resume, and a definition sees this update's values. The game clock
-# is then a lift, as in the book. (The book's listener prints on each
+# that didn't fire reads as None (`pause ?? False`). (The book's two
+# cells, the pause time and the time lost, would work as two definitions
+# too: the time lost, defined first, reading the pause time as it was
+# before the resume, a forward reference.) The game clock is then a lift,
+# as in the book. (The book's listener prints on each
 # transaction, including the pause and resume themselves; an observer
 # prints only when a value changes.)
 main_clock : 0.0

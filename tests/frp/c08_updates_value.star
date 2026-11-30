@@ -10,8 +10,7 @@
 # after each step. updates(x) is a definition with x as its trigger:
 # it fires on each step, not on the first run. (Unlike Sodium, a
 # computed variable's steps are only real changes; an assigned one, as
-# here, steps on every assignment.) (Before triggers, updates needed a
-# counter to skip the first run: see ANALYSIS.md.)
+# here, steps on every assignment.)
 x : 1
 print("value:", x)
 updates on x: x

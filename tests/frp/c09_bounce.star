@@ -14,8 +14,7 @@
 # or the floor), and the runtime fires it at exactly that time, so each
 # bounce is an event of its own, at its time, as in the book. (Here the
 # input samples time like an animation loop; bin/starserve sends real
-# time.) Before time, a bounce was only known at the next sample after
-# it (see ANALYSIS.md).
+# time.)
 time : 0.0
 
 LEFT = -235.0

@@ -1,4 +1,4 @@
-# frp: B.5 workaround
+# frp: B.5 direct
 # Plagues 4 and 5, threading issues and leaking callbacks (appendix B.4,
 # B.5). Threads: a starwasm program is single-threaded, and every update
 # (an input line; for bin/starserve, a form, a gRPC request or reply) is
@@ -8,17 +8,19 @@
 #
 # Leaks: Sodium keeps a listener alive only while what it listens to is
 # referenced, and dropping the reference (or the unlisten() returned by
-# listen) ends it. Here nothing is registered, so nothing leaks, but
-# nothing can be dropped either: the graph is fixed when the program is
-# compiled. A part of the program that should stop (a dialog closed)
-# has to be guarded by state, and it is still evaluated on every change
-# of what it reads.
+# listen) ends it. Here nothing is registered, so nothing leaks; and a
+# part of the program that should stop (a dialog closed) is a component
+# instantiated while it is wanted (`dialog while not closed:
+# view(price)`): closed, it ends, and nothing in it is computed any more (its
+# count of recomputations stops).
 closed : False
 price : 10
-# the dialog's view of the price, wanted only until it is closed; computed
-# counts its recomputations (a field reading only the block itself is
-# recomputed whenever the block is)
-dialog:
-    text: (None if closed else "price: %d" % price) ?? None
-    computed: dialog.computed + 1
-print(dialog.text ?? "(closed)", "- computed", dialog.computed, "times")
+
+def view(price):
+    """The dialog's view of the price, counting its recomputations."""
+    text : "price: %d" % price
+    computed on price: (computed if computed else 0) + 1
+    return struct(text = text, computed = computed ?? 0)
+
+dialog while not closed: view(price)
+print(dialog.text if dialog ?? False else "(closed)", "- computed", str(dialog.computed) if dialog ?? False else "no more", "times")

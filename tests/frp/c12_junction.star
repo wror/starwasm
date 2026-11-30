@@ -1,4 +1,4 @@
-# frp: 12.3 workaround
+# frp: 12.3 direct
 # Junction or client registry (12.3, listings 12.3 to 12.5): a phone's
 # notification area, which applications created at any time register
 # with (and deregister from) to push their notifications. Sodium's
@@ -7,18 +7,25 @@
 # of all the clients' current values. The book notes this is
 # imperative: registration is a state change, in sequence.
 #
-# The applications can't be created at run time (no modules, no
-# switch), but the registry itself is a relation: a member per client,
-# keyed by its id, which each client updates by sending its member. A
-# relation has no delete, so deregistering is a flag. The notification
-# area is an observer, as only an observer can read all the members of
-# a relation (a definition gets only the current one).
-a client:                     # one per registered application
+# The applications themselves come from outside (standard input), but
+# the registry is a relation per registration (`a client per register`):
+# a member per application, with the id it is given, which notify events
+# for that id update, and which a leave event for it removes (`while`).
+# The notification area is a definition over all the members
+# (`for c in client`), as CellJunction's combination is.
+register:                     # an application registers
     name: ""
     notification: ""
-    active: True
+notify:                       # client id's notification changes
+    id: 0
+    text: ""
+leave : 0                     # client id deregisters
 
-def area(clients):
-    return ["%s: %s" % (c.name, c.notification) for c in clients if c.active and c.notification]
+a client per register while not client.gone:
+    name: register.name
+    notification on register, notify: register.notification ?? (notify.text if notify.id == client.id else None)
+    gone on leave: leave == client.id
 
-print("notifications:", area(client))
+area : ["%s: %s" % (c.name, c.notification) for c in client if c.notification]
+
+print("notifications:", area)

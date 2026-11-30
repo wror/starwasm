@@ -10,8 +10,7 @@
 # merge of typing and clearing. naive, a plain definition, shows what
 # that fixes: a computed variable counts as changed only if its value
 # differs, so mapping each click to "" was no event at all (naive never
-# clears). (Before triggers, the workaround was a struct block, whose
-# implicit id differs each time: see ANALYSIS.md.)
+# clears).
 typed : "Hello"               # the user's typing (each edit an event)
 clear:                        # the Clear button
     clicked: True

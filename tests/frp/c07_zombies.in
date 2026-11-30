@@ -1,3 +1,7 @@
+start : struct(kind = "human", body = struct(x = 3, y = 3, dx = 1, dy = 0, t0 = 0, period = 2, seed = 7))
+start : struct(kind = "human", body = struct(x = 8, y = 2, dx = 0, dy = 1, t0 = 0, period = 3, seed = 8))
+start : struct(kind = "zombie", body = struct(x = 10, y = 6, dx = 0, dy = 0, t0 = 0, period = 0, seed = 0))
+start : struct(kind = "zombie", body = struct(x = 0, y = 7, dx = 0, dy = 0, t0 = 0, period = 0, seed = 0))
 tick : struct(n = 1)
 tick : struct(n = 2)
 tick : struct(n = 3)
@@ -22,4 +26,3 @@ tick : struct(n = 21)
 tick : struct(n = 22)
 tick : struct(n = 23)
 tick : struct(n = 24)
-
