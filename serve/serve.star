@@ -161,6 +161,10 @@ def start(config):
         "run": config["id"],
         "seq": 0,
         "changed": {},  # the variables changed since grpc.star last looked
+        # time (EXTENSIONS.md, "Time"): a source `time` gets the time, in
+        # seconds since the server started, with each update; with a
+        # variable `alarm`, tick() sends it when the alarm is due
+        "timed": "time" in reactives and reactives["time"]["source"],
     }
     _exchange(server, [])  # the first run's output (and a journal's replay)
     return server
@@ -172,7 +176,7 @@ def _exchange(server, lines):
     server["seq"] += 1
     seq = "%s.%d" % (server["run"], server["seq"])  # unlike any in a journal
     for line in lines:
-        send(line)
+        send(("time : %r; " % now() + line) if server.get("timed", False) and not line.startswith("time :") else line)
     send("%s : \"%s\"" % (SYNC, seq))
     changed = {}
     log = []
@@ -194,6 +198,16 @@ def _exchange(server, lines):
         changed[name] = True
     server["changed"].update(changed)
     return changed, log
+
+def tick(server):
+    """Called every few milliseconds (by host/serve/main.go): if the
+    program's alarm is due, send it the time (the program's runtime then
+    fires each alarm due by then at its exact time)."""
+    if not server.get("timed", False):
+        return
+    a = server["values"].get("alarm")
+    if type(a) in ("int", "float") and a <= now() and a > (server["values"].get("time") or 0):
+        _exchange(server, ["time : %r" % now()])
 
 def exchange(server, lines):
     """_exchange, for serve/grpc.star."""
