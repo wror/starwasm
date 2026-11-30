@@ -10,7 +10,9 @@
 # merged stream of selection changes loses the select. The workaround is
 # not to split the click in the first place: compute both changes from
 # it in one definition (changes), which is what a combining function
-# would have produced.
+# would have produced. (deselect is unset until the first click: its
+# item is its own previous next, which doesn't exist on the first run;
+# c02_merge_simultaneous.err says so.)
 click : ""                    # what was clicked ("" for empty space)
 selected : click              # the selection is the last thing clicked
 

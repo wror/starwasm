@@ -820,6 +820,15 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
     None then). A definition that reads an unset variable isn't computed
     (on this run or in an update), and its variable is unset too: what it
     calls never gets that None.
+    At the end of the first run, each variable so left unset is reported
+    on stderr (`prog.star:12: latin is unset: latin.text would be None:
+    it reads its own previous value, and there is none on the first
+    run`), unless the program reads its errors (xError), or the None is
+    a relation's that has no member yet (that waits for input, by
+    design), or an error's (whose traceback was printed). The REPL shows
+    it as a warning on the input that defined the variable, and accepts
+    the input. Code: reactive.star (`_r_init`, `_r_report_init`); test:
+    tests/extensions/reactive_unset.star.
   - `x ?? None` is x itself, its None and where it comes from included:
     it only says that x may be None.
   - A relation that must wait for another (no shipment until there is a

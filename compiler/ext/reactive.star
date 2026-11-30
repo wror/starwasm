@@ -682,7 +682,8 @@ def transform(cg, mc):
                         test = _prelude_call("_r_set", [_name(STATE, posn), names], posn)
                         skip = _prelude_call("_r_skip", [_name(STATE, posn), _str(name, posn)], posn)
                         value = {"kind": "cond", "test": test, "then": value, "else_": skip, "pos": posn}
-                    value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value], posn)
+                    value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value,
+                                                      _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
                 if redef:
                     redef_value = value  # assigned once its node is in place
                 else:
@@ -964,6 +965,7 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("unset", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("abort", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("reported", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
         (_str("trigger", posn), _none(posn)),
@@ -1095,6 +1097,8 @@ def _reactive_input(values, nodes, state, before):
     sync point; see the top of the file). A bad line is reported on stderr
     and ignored. If recomputing fails, the error is reported and every
     reactive variable gets its value back."""
+    if before == 0 and state["init_nones"]:
+        _r_report_init(nodes, state)   # (the first run is over)
     while True:
         line = _read_line(before)
         if line == None:
@@ -1390,16 +1394,44 @@ def _r_mismatch(old, new, path):
                     return m
     return ""
 
-def _r_init(state, name, v):
-    """v, the value of lone variable name's definition on the first run: if
-    it has a None its definition doesn't allow (_r_bad), name is unset
-    until an update computes it, and what reads it isn't run till then (it
-    reads as v, the None, in the definitions computed on this run)."""
+def _r_init(state, name, v, file, line):
+    """v, the value of lone variable name's definition (at file:line) on
+    the first run: if it has a None its definition doesn't allow (_r_bad),
+    name is unset until an update computes it, and what reads it isn't run
+    till then (it reads as v, the None, in the definitions computed on this
+    run). The Nones are noted for _r_report_init."""
+    if state["unset"].get(name, False):
+        return v              # not computed: it reads an unset variable (_r_skip)
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones)
     if nones:
         state["unset"][name] = True
+        state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
     return v
+
+def _r_report_init(nodes, state):
+    """At the end of the first run: report on stderr each variable that a
+    None left unset (_r_init), unless the program reads its relation of
+    errors, or the None is a relation's that has no member yet (that is
+    waiting for input, by design: see "Atomic updates"), or an error's
+    (printed with its traceback when it happened). Else nothing shows why
+    the observers reading it never ran."""
+    read = {}
+    for _, _, deps, _ in nodes:
+        for d in deps:
+            read[d] = True
+    for name, f, x, file, line in state["init_nones"]:
+        origin = _n_origin(x)  # (ext/none.star)
+        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error")):
+            continue
+        what = name + "." + f if f else name
+        msg = file + ":" + str(line) + ": " + name + " is unset: " + what + " would be None"
+        if origin and origin[0] == "self":
+            msg += ": it reads its own previous value, and there is none on the first run"
+        elif origin:
+            msg += ": " + ("None" if origin[0] == "literal" else origin[0] + " " + str(origin[1])) + " at " + origin[2] + ":" + str(origin[3])
+        _eprint(msg)
+    state["init_nones"] = []
 
 def _r_set(state, names):
     """Are none of names unset (_r_init)?"""

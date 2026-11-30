@@ -1,1 +1,2 @@
+tests/frp/c02_rt_split.star:19: down is unset: down would be None: it reads its own previous value, and there is none on the first run
 <stdin>:1: update not applied: down would be None (after a change of mouse): it reads its own previous value, and has none yet
