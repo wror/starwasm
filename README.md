@@ -31,9 +31,9 @@ A program's first run takes a while (it is compiled); the Wasm is cached
 in `__wasmcache__/` next to it.
 
 For a lot of text, see Claude's [NOTES as it goes along](NOTES.md) and its
-[attempt to document EXTENSIONS to starlark](EXTENSIONS.md).
+[attempt to document EXTENSIONS to starlark](EXTENSIONS.md). You might be interested in its [comparison to Sodium FRP and other reactive platforms](https://github.com/wror/starwasm/blob/main/tests/frp/ANALYSIS.md).
 
-New language features on top of starlark:
+Here's the summary of language features on top of starlark:
 * reactive variables
 * contagious None with provenance
 * type inference with row polymorphism and "None safety"
