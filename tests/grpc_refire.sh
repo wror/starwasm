@@ -4,9 +4,8 @@
 # client, driven by posting forms to it with curl). Asking for a quote
 # (the incoming event ask) makes one Quote call. Then changing note, state
 # that Quote_call also reads, must make no other call: nothing new came
-# in. Fails while it does (it re-evaluates Quote_call, whose member is
-# then a new value, so serve/grpc.star calls again). Not run by test.sh
-# until that is fixed.
+# in: Quote_call is re-evaluated, but its member has the same id, which
+# serve/grpc.star has called already.
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "grpc refire: skipped (no curl)"; exit 0
