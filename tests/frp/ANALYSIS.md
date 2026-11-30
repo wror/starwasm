@@ -107,13 +107,13 @@ consequences of having no stream type come up again and again below.
 
 | Test | Section | Verdict |
 |---|---|---|
-| c02_clearfield | 2.1, clearfield (stream, map) | workaround |
+| c02_clearfield | 2.1, clearfield (stream, map) | direct (with `on`; was workaround) |
 | c02_label_reverse | 2.5, label and reverse (cell, map on cells) | direct |
 | c02_gamechat | 2.6, gamechat (merge, orElse) | workaround |
 | c02_merge_simultaneous | 2.6.1, simultaneous events | gap |
 | c02_merge_many | 2.6.2, collection variants of merge | direct |
 | c02_redgreen | 2.7, redgreen (hold) | workaround |
-| c02_translate | 2.8, translate (snapshot) | workaround |
+| c02_translate | 2.8, translate (snapshot) | direct (with `on`; was workaround) |
 | c02_spinner | 2.9, spinner (accumulator, forward reference) | direct |
 | c02_snapshot_old_new | 2.9.4, does snapshot see the old value? | workaround |
 | c02_nonegative | 2.10, nonegative (filter) | direct |
@@ -334,7 +334,7 @@ checker rejects definitions that mutate what they didn't make.
 |---|---|---|
 | c06_connect_dots | 6.2.3, scan | direct |
 | c06_line_stretch | 6.2.4, withLatestFrom | workaround |
-| c06_select | 6.3, BehaviorSubject (and Kefir, Flapjax) | workaround |
+| c06_select | 6.3, BehaviorSubject (and Kefir, Flapjax) | direct (with `on`; was workaround) |
 | c06_glitch | 6.4.1, glitches in combineLatest | direct |
 | c06_autocomplete | 6.6, autocomplete | gap (debounce needs time) |
 
@@ -595,7 +595,7 @@ A starwasm drag lands between the classic version and FRP:
 
 | Test | Section | Verdict |
 |---|---|---|
-| c11_lookup | 11.1, an I/O action: dictionary lookup, busy, errors | workaround |
+| c11_lookup | 11.1, an I/O action: dictionary lookup, busy, errors | direct (with `on`; was workaround) |
 | c11_promise | 11.2, promises: early, late, lift | workaround |
 | c11_map_viewer | 11.2.1 and 11.2.2, map viewer, the spark idiom | workaround |
 | c11_unit_test | 11.4, unit-testing the keypad | workaround |
@@ -661,7 +661,7 @@ A starwasm drag lands between the classic version and FRP:
 | Test | Section | Verdict |
 |---|---|---|
 | c12_calm | 12.1, calming | direct |
-| c12_pause | 12.2, pausing a game clock | workaround |
+| c12_pause | 12.2, pausing a game clock | direct (with `on`; was workaround) |
 | c12_junction | 12.3, junction / client registry | workaround |
 | c12_writable_remote | 12.4, writable remote values, lens | workaround |
 | c12_persistence | 12.5, persistence | direct |
@@ -756,7 +756,7 @@ fold.
 | Test | Section | Verdict |
 |---|---|---|
 | c14_immutable_library | 14.2, changing to immutable data structures | direct |
-| c14_player | 14.3, streams instead of callbacks: player and controller | workaround |
+| c14_player | 14.3, streams instead of callbacks: player and controller | direct (with `on`; was workaround) |
 
 - **Immutability** (14.2): an accum over an immutable library is a
   self-reference returning a new dict. The mutable version the book
@@ -816,9 +816,28 @@ the theme of the summary below: a language-level reactive variable is
 concise and can't be misused, but it can't be passed around, composed
 or created at run time.
 
+## Since then: triggers (`x on t: expr`)
+
+The survey's first finding (stale events: no snapshot, no stream type)
+led to a language change: a definition with triggers, `x on t1, t2:
+expr` (EXTENSIONS.md, "Triggers"). It is recomputed only when a trigger
+fires, and its other reads are snapshots; a trigger that didn't fire
+reads as None; and it counts as changed every time it fires, so it is
+an event. Six tests were rewritten with it, and their workarounds (the
+remembered id of the last event applied, the "fresh" flags, struct
+blocks to keep repeats distinct) are gone, with the same output:
+c02_clearfield, c02_translate, c06_select, c11_lookup, c12_pause,
+c14_player. The counts are now **28 direct, 23 workaround, 10 gap**;
+the text below describes the survey as it was done, before triggers.
+Other tests that use the same workarounds (c01_plague3_state,
+c04_pump, c10_battle, c12_writable_remote) could be rewritten the same
+way; the gaps that triggers don't address are the rest of the list
+below (components, switch, time, cycles, combining merges).
+
 ## Summary: gaps and tradeoffs
 
-61 scenarios: **22 direct, 29 workaround, 10 gap.** The gaps:
+61 scenarios: **22 direct, 29 workaround, 10 gap** (before triggers;
+see above). The gaps:
 c02_merge_simultaneous, c02_never_constant, c03_spinner_widget,
 c05_compositionality, c06_autocomplete, c07_drag_invalid_states,
 c08_multi_send, c08_split, c09_periodic, c12_fridgets.

@@ -1,4 +1,4 @@
-# frp: 14.3 workaround
+# frp: 14.3 direct
 # Stream as a drop-in replacement for callbacks (14.3, listings 14.1 to
 # 14.4): a Player publishing paused, seconds and ended, first through a
 # listener interface, then as two cells and a stream; a Controller that
@@ -13,25 +13,26 @@
 # is a fold over its events (ended, ticks of playback), the next track
 # is chosen in the same update as the end, and seconds reset with it, so
 # there's no observable moment between tracks. (Telling the real player
-# to play is the host's job: an output, like M_call.) One more instance
-# of the stale-event problem, found by this test: the fold reads pause,
-# so un-pausing re-ran it on the last tick and added a second that never
-# played. It remembers the last event it applied.
+# to play is the host's job: an output, like M_call.) The fold is
+# triggered by the player's events only (`player on player_ev`), and
+# reads pause as a snapshot. Before triggers, un-pausing re-ran it on the
+# last tick and added a second that never played, and the fold had to
+# remember the last event it applied (see ANALYSIS.md).
 PLAYLIST = ["intro", "song", "outro"]
 player_ev:                    # from the player's I/O: a playback tick or the end
     kind: "none"
 pause : False
 
 def step(p, e, paused):
-    if e.id == p.seen:
-        return p              # re-run for a change of pause: already applied
     if e.kind == "ended":
         i = p.track + 1
-        return struct(track = i, seconds = 0, idle = i >= len(PLAYLIST), seen = e.id)
+        return struct(track = i, seconds = 0, idle = i >= len(PLAYLIST))
     if e.kind == "tick" and not paused and not p.idle:
-        return struct(track = p.track, seconds = p.seconds + 1, idle = False, seen = e.id)
-    return struct(track = p.track, seconds = p.seconds, idle = p.idle, seen = e.id)
+        return struct(track = p.track, seconds = p.seconds + 1, idle = False)
+    return p
 
-player : step(player if player else struct(track = 0, seconds = 0, idle = False, seen = 0), player_ev, pause)
-playing : PLAYLIST[player.track] if not player.idle else "(nothing)"
-print("playing:", playing, "| seconds:", player.seconds, "| paused:", pause)
+START = struct(track = 0, seconds = 0, idle = False)
+player on player_ev: step(player if player else START, player_ev, pause)
+state : player ?? START
+playing : PLAYLIST[state.track] if not state.idle else "(nothing)"
+print("playing:", playing, "| seconds:", state.seconds, "| paused:", pause)

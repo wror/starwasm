@@ -1,4 +1,4 @@
-# frp: 6.3 workaround
+# frp: 6.3 direct
 # Select cat or dog, then OK (listings 6.4 to 6.7, in RxJS, Kefir.js and
 # Flapjax): clicking a polygon selects it (cat by default); OK alerts
 # the selection. RxJS: a BehaviorSubject("cat") fed by sSelected (hold),
@@ -6,14 +6,11 @@
 # startsWith and snapshotE.
 #
 # selected is a filter on the clicks (a click on neither shape keeps the
-# selection): direct. The alert on OK is a snapshot of selected: an
-# observer reading both would alert whenever the selection changed, so
-# the alert is a value recomputed only when OK's id differs from the one
-# last alerted (the c02_translate pattern), with a flag saying whether
-# this update is the OK (a change of selected recomputes the block too).
-# The flag must read selected too (`and selected != ""`, always true):
-# with partial updates, a field reading only ok would keep its old value,
-# True, when only selected changed.
+# selection): direct. The alert on OK is a snapshot of selected:
+# `alert on ok: ...`, computed only when OK fires (an event, so the
+# observer runs once per OK, even for the same text). Before triggers,
+# this was a block that remembered OK's id, with a "fresh" flag that had
+# to read selected too, or the alert repeated (see ANALYSIS.md).
 SHAPES = [("cat", (48, 54, 123, 134)), ("dog", (154, 58, 237, 130))]   # bounding boxes
 
 def hit(x, y):
@@ -30,8 +27,5 @@ ok:
 hit_name : hit(mouse_down.x, mouse_down.y)
 selected : hit_name if hit_name else (selected if selected else "cat")
 print("drawn, selected:", selected)
-alert:
-    at: ok.id
-    fresh: ok.clicked and ok.id != alert.at and selected != ""
-    text: "You selected " + selected if ok.clicked and ok.id != alert.at else (alert.text if alert.text else "")
-print("alert:", alert.text) if alert.fresh else None
+alert on ok: "You selected " + selected
+print("alert:", alert) if (alert ?? "") else None
