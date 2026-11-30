@@ -1,0 +1,4 @@
+sent: [] | idle: True
+sent: ["hello"] | idle: False
+sent: ["hello", "hello"] | idle: False
+sent: ["hello", "hello", "hello"] | idle: False

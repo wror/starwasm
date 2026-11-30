@@ -1,0 +1,6 @@
+screen: fuzz | computed 1 times
+screen: news, frame 0 | computed 2 times
+screen: news, frame 1 | computed 3 times
+screen: news, frame 1 | computed 4 times
+screen: news, frame 1 | computed 5 times
+screen: cartoon, frame 2 | computed 6 times

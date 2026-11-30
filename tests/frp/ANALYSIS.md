@@ -327,3 +327,228 @@ one" has to be designed around the merge, not expressed with it.
 On immutability (5.5): starwasm gets it largely for free. Struct values
 are immutable, the module is frozen after the first run, and the type
 checker rejects definitions that mutate what they didn't make.
+
+## Chapter 6: FRP on the web (RxJS, Kefir.js, Flapjax)
+
+| Test | Section | Verdict |
+|---|---|---|
+| c06_connect_dots | 6.2.3, scan | direct |
+| c06_line_stretch | 6.2.4, withLatestFrom | workaround |
+| c06_select | 6.3, BehaviorSubject (and Kefir, Flapjax) | workaround |
+| c06_glitch | 6.4.1, glitches in combineLatest | direct |
+| c06_autocomplete | 6.6, autocomplete | gap (debounce needs time) |
+
+The chapter judges RxJS by Sodium's standards, so it's a useful mirror.
+On the points where RxJS falls short, starwasm sides with Sodium, and on
+the rest it sits between the two:
+
+- **Glitches**: none (c06_glitch prints 101, 202, as Sodium does; RxJS
+  prints 101, 102, 202). Definitions are recomputed once each per update,
+  in source order (a topological order), and observers run after all of
+  them.
+- **Cells**: RxJS has no cell type, and simulates one with
+  `BehaviorSubject`, `startWith`, or `withLatestFrom` (which "treats a
+  stream as a cell" implicitly). starwasm is the opposite: everything is
+  a cell, and streams are what's simulated. The book's table 6.1 (the
+  plagues RxJS banishes) would read for starwasm: unpredictable order,
+  missed first event, threading, leaking callbacks and accidental
+  recursion are all banished (chapter 1). Messy state mostly is, except
+  where stale events have to be handled by hand.
+- **Hot and cold observables** (6.2.1): starwasm has only "hot" inputs
+  (input lines), and a cold observable is just a list, so there's
+  nothing to confuse. No test needed.
+- **withLatestFrom and snapshot** (line-stretch, select) need the
+  remembered-id pattern again, and they turned up two more rules for
+  output events:
+  1. A block recomputed for any reason gets a new implicit `id`, so it
+     counts as changed and its observers re-run. An output event needs
+     a `fresh` flag that's true only in the update the event happened.
+  2. Partial updates keep a field whose dependencies didn't change.
+     So the `fresh` flag must read *everything* that can recompute the
+     block. In c06_select, a flag reading only `ok` stayed `True` when
+     the selection changed, and the alert repeated. The fix,
+     `... and selected != ""`, is a dependency written only to force a
+     recomputation. Both rules are easy to get wrong, and nothing reports
+     a mistake: the program just prints a stale event again.
+- **I/O**: RxJS's `Observable.create(...).publish()` is how I/O enters
+  the graph (6.5). In starwasm it's the host's job: standard input,
+  bin/starserve's forms, and gRPC, where an outgoing call is a new
+  member of a relation `M_call` and a reply a member of `M_reply`.
+  c06_autocomplete uses that shape, with replies given on standard input
+  as a test would. It keeps the book's rule of a strict line between
+  logic and I/O, structurally: the program can't do I/O.
+- **calm** comes free: a computed variable counts as changed only if its
+  value differs, so the autocomplete never repeats a lookup. (The flip
+  side is the clearfield problem of chapter 2: the same rule swallows
+  repeated events.)
+- **Time is the gap.** `debounce(100)` needs a clock. starwasm has no
+  clock and no timers: "the user stopped typing for 100 ms" has to be an
+  input the host sends. The logic can react to it, but can't ask for it.
+  Chapter 9 makes this worse.
+
+## Chapter 7: Switch
+
+| Test | Section | Verdict |
+|---|---|---|
+| c07_sample | 7.1, sample | direct |
+| c07_tv_remote | 7.2, switch: the TV remote | workaround |
+| c07_zombies | 7.3 to 7.5, zombies: characters, a bite, creation and destruction | workaround |
+| c07_drag_invalid_states | 7.8, removing invalid states (flatMapLatest) | gap |
+| c07_screens | 7.9, switching between screens | workaround |
+
+This is the chapter where the two designs part ways. `switch` lets FRP
+build FRP: the graph changes as the program runs. A starwasm program's
+graph is fixed when it compiles: reactive variables are named,
+top-level and finite, and there are no cells of cells.
+
+- **sample** is an observer, when it's used for reading the result
+  (paint). Inside a definition it would be a snapshot, which every read
+  isn't (chapter 2).
+- **The TV remote** works when the channels are known in advance:
+  `[fuzz, one, two][button.channel]`. But the screen reads every
+  channel, so it's recomputed when a channel that isn't shown changes
+  (c07_tv_remote counts that), and every channel is always computed.
+  "Only the active logic consumes resources" (7.2) can't be had.
+- **The zombies** come out as the classic game loop: the characters are
+  data (a list of structs), and the game is one fold over tick events.
+  A bite changes a character's `kind` (the book needs `switchC` and
+  `switchS` of a held module). Creation and destruction are list
+  operations (the book accumulates maps of cells and streams, re-merged
+  on every change: section 7.6 is about making that scale). This is
+  simpler and probably faster than the book's version, but it gives up
+  what the chapter is selling: each character's logic and state
+  packaged together, written as independent FRP. Here all character
+  logic is one step function, which is the state-machine style FRP
+  promises to replace. It's tolerable because Starlark is a fine
+  language for step functions; it would not be for many characters
+  types with rich behavior.
+- **Invalid states** (7.8): with `flatMapLatest`, the dragging logic
+  exists only while dragging, so it can't run in the wrong state. In
+  starwasm the drag is a fold, the state "not dragging" is always
+  representable, and every case checks it, as the book's listing 7.11
+  does ("Careful! Make sure you're dragging!"). There's no way to bring
+  logic into existence on an event.
+- **Screens** (7.9): the book's advice, gate inputs to the visible
+  screen, keep a screen's state by holding its outputs, stop the game
+  clock while paused, is natural here because everything is one fold:
+  the state of an inactive screen is just a field, kept by default, and
+  "a new game" is resetting it. What's lost is that each screen's logic
+  can't be a separate unit, and nothing is ever freed: the book's
+  garbage collection of a discarded screen's logic has no counterpart.
+- **Big merges** (7.6) and the RxJS version of the game (7.7) don't
+  arise: there are no dynamically built merges. A dynamic collection
+  is a list inside one variable, so its cost is the step function's,
+  linear in the number of characters per tick.
+
+The cost of this design shows in the summary: the book's four uses of
+switch (dynamic characters, transformation, invalid states, screens)
+all come out as "make it data and fold over it". That works, often in
+less code, but it means that the reactive part of a starwasm program is
+flat: structure that changes over time lives in values, and the
+reactive graph only connects inputs to those values. A starwasm-native
+answer would be keyed collections that a definition can map over, with
+a per-member definition (relations come close; see chapter 12).
+
+## Chapter 8: Operational primitives
+
+| Test | Section | Verdict |
+|---|---|---|
+| c08_stream_send_listen | 8.1.1, send and listen on a stream | workaround |
+| c08_multi_send | 8.1.2, several sends in one transaction | gap |
+| c08_cell_send_listen | 8.1.3, send and listen on a cell | direct |
+| c08_updates_value | 8.4, updates and value | workaround |
+| c08_split | 8.5, split | gap |
+| c08_defer | 8.5.1, defer | workaround |
+| c08_addressing | 8.6, scalable addressing | direct |
+
+- **The interface to the outside world is fixed**, and that's mostly a
+  strength. `send` is an input line (or a form, or a gRPC message), and
+  `listen` is an observer. The book's rules for listeners (no `send`
+  inside one, no blocking) hold by construction: an observer can't
+  assign a reactive variable, and does no I/O but printing. Listing
+  8.5's trap (listening outside a transaction misses the current value)
+  can't happen: an observer always runs on the first run with the
+  current value. But there's no way for the *program* to choose its
+  inputs and outputs. They're whatever the host offers (stdin, stdout,
+  HTTP, gRPC).
+- **Repeated sends collapse again** (c08_stream_send_listen): sending 3
+  twice prints `x + 1: 4` once, because the mapped value didn't change.
+  The struct-mapped version prints it twice, as Sodium does.
+- **Combining sends in one transaction** (8.1.2) is a gap. A variable
+  assigned twice on one line keeps the last value (Sodium's default),
+  but a sink can't be given a combining function (Sodium's 1, 12, 100
+  comes out as 1, 7, 100), and a transaction can't span input lines:
+  there's no `Transaction.run` for the host to group several inputs.
+- **updates and value** (8.4): every observer is `value(x)` in a
+  transaction. `updates(x)` (steps, not the current value) needs a
+  guard that skips the first run. One real difference: Sodium's
+  `updates` doesn't filter equal values, but a starwasm computed
+  variable only steps when its value changes. That's Sodium's `calm`,
+  built in and always on for computed variables, and never on for
+  assigned ones.
+- **split** (8.5) is a gap: an update can't spawn further transactions.
+  A packet of commands has to be folded within one update, and anything
+  downstream sees one update per packet, with the intermediate results
+  in a list.
+- **defer** (8.5.1) isn't needed, for an interesting reason. The book's
+  problem comes from Sodium's implicit delay: a cell's new value is
+  visible only in the next transaction, so a retry has to be deferred to
+  see `idle` set. starwasm's definitions see values computed earlier in
+  the same update. But here `idle` and `send` form a cycle (the gate
+  reads `idle`, and sending clears it), so they become one fold, and the
+  step function just does the two things in order. That's the
+  sequential style the book says FRP makes awkward ("wooden teeth",
+  8.5.1), and a step function is a natural place for it.
+- **Addressing** (8.6) is better than Sodium's. A relation is a keyed
+  collection, and a relation reading another routes by key: a bite with
+  a `human_id` updates only that human's member. In Sodium each
+  character filters all bites (O(N²)), and the fix is a custom primitive
+  or a tree of switches. (The runtime scans the members to find the
+  key. The program states the routing, and an index could make it
+  O(1).)
+- **The silent rollback, a third time.** c08_addressing first did
+  nothing at all: before the first bite, `bite.human_id` read None, so
+  every update creating a person was rejected and rolled back, recorded
+  only in `humanError`. The documented fix is `bite.human_id ?? 0`. The
+  rule is reasonable, but because nothing is printed, a program that's
+  missing one `??` just stops responding.
+
+## Chapter 9: Continuous time
+
+| Test | Section | Verdict |
+|---|---|---|
+| c09_fwoomph_cross | 9.2, position as a function of time | workaround |
+| c09_periodic | 9.4, measuring time: a periodic timer | gap |
+| c09_bounce | 9.4.3, the bouncing ball | workaround |
+
+- **"Rasterizing time" works.** Definitions are functions of a `time`
+  variable, and whoever sends the time samples the animation at any
+  rate, as Sodium's animation loop does. The model has no notion of a
+  frame. What's missing is the `TimerSystem`: time is an ordinary input,
+  and the program can't say how time flows or request a frame.
+- **Alarms are the gap.** Sodium's `TimerSystem` lets logic ask for an
+  event at a future time, and fires it then (`periodic`, and each
+  bounce). A starwasm program can't ask for anything: it can only notice,
+  on the next input, that the time has passed. In c09_periodic the
+  1000 ms alarm fires at 1013 (the next main event), the 3000 ms one at
+  3984, and the 4000 ms one not at all. That's the same missing piece as
+  `debounce` in chapter 6, and it's the most consequential gap for real
+  programs: timeouts, retries, polling and animation all need it. A
+  minimal fix would be for a program to *output* its next wake-up time
+  (a reactive variable the host reads, like `M_call` for gRPC) and for
+  the host to send a tick then. That keeps all I/O in the host, as now.
+- **The bouncing ball** shows how far plain functions get. The book's
+  `Signal` (a quadratic from a start time), its integral and its solver
+  (`when`) carry over as ordinary Starlark functions; Starlark has no
+  `sqrt`, so the test has a Newton's-method one. The ball is a fold over
+  time samples: each sample applies every bounce due by then, each at
+  its exact time, before sampling the signals. So the motion is exactly
+  the book's, whatever the sampling rate. But the bounce *event* is only
+  known at the next sample, so anything that should react to a bounce at
+  the moment it happens (a sound) is late.
+- The book's design note applies with extra force here: Sodium keeps a
+  cell's steps unobservable so that continuous cells make sense, and
+  `updates` (used by `integrate`) is allowed only where it doesn't
+  expose steps. starwasm makes every step observable (an observer runs
+  on each change), so continuous time can only ever be a convention:
+  `time` is a stepped input like any other.
