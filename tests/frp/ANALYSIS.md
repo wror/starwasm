@@ -118,7 +118,7 @@ consequences of having no stream type come up again and again below.
 | c02_snapshot_old_new | 2.9.4, does snapshot see the old value? | direct (was workaround) |
 | c02_nonegative | 2.10, nonegative (filter) | direct |
 | c02_add | 2.11, add (lift) | direct |
-| c02_never_constant | 2.5.2 and 2.12, constant and never | gap |
+| c02_never_constant | 2.5.2 and 2.12, constant and never | n/a (was gap) |
 | c02_rt_read_state | 2.13, don't read outside state | direct |
 | c02_rt_modify_state | 2.13, don't modify outside state | direct |
 | c02_rt_unique_id | 2.13, unique ID per message | direct |
@@ -990,10 +990,22 @@ per-character graph only recomputes what a change reaches. And members
 are data in one relation, not separate graphs: a member can't hold a
 relation of its own.
 
+## Since then: never is not applicable
+
+c02_never_constant was a gap: there is no stream that can't fire. On
+reflection it doesn't apply. Sodium needs never to fill a stream
+argument that a use has nothing for (STextField(init) passes it as the
+stream that sets the text). In starwasm, what a use has nothing for is
+left out: a merge with never would be the other operand, and a constant
+is a plain global. The one place a reactive variable is required, a
+component's parameter used as a trigger, is rare, and a source that
+nothing sends to fills it. (A built-in `never` was tried and dropped:
+it added a name for that one case.)
+
 ## Where it stands
 
-61 scenarios: **55 direct, 3 workaround, 3 gap** (the survey began at 22,
-29 and 10).
+61 scenarios: **55 direct, 3 workaround, 2 gap, 1 not applicable** (the
+survey began at 22 direct, 29 workaround and 10 gap).
 
 The gaps:
 
@@ -1002,8 +1014,6 @@ The gaps:
 - **c08_multi_send** (8.1.2): two sends to the same input in one
   transaction keep the last; a source can't be given a combining
   function (and a transaction can't span input lines).
-- **c02_never_constant** (2.12): there's no stream that can't fire: every
-  source can be set by input.
 
 The workarounds, and what's missing in each:
 
@@ -1016,7 +1026,8 @@ The workarounds, and what's missing in each:
 - **Sequence** (c08_defer): a protocol's send and retry are one fold
   (sequential code in a step function), not separate definitions.
 
-What remains is small: split, combining sends, never; and three
+What remains is small: split and combining sends (both an event that
+occurs more than once in one update); and three
 workarounds that are about structure (a widget tree), I/O and sequence
 rather than missing primitives. Components per member of a relation
 (`a zombie per spawn: new_zombie(...)`) would make per-member logic

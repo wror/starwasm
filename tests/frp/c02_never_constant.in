@@ -1,3 +1,1 @@
 typed : "abc"
-# never fires after all: a source can be set
-never : 5
