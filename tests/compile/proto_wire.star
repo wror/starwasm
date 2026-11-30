@@ -35,7 +35,10 @@ for kw in [{"s2i": {"a": 1}}, {"i2s": {-1: ""}}, {"b2c": {False: 0}}, {"i2m": {7
     print(kw, list(proto.marshal(m).elems()))
 print(list(proto.marshal(p3.Node(sub = {"x": 1})).elems()), list(proto.marshal(p3.Empty()).elems()))
 print(list(proto.marshal(p2.Legacy(id = 3)).elems()), list(proto.marshal(p2.Holder(legacy = {"id": 1})).elems()))
-print(list(proto.marshal(p2.Legacy(id = 3, grp = {})).elems()))
+# (a group's start and end tags, 99 and 100, beside id: two fields, which
+# protobuf-go writes in either order, so either is accepted)
+legacy = list(proto.marshal(p2.Legacy(id = 3, grp = {})).elems())
+print(legacy in ([8, 3, 99, 100], [99, 100, 8, 3]), proto.unmarshal(p2.Legacy, bytes(legacy)))
 print(list(proto.marshal(ft.Feat(req = 0)).elems()), list(proto.marshal(ft.Feat(req = 1)).elems()))
 
 # round trips
