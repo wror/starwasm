@@ -1,0 +1,3 @@
+keypad : struct(key = "1")
+keypad : struct(key = "7")
+keypad : struct(key = "C")

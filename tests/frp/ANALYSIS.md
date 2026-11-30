@@ -552,3 +552,417 @@ a per-member definition (relations come close; see chapter 12).
   expose steps. starwasm makes every step observable (an observer runs
   on each change), so continuous time can only ever be a convention:
   `time` is a stepped input like any other.
+
+## Chapter 10: Battle of the paradigms
+
+| Test | Section | Verdict |
+|---|---|---|
+| c10_battle | 10.1 to 10.3, drag-and-drop, axis lock, Shift redraws | workaround |
+
+The book writes drag-and-drop three ways (classic state machine, FRP
+with `switchS`, actors) and adds two features. Its verdict: actors fit
+this problem best (a drag is a sequence), FRP wins on invalid states
+(the drag logic exists only while dragging), and the classic version
+needs an explicit "am I dragging?" check.
+
+A starwasm drag lands between the classic version and FRP:
+
+- **The drag is a fold** with an explicit "not dragging" state, as in
+  the classic version. There's no `switch` to remove the invalid state
+  (chapter 7).
+- **But the display is a lift.** The document as shown is a function of
+  the fold and the Shift state, so 10.3, "pressing Shift moves the
+  element at once", needs no code. In Sodium it needs
+  `Operational.updates` of a lift (breaking the non-observability of
+  steps) or two snapshots merged, and in the classic version an extra
+  field and an `updateMove()`. This is where "everything is a cell" pays
+  off: any combination of current values is a lift.
+- **Where it costs**: committing the drop needs the lock, so the fold
+  reads `shift` too (a separate "committed document" definition would
+  form a cycle through the display). A Shift change then re-runs the
+  fold on the last mouse event. That's harmless here only because every
+  branch of the step function is idempotent, and nothing checks that.
+  This is the stale-event problem again, in its most innocent form: a
+  fold must either read only events, or be idempotent in its last event.
+- On the book's question of sequence (the actor version reads best
+  because a drag is "wait for down, then moves until up"): a starwasm
+  step function is sequential code, but it's re-entered once per event,
+  so a sequence becomes states, as in the classic version. Neither
+  starwasm nor Sodium has the actor's "block until the next message"
+  shape.
+
+## Chapter 11: Programming in the real world
+
+| Test | Section | Verdict |
+|---|---|---|
+| c11_lookup | 11.1, an I/O action: dictionary lookup, busy, errors | workaround |
+| c11_promise | 11.2, promises: early, late, lift | workaround |
+| c11_map_viewer | 11.2.1 and 11.2.2, map viewer, the spark idiom | workaround |
+| c11_unit_test | 11.4, unit-testing the keypad | workaround |
+
+- **I/O as the host's job** is starwasm's strongest structural match to
+  the book's advice, "keep I/O out of the logic". The book's I/O action
+  (`Stream<A> -> Stream<B>`, the result in a later transaction) is
+  exactly bin/starserve's gRPC shape: a new member of `M_call` is a
+  request, and its answer arrives later as a member of `M_reply` or
+  `M_failure`. Errors are values, as the book recommends, and the
+  failure relation is the variant type it wishes Java had.
+- **But c11_lookup took three tries**, and each failure was silent:
+  1. A click while busy was ignored, but stayed the last click. When the
+     reply cleared `busy`, the request was recomputed, saw a click it
+     hadn't handled, and sent it: a late call nobody asked for. (Sodium's
+     `gate` drops the event for good.) The fix was to record every
+     click as seen.
+  2. Recording it changed `request`, and a relation reading `request`
+     adds a member whenever it changes: an ignored click became a
+     duplicate call. The fix was to make the call read a value that
+     changes only with a real request.
+  Both are the stale-event problem, now with outgoing I/O: the program
+  sends something it shouldn't, and nothing reports it. Of everything
+  in this survey, this is the hazard most likely to cause real bugs.
+- **Promises**: the observer side is free (an observer runs once the
+  value is there, so the book's "early" and "late" tests are the same
+  program). The natural model, None until delivered, with lift for
+  free from contagious None, doesn't work. With contagious None, None
+  can only be tested by `??`: `p if p else ...` is None, and `type(p)`
+  is None too. And "once" needs a self-reference, whose first-run value,
+  the identity, isn't None, so `p ?? deliver` keeps the identity (and
+  prints `<built-in function _identity>`). The test uses an explicit
+  sentinel. Contagious None is good at propagating failure, but it makes
+  None unusable as an ordinary "absent" value.
+- **The map viewer** found two more limits on outgoing events:
+  1. A relation gains at most one member per update, so the several
+     tiles a scroll needs go out as one batch call. (The batch is a
+     value, so Sodium's spark idiom, an event conjured from a constant,
+     isn't needed.)
+  2. **No I/O at startup.** A relation's definition isn't evaluated on
+     the first run, so the tiles visible when the program starts are
+     never requested. bin/starserve also takes a lone `M_call`'s
+     first-run value as already sent (calls the first run makes aren't
+     made again, so that a journal's replay doesn't repeat them). A
+     program whose first action is a request needs an input to kick it
+     off.
+  Fetches can't be cancelled either (the book disposes of unneeded
+  promises).
+- **Distributed processing** (11.3) is discussion. Its point, that
+  transactions and consistency are local and a stream over the network
+  is just messages, is what starwasm does: tests/grpc.sh runs three
+  programs calling one another over gRPC, each consistent within its
+  own updates. No separate test here.
+- **Unit testing** (11.4): a whole program is tested exactly as the
+  book tests a module, inputs in and outputs compared (every test in
+  this directory is one). But since there are no modules, only the pure
+  step function can be tested in isolation, as plain Starlark
+  (c11_unit_test does both). The reactive wiring is tested only with
+  the whole program.
+
+## Chapter 12: Helpers and patterns
+
+| Test | Section | Verdict |
+|---|---|---|
+| c12_calm | 12.1, calming | direct |
+| c12_pause | 12.2, pausing a game clock | workaround |
+| c12_junction | 12.3, junction / client registry | workaround |
+| c12_writable_remote | 12.4, writable remote values, lens | workaround |
+| c12_persistence | 12.5, persistence | direct |
+| c12_fridgets | 12.7, an FRP-based GUI system | gap |
+
+- **calm** (12.1) is built in for computed variables (they change only
+  if the value differs) and never applies to assigned ones. The book
+  explains why Sodium doesn't auto-calm: not every value has equality,
+  and comparing large values on every update is expensive. starwasm pays
+  that cost always (Starlark values do have equality; functions compare
+  by identity). The upside, glitch-free and calm by default, is why
+  c06_autocomplete never repeats a lookup. The downside is the
+  clearfield problem of chapter 2: a repeated event computed to the same
+  value disappears.
+- **The pausable clock** (12.2) gives the book's numbers, but it's the
+  stale-event pattern again. The pause state is a fold over pause and
+  resume that must read the clock (to capture it). So every clock tick
+  re-runs it on the last event, and re-running a pause would capture
+  the clock again: the fold remembers which events it applied.
+- **The junction** (12.3) maps well onto a relation: a member per
+  client, keyed by id, which each client updates by sending its member.
+  Three limits: clients can't be *created* at run time (no modules);
+  there's no delete, so deregistering is a flag; and only an observer
+  can read all the members, so the "combined output" can be displayed
+  but not used by another definition (the same limit as chapter 3's
+  form).
+- **Writable remote values** (12.4): the round trip (show `<empty>`,
+  send an edit, show the echo) and the lens (three form fields over one
+  remote date) work. But the book's point is that a `Value` is a
+  composable thing (`map` with a bijection, `lens` with a getter and a
+  setter, a `VTextField` built on it), and none of that can be packaged:
+  the plumbing is per field. And the write is the c11_lookup hazard: it
+  reads the remote value (for the setter), so the echo of the write
+  re-runs it on the same edit, which would send it again. It remembers
+  the edit it applied.
+- **Persistence** (12.5): the book's pattern (state0 in, a lift of all
+  the state out, snapshot on save) works directly. But starwasm has a
+  different and arguably better answer built in: `--journal=FILE`
+  (host/run.mjs and bin/starserve) records every input line and replays
+  them at start. That's event sourcing: no State class, no save events,
+  and every piece of state comes back, including relations. The cost:
+  the journal grows without bound, and a program changed between runs
+  replays old inputs into new logic (which is also a feature: a bug fix
+  applies to history).
+- **Unique IDs** (12.6): Sodium's `Supply` (a referentially transparent
+  ID allocator, passed down the tree) isn't needed: struct blocks get an
+  implicit `id`, and a relation's new member the next free one (see
+  c02_rt_unique_id).
+- **Fridgets** (12.7) is the chapter where the book argues that FRP
+  composes GUIs better than objects do, and it's the clearest gap of
+  modularity. A widget is a function from inputs (size, mouse, keys,
+  focus, IDs) to outputs (drawable, desired size, focus requests), and
+  forms are built by composing widgets. starwasm can't write a widget
+  once and instantiate it, so the form is data plus one fold: the
+  object-oriented toolkit's event loop, which Fridgets was written to
+  replace. starwasm's actual GUI story is different: bin/starserve
+  renders HTML templates from the reactive variables and turns posted
+  forms into inputs, so widgets live outside the program.
+
+## Chapter 13: Refactoring
+
+| Test | Section | Verdict |
+|---|---|---|
+| c13_drag_refactor | 13.2 to 13.5, drag-and-drop: floating element, click vs drag, refactoring | workaround |
+
+The features work: the element floats while dragged, and a click with
+a small wobble (under 5 pixels) isn't a drag. The refactoring doesn't
+carry over. The book's claim is that FRP refactoring is mechanical:
+draw circles around groups of statements in the dependency diagram and
+make each a module, its incoming arrows constructor arguments, its
+outgoing arrows fields (figure 13.8). In starwasm the statements can't
+even become separate reactive *definitions*. The document depends on
+the drop, the drop on the drag, the drag on the pending phase, and the
+pending phase on the document, to find the element pressed. That's a
+cycle, which Sodium closes with a `CellLoop`. starwasm can close a
+cycle only through one variable's own self-reference, so the whole
+cycle must be one fold. The refactoring that remains is into functions
+within the fold (`pending`, `dragging`), which is the *traditional*
+refactoring of figure 13.7. Only the floating element, which nothing
+reads back, can be its own definition.
+
+This generalizes: **any cycle in the dependency graph forces everything
+on it into a single fold.** The book's programs are full of cycles (the
+spinner, the pump's keypad, the drag, the screens), and Sodium's
+`CellLoop`/`StreamLoop` keep them modular. starwasm's rule ("a
+definition reads only what's above it") makes cycles impossible to
+write by accident, but also impossible to write on purpose, except as a
+fold.
+
+## Chapter 14: Adding FRP to existing projects
+
+| Test | Section | Verdict |
+|---|---|---|
+| c14_immutable_library | 14.2, changing to immutable data structures | direct |
+| c14_player | 14.3, streams instead of callbacks: player and controller | workaround |
+
+- **Immutability** (14.2): an accum over an immutable library is a
+  self-reference returning a new dict. The mutable version the book
+  warns against is caught twice: by freezing (an update can't mutate a
+  global) and by the type checker (a definition can't mutate what it
+  didn't make).
+- **Callbacks to streams** (14.3): only the book's "radical way" exists
+  here, and it's natural: the controller choosing the next track on
+  `ended` is part of the player's fold, so the end of one track and the
+  start of the next are one update, with no observable idle moment (the
+  book's "conservative way", a thread, can't be written at all). But the
+  test found one more stale-event bug: the fold reads `pause`, so
+  un-pausing re-ran it on the last tick and added a second that never
+  played.
+- **Initialization in one transaction** (14.4) is the first run
+  (c01_plague2_first). The junction (14.5) is c12_junction. Cells
+  replacing mutable variables (14.6) is the whole model.
+
+The book's advice to convert "in small chunks", keeping a bridge
+between imperative and FRP parts, has no direct analogue: a starwasm
+program is entirely reactive at the top level, and its bridge to other
+code is the host's I/O (stdin, HTTP, gRPC). Embedding starwasm logic in
+an existing program means running it as a separate process (or Wasm
+module) and talking to it through those channels.
+
+## Chapter 15: Future directions
+
+No scenarios to test (the sections are performance, precompiled FRP,
+parallelism, syntax improvements, standardization, FRP database
+applications, visualization and debugging, visual programming,
+refactoring tools). But several of the book's wishes describe starwasm:
+
+- **Auto-lifting** (15.4.1): "It should be possible to write
+  `Cell<Integer> c = a.lift(b, (a_, b_) -> a_ + b_)` as `c <- a + b`."
+  starwasm's `c : a + b` is exactly that.
+- **Implicit forward references** (15.4.2): the book wants
+  `count : count + 1`-style accumulators without `CellLoop`. A
+  self-reference is that, for a variable's own previous value. General
+  forward references between different variables are what starwasm
+  doesn't have (chapter 13).
+- **FRP database applications** (15.6): "each cell is automatically
+  associated with a database key and the values are automatically
+  persistent... a web application would be modeled like
+  `Stream<Response> application(Stream<Request> sReq)`", with `switch`
+  creating cells for each new user. bin/starserve with `--journal` is
+  close: relations are keyed collections, the journal makes every
+  reactive variable persistent, an update is a transaction, and gRPC's
+  `M_request` → `M_response` is that function from requests to
+  responses. The per-user state that the book would create with
+  `switch` is a member of a relation.
+- **Visualization and debugging** (15.7): the REPL (host/repl.mjs and
+  the browser REPL) shows each change as it happens (`x = ...` echoes),
+  and the type checker reports the types of all reactive variables.
+
+The price of building FRP into the language rather than a library is
+the theme of the summary below: a language-level reactive variable is
+concise and can't be misused, but it can't be passed around, composed
+or created at run time.
+
+## Summary: gaps and tradeoffs
+
+61 scenarios: **22 direct, 29 workaround, 10 gap.** The gaps:
+c02_merge_simultaneous, c02_never_constant, c03_spinner_widget,
+c05_compositionality, c06_autocomplete, c07_drag_invalid_states,
+c08_multi_send, c08_split, c09_periodic, c12_fridgets.
+
+### Where starwasm matches or beats the book
+
+- **Lift, map on cells, accumulators, filters, unique IDs** are ordinary
+  expressions: `total : a + b`, `value : value + d`,
+  `down : m if ... else down`. This is the book's own wish for syntax
+  (15.4: auto-lifting, implicit forward references for accumulators).
+- **Glitch freedom and transactions**: one input line is one atomic
+  update, recomputed in topological order, with observers run after. No
+  RxJS-style glitches (c06_glitch), no cursor flicker (c01_plague1).
+- **The six plagues** are banished as in Sodium, several of them
+  statically: no listener registration (so no leaks, no missed first
+  event), no `send` from inside the graph, cycles rejected at compile
+  time, functions can't read reactive state, and mutation is caught by
+  freezing and the type checker. Sodium enforces most of these at run
+  time or by convention.
+- **Atomic multi-step updates**: the player's next track (c14) and the
+  protocol retry (c08_defer) happen inside one update, so states the
+  book worries about (an idle moment between tracks, a deferred retry)
+  can't be observed.
+- **Keyed routing** (c08_addressing): relations route an event to the
+  member with its key, which the book calls a scalability problem
+  needing a custom primitive.
+- **Persistence and I/O**: the journal is event-sourced persistence with
+  no code (c12_persistence), and bin/starserve's gRPC relations are the
+  book's "I/O action" shape, with failures as values (c11_lookup).
+- **calm** is built into computed variables (c12_calm).
+
+### The gaps, by how much they matter
+
+1. **Stale events (the most important finding).** There are no
+   streams. An event is a lone variable that keeps its last value, so
+   a definition that reads an event *and* some state is recomputed
+   when the state changes, re-applying the old event. It came up in
+   almost every chapter:
+   - the connector (c01_plague3);
+   - translate (c02_translate);
+   - the pump's keypad (c04_pump);
+   - the select alert (c06_select);
+   - Shift in drag-and-drop (c10_battle);
+   - the dictionary lookup (c11_lookup);
+   - the pausable clock (c12_pause);
+   - the writable remote (c12_writable_remote);
+   - the player (c14_player);
+   - and the gRPC duplicate call fixed earlier (tests/grpc_refire.sh).
+
+   The workaround is always the same: remember the `id` of the last
+   event applied and ignore it when seen again. It's easy to forget, and
+   forgetting is silent: the program sends a request twice, sends a late
+   one, adds a second that never played, or re-captures a clock. The
+   underlying missing feature is Sodium's **snapshot**: a read that
+   doesn't trigger recomputation. A starwasm-shaped fix could be either:
+   - a way to mark a read as non-triggering (`sample(x)`, allowed only
+     in definitions); or
+   - first-class event variables that are "present" only in the update
+     where they fire. The earlier design discussion (lone variables as
+     events, in a merge) is a step in that direction: `a ?? b` already
+     reads only the operands that changed in the update.
+
+   Either would make most of the workarounds above unnecessary.
+2. **No reusable reactive components.** Reactive variables live only at
+   the main file's top level; functions can't refer to them, and loaded
+   modules can't define them. So nothing reactive can be packaged and
+   instantiated: the spinner widget (c03), the pump's modules (c04), the
+   game characters (c07), the `Value` type (c12_writable_remote) and the
+   whole Fridgets toolkit (c12_fridgets). Programs end up as one flat set
+   of definitions plus pure step functions, which is the state-machine
+   style FRP set out to replace. Something like parameterized reactive
+   modules, instantiated at top level with named inputs and outputs,
+   would close most of this without needing `switch`.
+3. **No dynamic graph** (`switch`, `sample` in construction): logic can't
+   be created on an event or removed. Dynamic collections become lists
+   in a fold (c07_zombies), "invalid states" stay representable
+   (c07_drag_invalid_states), and inactive logic is always computed
+   (c07_tv_remote, c07_screens). Relations are the nearest thing (a
+   keyed collection with a definition per member), but a lone definition
+   can read only a relation's current member, never all members (only
+   observers can), so aggregates over a collection are out of reach
+   (c03_form_validation, c12_junction).
+4. **No time.** There's no clock and no way to ask for an alarm, so
+   `debounce`, periodic timers, timeouts and animations depend on the
+   host sending ticks, and every timed reaction is late by up to one
+   input (c06_autocomplete, c09_periodic, c09_bounce). A program could
+   output its next wake-up time (as it outputs `M_call`), and the host
+   could send a tick then.
+5. **Cycles force folds.** Without forward references, a cycle can only
+   go through one variable's self-reference, so everything on the cycle
+   becomes one fold (the keypad and preset in c04, the drag in c10 and
+   c13), and the book's "refactor by drawing circles" (chapter 13)
+   doesn't apply.
+6. **Merge drops simultaneous events.** `a ?? b` is Sodium's `orElse`;
+   there's no `merge(s, f)` to combine simultaneous events (c02, c05,
+   c01_plague3), no combining function for two sends to the same input
+   in one transaction (c08_multi_send), and no `split` (c08_split).
+7. **Maps of events lose repeats.** A computed variable changes only
+   when its value differs, so mapping events to a constant makes them
+   disappear (c02_clearfield, c08_stream_send_listen). Mapping to a
+   struct block (whose implicit `id` differs) is the rule to remember.
+8. **No `never`, no Optional.** Every source is settable by input
+   (c02_never_constant), and with contagious None, None can only be
+   tested with `??`, so it can't serve as "absent" (c11_promise,
+   c04_lifecycle).
+9. **No I/O at startup.** A relation isn't evaluated on the first run,
+   and bin/starserve treats first-run calls as already made, so a
+   program can't make a request until some input arrives
+   (c11_map_viewer).
+
+### Pitfalls in starwasm itself, found along the way
+
+These aren't design gaps but diagnostics that would have saved time:
+
+- **Silent rollback.** An update that produces a None where it's not
+  allowed is rolled back as a whole, and recorded only in the variable's
+  `xError` relation. Nothing goes to stderr. Three tests (the leaks
+  test's `closed : True`, the pump's sale, and addressing) appeared to
+  ignore their input, or do nothing at all, until the error relations
+  were inspected. Printing the rejection
+  when no program reads `xError` would fix it.
+- **The identity in a field silently unsets a variable.** On the first
+  run, a self-reference is the identity. If a struct field holds it, the
+  variable is quietly unset and nothing reading it runs (c02_translate,
+  c02_rt_split). With `--nocontagiousnone` the same program prints
+  `<built-in function _identity>`.
+- **Partial updates and output flags.** A field reading only the trigger
+  keeps its old value when another dependency changes, so a "fresh"
+  flag must read everything the block reads (c06_select).
+- **Contagious None and familiar idioms**: `x or default` stays None,
+  `x == None` doesn't compile, `type(None)` is None. `??` is the only
+  test.
+- **Shadowing a builtin** with a reactive variable turns its uses into
+  self-references (`reversed : ...reversed(...)`, c02_label_reverse).
+- `%` doesn't support `%.2f` (c04_pump formats money by hand).
+
+### The tradeoff in one sentence
+
+Sodium is a library: its streams and cells are values you can pass,
+compose, store and create at run time, at the price of verbose syntax,
+explicit loops and run-time enforcement. starwasm puts FRP in the
+language: reactive variables are concise, glitch-free, statically
+checked and impossible to misuse in the ways the plagues describe, but
+they're fixed, named, top-level things, without a stream type. Most of
+this survey's workarounds trace back to those two facts: no streams
+(stale events, lost repeats, no snapshot) and nothing first-class to
+compose (no modules, no switch, cycles as folds).
