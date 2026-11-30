@@ -1,0 +1,7 @@
+# Types inferred from c06_connect_dots.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c06_connect_dots.start instead.
+
+click: struct[id: int, x: int, y: int]
+line: struct[x1: int, y1: int, x0: int, y0: int]
+clickError: list[struct[id: int, click_id: int | None, trigger: str, field: str, value: None]]
+lineError: list[struct[id: int, line_id: int | None, trigger: str, field: str, value: None]]

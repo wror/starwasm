@@ -1,0 +1,9 @@
+# Types inferred from c08_addressing.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c08_addressing.start instead.
+
+person: list[struct[id: int, name: str]]
+personError: list[struct[id: int, person_id: int | None, trigger: str, field: str, value: None]]
+human: list[struct[bites: int, id: int, name: str]]
+humanError: list[struct[id: int, human_id: int | None, trigger: str, field: str, value: None]]
+bite: list[struct[human_id: int | None, **Any]]
+biteError: list[struct[id: int, bite_id: int | None, trigger: str, field: str, value: None]]

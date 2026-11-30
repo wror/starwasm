@@ -1,0 +1,9 @@
+# Types inferred from c06_glitch.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c06_glitch.start instead.
+
+ones: int
+hundreds: int
+total: int
+onesError: list[struct[id: int, ones_id: int | None, trigger: str, field: str, value: None]]
+hundredsError: list[struct[id: int, hundreds_id: int | None, trigger: str, field: str, value: None]]
+totalError: list[struct[id: int, total_id: int | None, trigger: str, field: str, value: None]]

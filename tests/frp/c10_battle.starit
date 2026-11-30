@@ -1,0 +1,19 @@
+# Types inferred from c10_battle.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c10_battle.start instead.
+
+mouse: struct[id: int, kind: str, x: int, y: int]
+shift: bool
+DOC: list[struct[id: str, x: int, y: int, w: int, h: int]]
+def find[T: Iterable[struct[x: U, w: V, y: W, h: X, id: str, **R]] & Contagious, U: Ordered & Add[V, U] & Contagious, V, W: Ordered & Add[X, W] & Contagious, X, **R](doc: T, x: U, y: W) -> str:
+    e: struct[x: U, w: V, y: W, h: X, id: str, **R]
+def translate[T: Iterable[struct[id: U, x: V, y: W, w: X, h: Y]], U: Contagious, V: (int, float), W: (int, float), X, Y, Z: Contagious, T1: Contagious](doc: T, id: Z, dx: int, dy: int, lock: T1) -> list[struct[id: U, x: V, y: W, w: X, h: Y]]
+def step[T: Contagious, **R, U: Contagious](d: struct[doc: list[struct[id: str, x: int, y: int, w: int, h: int]], id: str, x0: int, y0: int, x: int, y: int], m: struct[kind: T, x: int, y: int, **R], lock: U) -> struct[doc: list[struct[id: str, x: int, y: int, w: int, h: int]], id: str, x0: int, y0: int, x: int, y: int]
+D0: struct[doc: list[struct[id: str, x: int, y: int, w: int, h: int]], id: str, x0: int, y0: int, x: int, y: int]
+drag: struct[doc: list[struct[id: str, x: int, y: int, w: int, h: int]], id: str, x0: int, y0: int, x: int, y: int] | None
+d: struct[doc: list[struct[id: str, x: int, y: int, w: int, h: int]], id: str, x0: int, y0: int, x: int, y: int]
+shown: list[struct[id: str, x: int, y: int, w: int, h: int]]
+mouseError: list[struct[id: int, mouse_id: int | None, trigger: str, field: str, value: None]]
+shiftError: list[struct[id: int, shift_id: int | None, trigger: str, field: str, value: None]]
+dragError: list[struct[id: int, drag_id: int | None, trigger: str, field: str, value: None]]
+dError: list[struct[id: int, d_id: int | None, trigger: str, field: str, value: None]]
+shownError: list[struct[id: int, shown_id: int | None, trigger: str, field: str, value: None]]

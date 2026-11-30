@@ -1,0 +1,14 @@
+# Types inferred from c09_periodic.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c09_periodic.start instead.
+
+time: int
+main: struct[id: int, n: int]
+PERIOD: int
+ticks: int | None
+alarm: int
+seen: int | None
+timeError: list[struct[id: int, time_id: int | None, trigger: str, field: str, value: None]]
+mainError: list[struct[id: int, main_id: int | None, trigger: str, field: str, value: None]]
+ticksError: list[struct[id: int, ticks_id: int | None, trigger: str, field: str, value: None]]
+alarmError: list[struct[id: int, alarm_id: int | None, trigger: str, field: str, value: None]]
+seenError: list[struct[id: int, seen_id: int | None, trigger: str, field: str, value: None]]

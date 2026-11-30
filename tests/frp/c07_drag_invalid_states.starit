@@ -1,0 +1,30 @@
+# Types inferred from c07_drag_invalid_states.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c07_drag_invalid_states.start instead.
+
+mouse: struct[id: int, kind: str, x: int, y: int]
+def find[T: Iterable[struct[x: U, w: V, y: W, h: X, id: str, **R]] & Contagious, U: Ordered & Add[V, U] & Contagious, V, W: Ordered & Add[X, W] & Contagious, X, **R](doc: T, x: U, y: W) -> str:
+    s: struct[x: U, w: V, y: W, h: X, id: str, **R]
+def shift[T: Iterable[struct[id: U, x: V, y: X, w: Z, h: T1]], U: Contagious, V: Add[W, V], W, X: Add[Y, X], Y, Z, T1, T2: Contagious](doc: T, id: T2, dx: W, dy: Y) -> list[struct[id: U, x: V, y: X, w: Z, h: T1]]
+DOC: list[struct[id: str, x: int, y: int, w: int, h: int]]
+NO_DRAG: struct[id: str, doc: list[struct[id: str, x: int, y: int, w: int, h: int]]]
+released: list[struct[id: str, x: int, y: int, w: int, h: int]] | None
+doc: list[struct[id: str, x: int, y: int, w: int, h: int]]
+grab: struct[id: str, x0: int, y0: int] | None
+held: bool | None
+dr.(while): bool
+dr.moved: list[struct[id: str, x: int, y: int, w: int, h: int]] | None
+dr: struct[id: str, doc: list[struct[id: str, x: int, y: int, w: int, h: int]]] | None
+d: struct[id: str, doc: list[struct[id: str, x: int, y: int, w: int, h: int]]]
+shown: list[struct[id: str, x: int, y: int, w: int, h: int]]
+dragging: str
+mouseError: list[struct[id: int, mouse_id: int | None, trigger: str, field: str, value: None]]
+releasedError: list[struct[id: int, released_id: int | None, trigger: str, field: str, value: None]]
+docError: list[struct[id: int, doc_id: int | None, trigger: str, field: str, value: None]]
+grabError: list[struct[id: int, grab_id: int | None, trigger: str, field: str, value: None]]
+heldError: list[struct[id: int, held_id: int | None, trigger: str, field: str, value: None]]
+dr.(while)Error: list[struct[id: int, dr.(while)_id: int | None, trigger: str, field: str, value: None]]
+dr.movedError: list[struct[id: int, dr.moved_id: int | None, trigger: str, field: str, value: None]]
+drError: list[struct[id: int, dr_id: int | None, trigger: str, field: str, value: None]]
+dError: list[struct[id: int, d_id: int | None, trigger: str, field: str, value: None]]
+shownError: list[struct[id: int, shown_id: int | None, trigger: str, field: str, value: None]]
+draggingError: list[struct[id: int, dragging_id: int | None, trigger: str, field: str, value: None]]

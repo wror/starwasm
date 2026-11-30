@@ -122,7 +122,7 @@ def analyze(src, filename):
         _reads(s.get("when"), defs, reads)
         _reads(s["value"], defs, reads)
         reads = [r for r in reads if r != name]
-        info = {"relation": s.get("relation", False), "source": not reads and s.get("when") == None and s.get("on") == None,
+        info = {"relation": s.get("relation", False), "source": not reads and s.get("when") == None and s.get("on") == None and s.get("per") == None,
                 "fields": None, "type": _kind(_literal(s["value"]))}
         if _is_block(s["value"]):
             info["fields"] = [(a["name"], _kind(_literal(a["value"])), _literal(a["value"]))

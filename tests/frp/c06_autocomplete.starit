@@ -1,0 +1,39 @@
+# Types inferred from c06_autocomplete.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c06_autocomplete.start instead.
+
+key: struct[id: int, code: int, text: str]
+picked: struct[id: int, city: str]
+Lookup_reply: list[struct[id: int, q: str, items: list[str]]]
+Lookup_replyError: list[struct[id: int, Lookup_reply_id: int | None, trigger: str, field: str, value: None]]
+Details_reply: list[struct[id: int, city: str, info: str]]
+Details_replyError: list[struct[id: int, Details_reply_id: int | None, trigger: str, field: str, value: None]]
+time: float
+DEBOUNCE: float
+last_key: float | None
+idle: float | None
+alarm: float | None
+ev: Any
+text: str
+idle_at: float
+query: str
+Lookup_call: list[struct[id: int, q: str]]
+Lookup_callError: list[struct[id: int, Lookup_call_id: int | None, trigger: str, field: str, value: None]]
+def shown[T, U](items: list[T], q: U) -> list[T] | None
+hide: bool
+popup: list[str]
+entered: str
+Details_call: list[struct[id: int, city: str]]
+Details_callError: list[struct[id: int, Details_call_id: int | None, trigger: str, field: str, value: None]]
+keyError: list[struct[id: int, key_id: int | None, trigger: str, field: str, value: None]]
+pickedError: list[struct[id: int, picked_id: int | None, trigger: str, field: str, value: None]]
+timeError: list[struct[id: int, time_id: int | None, trigger: str, field: str, value: None]]
+last_keyError: list[struct[id: int, last_key_id: int | None, trigger: str, field: str, value: None]]
+idleError: list[struct[id: int, idle_id: int | None, trigger: str, field: str, value: None]]
+alarmError: list[struct[id: int, alarm_id: int | None, trigger: str, field: str, value: None]]
+evError: list[struct[id: int, ev_id: int | None, trigger: str, field: str, value: None]]
+textError: list[struct[id: int, text_id: int | None, trigger: str, field: str, value: None]]
+idle_atError: list[struct[id: int, idle_at_id: int | None, trigger: str, field: str, value: None]]
+queryError: list[struct[id: int, query_id: int | None, trigger: str, field: str, value: None]]
+hideError: list[struct[id: int, hide_id: int | None, trigger: str, field: str, value: None]]
+popupError: list[struct[id: int, popup_id: int | None, trigger: str, field: str, value: None]]
+enteredError: list[struct[id: int, entered_id: int | None, trigger: str, field: str, value: None]]

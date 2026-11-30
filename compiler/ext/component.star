@@ -28,7 +28,7 @@ def expand_components(stmts):
             comps[s["name"]] = s
     if not comps:
         errors = [(s["whilepos"], "only an instance of a component can have a condition (name while cond: component(...))")
-                  for s in stmts if s["kind"] == "reactive" and s.get("while") != None]
+                  for s in stmts if s["kind"] == "reactive" and s.get("while") != None and s.get("per") == None]
         return stmts, errors
     errors = []
     for c in comps.values():
@@ -43,7 +43,7 @@ def expand_components(stmts):
                 continue
             out.extend(_instantiate(s["name"], s["value"], comps, s["pos"], [], errors, None, s.get("while")))
             continue
-        if s["kind"] == "reactive" and s.get("while") != None:
+        if s["kind"] == "reactive" and s.get("while") != None and s.get("per") == None:
             errors.append((s["whilepos"], "only an instance of a component can have a condition (name while cond: component(...))"))
             continue
         _no_calls(s, comps, errors)

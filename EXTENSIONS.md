@@ -262,7 +262,10 @@ standard input.
     tests/extensions/reactive_relation_when.star,
     reactive_relation_err_when_block.star, the end of tests/repl/session.in.
   - Read in a definition, a relation is its *current member*, the one
-    last added. Read in an observer (a top-level expression statement, or
+    last added; iterated over (a comprehension's `for m in x`, or the
+    argument of a builtin that iterates, `len(x)`, `sorted(x)`, ...), it is
+    the list of its members there too, and a dependency (in a relation's
+    own definition, the list as it was before the update). Read in an observer (a top-level expression statement, or
     an expression typed in the REPL), it is the list of members.
   - Keyed reads: in the definition of a relation x (one without `when`),
     when the update has a key (the triggering change's id, above), a
@@ -769,11 +772,74 @@ standard input.
     reactive_while_err_plain.star.
   - For now components are defined in the main file only, and the
     program's graph is fixed when it compiles (conditional instances are
-    switched on and off, not created).
+    switched on and off, not created; for logic created as the program
+    runs, see "Relations per a source" below).
   - Code: compiler/ext/component.star (`expand_components`, run first by
     reactive.star's `transform`, and by the type checker's
     `check_module`). Tests: tests/extensions/reactive_component.star,
     reactive_component_err_*.star.
+- Relations per a source: `a name per source:` + a struct block is a
+  relation with a member per occurrence of source, each with its own
+  fields, which the program creates and removes as it runs (Sodium's
+  switch over a changing set of logic: the zombies of chapter 7, a client
+  registry):
+
+      a zombie per spawn while not zombie.fallen:
+          pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
+          fallen: zombie.pos in HOLES
+          moves on tick: (zombie.moves ?? 0) + 1
+
+      a scene per zombie:
+          label: "z" + str(zombie.id) + "@" + str(zombie.pos)
+
+  - A lone source is an event: each change of it (not to None) adds a
+    member, its `id` one more than the largest. A relation as the source
+    gives a member per member of it, with the same `id`: a member added or
+    changed there adds or recomputes this one (the source, read in the
+    block, is that member), and a member it loses goes here too. Only the
+    source creates members; it is one variable (merge several first,
+    `spawn : a ?? b`).
+  - Any other change that the block reads (or its condition) recomputes
+    every existing member. The source counts as changed only for the
+    member it makes (or remakes): in the others, a lone source reads as a
+    trigger that didn't fire (None), so an existing member never takes a
+    later spawn's value.
+  - The fields are computed in order, member by member. In the block, the
+    relation's name is the member being computed (a self-reference): its
+    fields computed so far in this update, the others as they were (for a
+    new member, the identity). A field that reads nothing else (a
+    constant, `zombie.pos in HOLES`) is recomputed whenever its member is;
+    another, when something it reads changed (a field of the member
+    computed before it, included); a new member's, always.
+  - A field can have triggers, `field on t1, t2: value`: it is computed
+    only when one fires, and reads them as `x on t: ...` does (one that
+    didn't fire is None; a value that is "no event" keeps the field's
+    value). The source can be one, which fires for a new member: so `pos
+    on spawn, tick: spawn ?? step(...)` starts where it spawned and steps
+    on each tick. A field whose triggers don't include the source is None
+    (unfired) until one fires: `zombie.moves ?? 0`.
+  - `while cond` (before the colon) removes, after each computation of a
+    member, the member it is false of (a None keeps it), and with it the
+    members of relations per this one: so above, a zombie that falls in a
+    hole leaves `zombie` and `scene`. A member removed at creation (a
+    spawn into a hole) is never seen.
+  - In the block, iterating over the relation (`[z.pos for z in zombie]`)
+    gives its members as they were before the update, so every member
+    computes from the same scene (all the zombies move at once). An
+    update in which a member gets a None its definition doesn't allow
+    fails, as for any variable (an unfired field is fine). Members keep
+    their place in the list; new ones go at the end.
+  - Rules: a relation per a source has no `id` field (its source gives
+    the ids) and no `when`; it isn't redefined; it needs contagious None.
+    Only its fields can have triggers. Standard input can't assign it.
+    The type checker types its members field by field (`T | None` for a
+    field with triggers that don't include the source).
+  - Code: parser.star (`parse_struct_def`'s `per`, `parse_struct_block`'s
+    field triggers, `_iterated`), reactive.star (`_per_def`; at run time
+    `_r_per`, `_r_per_member`, `_r_per_src`), typecheck/infer.star
+    (`_infer_per`, `_per_shape`). Tests:
+    tests/extensions/reactive_per.star, reactive_per_relation.star,
+    reactive_per_err_*.star.
 - Errors during an update: by default (contagious None, below, is on in a
   program with reactive variables) an error doesn't stop the program: it
   is printed with its traceback on stderr, and what failed gives a None

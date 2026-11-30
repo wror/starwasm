@@ -1,0 +1,12 @@
+# Types inferred from c02_translate.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c02_translate.start instead.
+
+english: str
+translate: struct[id: int, clicked: bool]
+def latin_of(t: str) -> str
+live: str
+latin: str | None
+englishError: list[struct[id: int, english_id: int | None, trigger: str, field: str, value: None]]
+translateError: list[struct[id: int, translate_id: int | None, trigger: str, field: str, value: None]]
+liveError: list[struct[id: int, live_id: int | None, trigger: str, field: str, value: None]]
+latinError: list[struct[id: int, latin_id: int | None, trigger: str, field: str, value: None]]

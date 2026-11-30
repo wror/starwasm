@@ -1,0 +1,7 @@
+# Types inferred from c02_label_reverse.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c02_label_reverse.start instead.
+
+msg: str
+rev: str
+msgError: list[struct[id: int, msg_id: int | None, trigger: str, field: str, value: None]]
+revError: list[struct[id: int, rev_id: int | None, trigger: str, field: str, value: None]]

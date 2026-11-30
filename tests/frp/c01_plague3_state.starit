@@ -1,0 +1,20 @@
+# Types inferred from c01_plague3_state.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c01_plague3_state.start instead.
+
+connect: struct[id: int, on: bool]
+net: struct[id: int, status: str, sessions: int]
+ack: struct[id: int, n: int]
+def step[T: Contagious, U: Contagious, **R, **R2, **R3, V: Contagious](c: struct[want: T, status: str, sessions: int, pending: int, phase: U, **R], connect: struct[on: T, **R2], net: struct[status: str, sessions: int, **R3], ack: V) -> struct[phase: str, want: T, status: str, sessions: int, pending: int]:
+    want: T
+    status: str
+    sessions: int
+    pending: int
+    phase: str
+START: struct[phase: str, want: bool, status: str, sessions: int, pending: int]
+conn: struct[phase: str, want: bool, status: str, sessions: int, pending: int] | None
+shown: struct[phase: str, want: bool, status: str, sessions: int, pending: int]
+connectError: list[struct[id: int, connect_id: int | None, trigger: str, field: str, value: None]]
+netError: list[struct[id: int, net_id: int | None, trigger: str, field: str, value: None]]
+ackError: list[struct[id: int, ack_id: int | None, trigger: str, field: str, value: None]]
+connError: list[struct[id: int, conn_id: int | None, trigger: str, field: str, value: None]]
+shownError: list[struct[id: int, shown_id: int | None, trigger: str, field: str, value: None]]

@@ -1,0 +1,23 @@
+# Types inferred from c07_screens.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c07_screens.start instead.
+
+input: struct[id: int, kind: str, option: str]
+def nav[T: Contagious, U: Contagious, V: Contagious](s: T, k: U, over: V) -> str | None
+NO_GAME: struct[score: int, over: bool]
+screen: str | None
+sc: str
+game.(while): bool
+game.score: int | None
+game: struct[score: int, over: bool] | None
+prefs: list[str] | None
+g: struct[score: int, over: bool]
+shown: str
+inputError: list[struct[id: int, input_id: int | None, trigger: str, field: str, value: None]]
+screenError: list[struct[id: int, screen_id: int | None, trigger: str, field: str, value: None]]
+scError: list[struct[id: int, sc_id: int | None, trigger: str, field: str, value: None]]
+game.(while)Error: list[struct[id: int, game.(while)_id: int | None, trigger: str, field: str, value: None]]
+game.scoreError: list[struct[id: int, game.score_id: int | None, trigger: str, field: str, value: None]]
+gameError: list[struct[id: int, game_id: int | None, trigger: str, field: str, value: None]]
+prefsError: list[struct[id: int, prefs_id: int | None, trigger: str, field: str, value: None]]
+gError: list[struct[id: int, g_id: int | None, trigger: str, field: str, value: None]]
+shownError: list[struct[id: int, shown_id: int | None, trigger: str, field: str, value: None]]

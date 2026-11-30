@@ -1,0 +1,27 @@
+# Types inferred from c07_tv_remote.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c07_tv_remote.start instead.
+
+fuzz: str
+one: str
+two: str
+button: struct[id: int, channel: int]
+ch1.(while): bool
+ch1.decoded: int | None
+ch1: struct[image: str, frames: int] | None
+ch2.(while): bool
+ch2.decoded: int | None
+ch2: struct[image: str, frames: int] | None
+screen: str
+frames: list[str | None]
+fuzzError: list[struct[id: int, fuzz_id: int | None, trigger: str, field: str, value: None]]
+oneError: list[struct[id: int, one_id: int | None, trigger: str, field: str, value: None]]
+twoError: list[struct[id: int, two_id: int | None, trigger: str, field: str, value: None]]
+buttonError: list[struct[id: int, button_id: int | None, trigger: str, field: str, value: None]]
+ch1.(while)Error: list[struct[id: int, ch1.(while)_id: int | None, trigger: str, field: str, value: None]]
+ch1.decodedError: list[struct[id: int, ch1.decoded_id: int | None, trigger: str, field: str, value: None]]
+ch1Error: list[struct[id: int, ch1_id: int | None, trigger: str, field: str, value: None]]
+ch2.(while)Error: list[struct[id: int, ch2.(while)_id: int | None, trigger: str, field: str, value: None]]
+ch2.decodedError: list[struct[id: int, ch2.decoded_id: int | None, trigger: str, field: str, value: None]]
+ch2Error: list[struct[id: int, ch2_id: int | None, trigger: str, field: str, value: None]]
+screenError: list[struct[id: int, screen_id: int | None, trigger: str, field: str, value: None]]
+framesError: list[struct[id: int, frames_id: int | None, trigger: str, field: str, value: None]]

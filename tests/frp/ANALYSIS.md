@@ -392,7 +392,7 @@ the rest it sits between the two:
 |---|---|---|
 | c07_sample | 7.1, sample | direct |
 | c07_tv_remote | 7.2, switch: the TV remote | direct (was workaround) |
-| c07_zombies | 7.3 to 7.5, zombies: characters, a bite, creation and destruction | workaround |
+| c07_zombies | 7.3 to 7.5, zombies: characters, a bite, creation and destruction | direct (was workaround) |
 | c07_drag_invalid_states | 7.8, removing invalid states (flatMapLatest) | direct (was gap) |
 | c07_screens | 7.9, switching between screens | direct (was workaround) |
 
@@ -557,7 +557,7 @@ a per-member definition (relations come close; see chapter 12).
 
 | Test | Section | Verdict |
 |---|---|---|
-| c10_battle | 10.1 to 10.3, drag-and-drop, axis lock, Shift redraws | workaround |
+| c10_battle | 10.1 to 10.3, drag-and-drop, axis lock, Shift redraws | direct (was workaround) |
 
 The book writes drag-and-drop three ways (classic state machine, FRP
 with `switchS`, actors) and adds two features. Its verdict: actors fit
@@ -662,7 +662,7 @@ A starwasm drag lands between the classic version and FRP:
 |---|---|---|
 | c12_calm | 12.1, calming | direct |
 | c12_pause | 12.2, pausing a game clock | direct (was workaround) |
-| c12_junction | 12.3, junction / client registry | workaround |
+| c12_junction | 12.3, junction / client registry | direct (was workaround) |
 | c12_writable_remote | 12.4, writable remote values, lens | direct (was workaround) |
 | c12_persistence | 12.5, persistence | direct |
 | c12_fridgets | 12.7, an FRP-based GUI system | workaround (was gap) |
@@ -941,9 +941,58 @@ created. Four tests were rewritten with it:
   conditional instance, and once closed nothing in it is computed (the
   book's "dropping the reference").
 
+## Since then: relations per a source
+
+`a name per source while cond:` + a struct block (EXTENSIONS.md,
+"Relations per a source") is a relation with a member per occurrence of
+its source, created and removed as the program runs: the second use of
+switch, many of a kind. Three pieces, each small:
+
+- **Creation**: a member per change of a lone source (an event), or per
+  member of a source relation (same id). Only the source creates.
+- **Per-member logic**: fields may have their own triggers
+  (`pos on spawn, tick: spawn ?? step(...)`), computed member by member,
+  and the relation's name in the block is the member itself. The source
+  fires only for the member it creates, so an existing member never
+  takes a later event's value.
+- **Destruction**: `while cond` removes the members it is false of, and
+  the members of relations per them go too (a cascade by id).
+
+And one change to reading relations: iterated over (`for m in x`,
+`len(x)`), a relation is its list of members in a definition too, not
+only in an observer. So an aggregate is a definition, and a member can
+read all the others, as they were before the update (Sodium's snapshot
+of the scene: every zombie moves on the same picture).
+
+Three tests change:
+
+- c07_zombies is direct: each character is a member of
+  `a char per arrival while not char.fell:`, the four starting ones and
+  the portal's arrivals alike, with its own body and kind fields; a bite
+  is a change of kind, which picks the logic; a zombie in a hole is
+  removed. The switch is data (the kind field), not a replaced graph,
+  but the logic is per character again, which is what the chapter is
+  about. (The output differs from before: each human now has its own
+  random generator.)
+- c12_junction is direct: a client per registration, updated by notify
+  events for its id, removed on leave (no more "active" flag), and the
+  notification area is a definition over all the clients.
+- c10_battle is direct: the drag is a conditional instance, as in
+  c07_drag_invalid_states, so "not dragging" is no longer a state; the
+  release commits what was shown before it (a forward reference), lock
+  included, so the drag no longer reads shift and nothing depends on
+  its step being idempotent. Same output.
+
+What it costs: every existing member is recomputed when anything its
+block reads changes (a field recomputes only if what it reads changed,
+but each member is visited), as a fold over the list would be; Sodium's
+per-character graph only recomputes what a change reaches. And members
+are data in one relation, not separate graphs: a member can't hold a
+relation of its own.
+
 ## Where it stands
 
-61 scenarios: **52 direct, 6 workaround, 3 gap** (the survey began at 22,
+61 scenarios: **55 direct, 3 workaround, 3 gap** (the survey began at 22,
 29 and 10).
 
 The gaps:
@@ -958,27 +1007,20 @@ The gaps:
 
 The workarounds, and what's missing in each:
 
-- **Many of a kind, created at run time** (the second use of switch):
-  c07_zombies (characters created and destroyed at run time: a list in
-  one fold, not a component per character), c12_junction (clients join a
-  relation, but a relation has no delete, and only observers can read
-  all of its members: no aggregate in a definition).
 - **Composition beyond components**: c12_fridgets (widgets are
   components, but layout and focus are wiring, not composed through a
   widget tree).
-- **c10_battle**: the drag's "not dragging" state, which a conditional
-  instance would now remove as in c07_drag_invalid_states (not yet
-  rewritten: the test is about the three paradigms, and keeps the fold).
 - **I/O granularity** (c11_map_viewer): a relation gains one member per
   update, so several requests go out as one batch call, and a call can't
   be cancelled.
 - **Sequence** (c08_defer): a protocol's send and retry are one fold
   (sequential code in a step function), not separate definitions.
 
-What remains is mostly the second use of switch, many of a kind
-created at run time: components instantiated per member of a relation,
-a definition able to read all of a relation's members, and a delete.
-After that, the small ones: split, combining sends, never.
+What remains is small: split, combining sends, never; and three
+workarounds that are about structure (a widget tree), I/O and sequence
+rather than missing primitives. Components per member of a relation
+(`a zombie per spawn: new_zombie(...)`) would make per-member logic
+reusable, but no scenario needs it.
 
 ## Summary: gaps and tradeoffs (as surveyed, before the changes above)
 

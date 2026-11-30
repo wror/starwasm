@@ -1,0 +1,11 @@
+# Types inferred from c02_merge_many.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c02_merge_many.start instead.
+
+a: int
+b: int
+c: int
+any: int
+aError: list[struct[id: int, a_id: int | None, trigger: str, field: str, value: None]]
+bError: list[struct[id: int, b_id: int | None, trigger: str, field: str, value: None]]
+cError: list[struct[id: int, c_id: int | None, trigger: str, field: str, value: None]]
+anyError: list[struct[id: int, any_id: int | None, trigger: str, field: str, value: None]]

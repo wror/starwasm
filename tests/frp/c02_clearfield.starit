@@ -1,0 +1,15 @@
+# Types inferred from c02_clearfield.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c02_clearfield.start instead.
+
+typed: str
+clear: struct[id: int, clicked: bool]
+naive_cleared: str
+naive: str
+cleared: str | None
+text: str
+typedError: list[struct[id: int, typed_id: int | None, trigger: str, field: str, value: None]]
+clearError: list[struct[id: int, clear_id: int | None, trigger: str, field: str, value: None]]
+naive_clearedError: list[struct[id: int, naive_cleared_id: int | None, trigger: str, field: str, value: None]]
+naiveError: list[struct[id: int, naive_id: int | None, trigger: str, field: str, value: None]]
+clearedError: list[struct[id: int, cleared_id: int | None, trigger: str, field: str, value: None]]
+textError: list[struct[id: int, text_id: int | None, trigger: str, field: str, value: None]]

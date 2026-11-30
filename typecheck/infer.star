@@ -197,6 +197,10 @@ def check_module(st, path, from_ctx = None):
     # None: so its type says before anything reads it (a forward reference
     # may be inferred before the definition)
     for s in stmts:
+        if s["kind"] == "reactive" and s.get("per") != None:
+            b = scope["vars"].get(s["name"])
+            if b != None and b["kind"] == "relation":
+                unify(st, b["type"], _per_shape(st, fc, s), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
         if s["kind"] == "reactive" and (s.get("on") != None or s.get("guard") != None):
             b = scope["vars"].get(s["name"])
             if b != None and b["kind"] == "var":
@@ -751,7 +755,8 @@ def lookup(st, fc, e):
     if k == "relation":
         # a relation reads as its list of members in an observer, and as
         # its current member in a reactive definition
-        if fc.get("reactive", False):
+        # (or, iterated over, `for m in x`, its list in a definition too)
+        if fc.get("reactive", False) and not e.get("iter", False):
             return b["type"]
         return con("list", [b["type"]])
     if k == "builtin":
@@ -1293,9 +1298,79 @@ def destructure(st, fc, t, n, pos):
     report(st, ctx, "cannot unpack " + show(h) + " into " + str(n) + " variables")
     return [T_ANY] * n
 
+def _per_optional(s, a):
+    """Is field a of relation per a source s None until a trigger fires (it
+    has triggers, and the source isn't one: the source fires for a new
+    member)?"""
+    if a.get("on") == None:
+        return False
+    return s["per"]["id"] not in [tr["id"] for tr in a["on"]]
+
+def _per_shape(st, fc, s):
+    """The members' type of relation per a source s, as far as its block
+    says before inferring it: its fields (and id), those with triggers
+    maybe None (_per_optional): so it is that before anything reads it."""
+    at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
+    items = [field(lit("id"), con("int", [], at), at)]
+    for a in s["value"]["args"]:
+        if a["name"] != None:
+            v = _fresh(st, fc)
+            items.append(field(lit(a["name"]), mk_opt(v) if _per_optional(s, a) else v, at))
+    return rec(row(items), at)
+
+def _infer_per(st, fc, s, b):
+    """`a name per source [while cond]:` + a struct block: the members'
+    type, field by field. A lone source reads as having fired (in a field
+    with triggers other than it alone, as maybe None: then it may not have);
+    a field with triggers that don't include the source is None until one
+    fires; name, a self-reference, is a member."""
+    rfc = dict(fc)
+    rfc["reactive"] = True
+    rfc["observer"] = False
+    src = s["per"]["id"]
+    sb = _find(fc["scope"], src)
+    st_t = lookup(st, fc, {"kind": "name", "id": src, "pos": s["per"]["pos"]})
+    lone = sb != None and sb["kind"] == "var"
+    at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
+    items = [field(lit("id"), con("int", [], at), at)]
+    for a in s["value"]["args"]:
+        if a["name"] == None:
+            continue
+        ffc = dict(rfc)
+        ffc["narrow"] = dict(fc["narrow"])
+        trig = [tr["id"] for tr in a.get("on", None) or []]
+        for tr in a.get("on", None) or []:
+            if tr["id"] != src and _find(fc["scope"], tr["id"]) != None:
+                tt = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
+                stripped = _strip_opt(tt)
+                ffc["narrow"][tr["id"]] = mk_opt(tt) if len(trig) > 1 else (stripped if stripped != None else tt)
+        if lone:
+            stripped = _strip_opt(st_t)
+            sure = stripped if stripped != None else st_t
+            ffc["narrow"][src] = sure if a.get("on") == None or trig == [src] else mk_opt(st_t)
+        t = infer_expr(st, ffc, a["value"])
+        if st["contagious"]:
+            t = _committed(st, a["value"], t)
+        if _per_optional(s, a):
+            t = mk_opt(t)  # None until a trigger fires
+        items.append(field(lit(a["name"]), t, _ctx(fc, a["pos"], "field '" + a["name"] + "' of relation '" + s["name"] + "'")))
+    if s.get("while") != None:
+        cfc = dict(rfc)
+        cfc["narrow"] = dict(fc["narrow"])
+        infer_expr(st, cfc, s["while"])
+    t = rec(row(items), at)
+    if b == None or b["kind"] != "relation":
+        return
+    if st["contagious"]:
+        st.setdefault("committed", []).append(t)  # (_pin_committed)
+    flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+
 def _infer_reactive(st, fc, s):
     """`name : expr` and struct blocks (the reactive extension)."""
     b = fc["scope"]["vars"].get(s["name"])
+    if s.get("per") != None:
+        _infer_per(st, fc, s, b)
+        return
     rfc = dict(fc)
     rfc["reactive"] = True
     rfc["observer"] = False

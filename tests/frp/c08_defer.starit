@@ -1,0 +1,15 @@
+# Types inferred from c08_defer.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c08_defer.start instead.
+
+initiate: struct[id: int, kind: str, msg: str]
+timeout: struct[id: int, kind: str]
+ev: Any
+def step[T, **R, U: Contagious, **R2](s: struct[idle: bool, sent: list[T], msg: T, **R], e: struct[kind: U, msg: T, **R2]) -> struct[idle: bool, sent: list[T], msg: T]:
+    idle: bool
+    sent: list[T]
+    msg: T
+proto: struct[idle: bool, sent: list[str], msg: str]
+initiateError: list[struct[id: int, initiate_id: int | None, trigger: str, field: str, value: None]]
+timeoutError: list[struct[id: int, timeout_id: int | None, trigger: str, field: str, value: None]]
+evError: list[struct[id: int, ev_id: int | None, trigger: str, field: str, value: None]]
+protoError: list[struct[id: int, proto_id: int | None, trigger: str, field: str, value: None]]

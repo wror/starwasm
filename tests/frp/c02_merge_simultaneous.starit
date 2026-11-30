@@ -1,0 +1,13 @@
+# Types inferred from c02_merge_simultaneous.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c02_merge_simultaneous.start instead.
+
+click: str
+deselect: str | None
+select: str | None
+changes: list[tuple[str, str]] | None
+selected: str
+clickError: list[struct[id: int, click_id: int | None, trigger: str, field: str, value: None]]
+deselectError: list[struct[id: int, deselect_id: int | None, trigger: str, field: str, value: None]]
+selectError: list[struct[id: int, select_id: int | None, trigger: str, field: str, value: None]]
+changesError: list[struct[id: int, changes_id: int | None, trigger: str, field: str, value: None]]
+selectedError: list[struct[id: int, selected_id: int | None, trigger: str, field: str, value: None]]

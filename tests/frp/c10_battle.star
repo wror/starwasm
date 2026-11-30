@@ -1,4 +1,4 @@
-# frp: 10.3 workaround
+# frp: 10.3 direct
 # Battle of the paradigms (10.1 to 10.3): drag-and-drop of polygons in a
 # document, written as a classic state machine, FRP (switchS between a
 # stream of document updates while dragging and never), and actors. Then
@@ -7,17 +7,16 @@
 # moves the dragged element at once, without a mouse move (10.3), which
 # took FRP an Operational.updates of a lift, or two snapshots merged.
 #
-# Here the drag is a fold over the mouse events (the classic shape,
-# with its "am I dragging?" check: see c07_drag_invalid_states), but the
-# document shown is a lift of the drag and the Shift state, so 10.3
-# needs nothing: a change of shift recomputes it. On mouse-up the fold
-# commits the element where it was shown, which needs the lock, so the
-# fold reads shift too (the committed document can't be a separate
-# definition: it would read shown, which reads the fold, a cycle). The
-# fold is triggered by the mouse only (`drag on mouse`), so its read of
-# shift is a snapshot. Before triggers, a Shift change re-ran the fold on
-# the last mouse event, which was only safe because every branch of step
-# happened to be idempotent (see ANALYSIS.md).
+# Here, as FRP's switch, the drag is a conditional instance
+# (`dr while held ?? False: drag(...)`): it exists only while an element
+# is held, so it has no "am I dragging?" check (see
+# c07_drag_invalid_states). The document shown is a lift of the drag and
+# the Shift state, so 10.3 needs nothing: a change of shift recomputes it.
+# On mouse-up, the document takes what was shown just before (a forward
+# reference to shown), axis lock included. Before conditional instances,
+# the drag was a fold over the mouse events with the classic shape's
+# check, and the fold had to read shift itself to commit with the lock
+# (see ANALYSIS.md).
 mouse:
     kind: "move"              # "down", "move", "up"
     x: 0
@@ -25,6 +24,7 @@ mouse:
 shift : False                 # axis lock while held
 
 DOC = [struct(id = "tri", x = 10, y = 10, w = 20, h = 20), struct(id = "hex", x = 60, y = 10, w = 20, h = 20)]
+NO_DRAG = struct(id = "", dx = 0, dy = 0)
 
 def find(doc, x, y):
     for e in doc:
@@ -37,20 +37,25 @@ def translate(doc, id, dx, dy, lock):
         dx, dy = (dx, 0) if abs(dx) >= abs(dy) else (0, dy)
     return [struct(id = e.id, x = e.x + dx, y = e.y + dy, w = e.w, h = e.h) if e.id == id else e for e in doc]
 
-def step(d, m, lock):
-    if m.kind == "down":
-        return struct(doc = d.doc, id = find(d.doc, m.x, m.y), x0 = m.x, y0 = m.y, x = m.x, y = m.y)
-    if d.id == "":            # not dragging
-        return d
-    if m.kind == "up":        # commit where it's shown
-        return struct(doc = translate(d.doc, d.id, d.x - d.x0, d.y - d.y0, lock), id = "", x0 = 0, y0 = 0, x = 0, y = 0)
-    return struct(doc = d.doc, id = d.id, x0 = d.x0, y0 = d.y0, x = m.x, y = m.y)
+# the document: on a release, what was shown (shown, dr: below, as they
+# were before the release)
+released on mouse: shown if mouse.kind == "up" and (dr ?? NO_DRAG).id else None
+doc : released ?? DOC
 
-D0 = struct(doc = DOC, id = "", x0 = 0, y0 = 0, x = 0, y = 0)
-drag on mouse: step(drag if drag else D0, mouse, shift)
-d : drag ?? D0
+# a press on an element grabs it; a release lets it go
+grab on mouse: struct(id = find(doc, mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y) if mouse.kind == "down" else None
+held on mouse: (mouse.kind == "down" and find(doc, mouse.x, mouse.y) != "") if mouse.kind in ("down", "up") else None
 
-# the document as shown: the drag's document with the element moved
-shown : translate(d.doc, d.id, d.x - d.x0, d.y - d.y0, shift) if d.id else d.doc
+def drag(mouse, id, x0, y0):
+    """The drag of element id, grabbed at (x0, y0): it exists only while
+    dragging, so it can assume it is."""
+    at on mouse: struct(x = mouse.x, y = mouse.y) if mouse.kind == "move" else None
+    return struct(id = id ?? "", dx = (at.x ?? x0) - x0, dy = (at.y ?? y0) - y0)
+
+dr while held ?? False: drag(mouse, grab.id, grab.x0 ?? 0, grab.y0 ?? 0)
+d : dr ?? NO_DRAG
+
+# the document as shown: the dragged element moved (with the lock)
+shown : translate(doc, d.id, d.dx, d.dy, shift) if d.id else doc
 
 print("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in shown], "| dragging:", repr(d.id), "| lock:", shift)

@@ -1,0 +1,13 @@
+# Types inferred from c06_line_stretch.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c06_line_stretch.start instead.
+
+down: struct[id: int, x: int, y: int]
+up: struct[id: int, x: int, y: int]
+cross: struct[id: int, x: int, y: int] | None
+down_at: tuple[int, int] | None
+line: tuple[int, int, int, int] | None
+downError: list[struct[id: int, down_id: int | None, trigger: str, field: str, value: None]]
+upError: list[struct[id: int, up_id: int | None, trigger: str, field: str, value: None]]
+crossError: list[struct[id: int, cross_id: int | None, trigger: str, field: str, value: None]]
+down_atError: list[struct[id: int, down_at_id: int | None, trigger: str, field: str, value: None]]
+lineError: list[struct[id: int, line_id: int | None, trigger: str, field: str, value: None]]

@@ -1,4 +1,4 @@
-# frp: 7.5 workaround
+# frp: 7.5 direct
 # Zombies (7.3 to 7.5): humans walk in a random direction and change it
 # when bored (after 1 to 3 ticks, here) or about to walk into a hole;
 # zombies walk toward the nearest human, at half speed, and bite one
@@ -13,15 +13,17 @@
 # maps from id to cells and streams, merged and sequenced again on every
 # change (7.6 discusses the cost).
 #
-# starwasm can't build or replace logic as it runs: the graph is fixed
-# when the program compiles. So the characters are data (a list of
-# structs) and the game is one fold over the tick events: a bite
-# changes a character's kind, creation and destruction are list
-# operations. That's the classic game loop the book contrasts FRP with;
-# it is simple and works, but the per-character encapsulation (the
-# chapter's point) is gone: all character logic is in one step function.
-# The world is on a grid, with integer steps, and "random" is a seeded
-# generator in the state, so runs are reproducible.
+# Here each character is a member of a relation per a source (`a char per
+# arrival while ...:`): one is created per arrival (the four at the start,
+# given on standard input, and the portal's), each has its own fields,
+# computed member by member on every tick (`on arrival, tick`: the arrival
+# sets them, a tick steps them), and one is destroyed when its condition
+# fails (a zombie in a hole). A character reads the others as
+# `[c for c in char]`: all of them, as they were before the tick (Sodium's
+# snapshot of the scene). A bite is a change of the kind field, which picks
+# the logic: the switch is data, not a replaced graph, but the logic is
+# still per character. The world is on a grid, with integer steps, and
+# "random" is a seeded generator per character, so runs are reproducible.
 W = 12
 H = 8
 PORTAL = (6, 4)
@@ -38,64 +40,62 @@ def rand(seed):
 def clamp(v, lo, hi):
     return lo if v < lo else hi if v > hi else v
 
-def sign(v):
-    return 1 if v > 0 else -1 if v < 0 else 0
-
-def human(c, t, seed):
-    x, y = c.x + c.dx, c.y + c.dy
-    if t - c.t0 >= c.period or (x, y) in HOLES or x < 0 or x >= W or y < 0 or y >= H:
-        seed, r = rand(seed)
+def walk(b, t):
+    """A human's next body: on, or (bored, or at a hole or wall) a new
+    direction and period."""
+    x, y = b.x + b.dx, b.y + b.dy
+    if t - b.t0 >= b.period or (x, y) in HOLES or x < 0 or x >= W or y < 0 or y >= H:
+        seed, r = rand(b.seed)
         d = DIRS[r % 4]
         seed, r = rand(seed)
-        c = struct(id = c.id, kind = "human", x = c.x, y = c.y, dx = d[0], dy = d[1], t0 = t, period = 1 + r % 3)
-        x, y = c.x + c.dx, c.y + c.dy
+        b = struct(x = b.x, y = b.y, dx = d[0], dy = d[1], t0 = t, period = 1 + r % 3, seed = seed)
+        x, y = b.x + b.dx, b.y + b.dy
         if (x, y) in HOLES:
-            x, y = c.x, c.y
-    return struct(id = c.id, kind = "human", x = clamp(x, 0, W - 1), y = clamp(y, 0, H - 1), dx = c.dx, dy = c.dy, t0 = c.t0, period = c.period), seed
+            x, y = b.x, b.y
+    return struct(x = clamp(x, 0, W - 1), y = clamp(y, 0, H - 1), dx = b.dx, dy = b.dy, t0 = b.t0, period = b.period, seed = b.seed)
 
-def zombie(c, t, humans):
-    if t % 2 or not humans:
-        return c              # half speed
-    near = sorted([(abs(h.x - c.x) + abs(h.y - c.y), h.id, h) for h in humans])[0][2]
-    return struct(id = c.id, kind = "zombie", x = c.x + sign(near.x - c.x), y = c.y + sign(near.y - c.y), dx = 0, dy = 0, t0 = 0, period = 0)
+def chase(b, t, chars):
+    """A zombie's next body: a step toward the nearest human, every other
+    tick."""
+    humans = [c.body for c in chars if c.kind == "human"]
+    if (t % 2) or not humans:
+        return b              # half speed
+    near = humans[0]
+    for h in humans:
+        if abs(h.x - b.x) + abs(h.y - b.y) < abs(near.x - b.x) + abs(near.y - b.y):
+            near = h
+    dx, dy = near.x - b.x, near.y - b.y
+    return struct(x = b.x + (1 if dx > 0 else -1 if dx < 0 else 0), y = b.y + (1 if dy > 0 else -1 if dy < 0 else 0),
+                  dx = 0, dy = 0, t0 = 0, period = 0, seed = b.seed)
 
-def step(w, t):
-    seed = w.seed
-    moved = []
-    humans = [c for c in w.chars if c.kind == "human"]
-    for c in w.chars:
-        if c.kind == "human":
-            c, seed = human(c, t, seed)
-        else:
-            c = zombie(c, t, humans)
-        moved.append(c)
-    # bites: a human on a zombie's square becomes a zombie (7.4)
-    zs = [(c.x, c.y) for c in moved if c.kind == "zombie"]
-    bitten = [c.id for c in moved if c.kind == "human" and (c.x, c.y) in zs]
-    chars = [struct(id = c.id, kind = "zombie", x = c.x, y = c.y, dx = 0, dy = 0, t0 = 0, period = 0) if c.id in bitten else c for c in moved]
-    # destruction: zombies in holes (7.5)
-    fallen = [c.id for c in chars if c.kind == "zombie" and (c.x, c.y) in HOLES]
-    chars = [c for c in chars if c.id not in fallen]
-    # creation: a human through the portal every 6 ticks (7.5)
-    next_id = w.next_id
-    if t > 0 and t % 6 == 0:
-        chars.append(struct(id = next_id, kind = "human", x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = t, period = 2))
-        next_id += 1
-    return struct(t = t, seed = seed, next_id = next_id, chars = chars, bitten = bitten, fallen = fallen)
+def turn(c, chars):
+    """A character's kind: a human a zombie stands on is bitten (7.4)."""
+    zs = [(z.body.x, z.body.y) for z in chars if z.kind == "zombie"]
+    return "zombie" if c.kind == "zombie" or (c.body.x, c.body.y) in zs else "human"
 
-START = struct(t = 0, seed = 7, next_id = 5, bitten = [], fallen = [], chars = [
-    struct(id = 1, kind = "human", x = 3, y = 3, dx = 1, dy = 0, t0 = 0, period = 2),
-    struct(id = 2, kind = "human", x = 8, y = 2, dx = 0, dy = 1, t0 = 0, period = 3),
-    struct(id = 3, kind = "zombie", x = 10, y = 6, dx = 0, dy = 0, t0 = 0, period = 0),
-    struct(id = 4, kind = "zombie", x = 0, y = 7, dx = 0, dy = 0, t0 = 0, period = 0),
-])
+start:                        # standard input: a character comes in
+    kind: "human"
+    body:
+        x: 0
+        y: 0
+        dx: 1
+        dy: 0
+        t0: 0
+        period: 2
+        seed: 1
+portal on tick: struct(kind = "human", body = struct(x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = tick.n, period = 2, seed = tick.n)) if tick.n % 6 == 0 else None
+arrival : start ?? portal
 
-world : step(world if world else START, tick.n) if tick.n > 0 else START
+a char per arrival while not char.fell:
+    kind on arrival, tick: arrival.kind ?? turn(char, [c for c in char])
+    # (tick.n ?? 0: either trigger may not have fired, as far as the type
+    # checker knows; when arrival didn't, tick did)
+    body on arrival, tick: arrival.body ?? (chase(char.body, tick.n ?? 0, [c for c in char]) if char.kind == "zombie" else walk(char.body, tick.n ?? 0))
+    fell: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES   # (7.5: destroyed)
 
-def show(w):
-    hs = len([c for c in w.chars if c.kind == "human"])
-    zs = len([c for c in w.chars if c.kind == "zombie"])
-    ev = (" bitten %s" % w.bitten if w.bitten else "") + (" fell %s" % w.fallen if w.fallen else "")
-    return "t=%d humans %d zombies %d%s" % (w.t, hs, zs, ev)
+def show(t, chars):
+    hs = [c.id for c in chars if c.kind == "human"]
+    zs = [c.id for c in chars if c.kind == "zombie"]
+    return "t=%d humans %s zombies %s" % (t, hs, zs)
 
-print(show(world))
+print(show(tick.n, char))

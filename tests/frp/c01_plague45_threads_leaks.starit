@@ -1,0 +1,15 @@
+# Types inferred from c01_plague45_threads_leaks.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c01_plague45_threads_leaks.start instead.
+
+closed: bool
+price: int
+dialog.(while): bool
+dialog.text: str | None
+dialog.computed: int | None
+dialog: struct[text: str | None, computed: int] | None
+closedError: list[struct[id: int, closed_id: int | None, trigger: str, field: str, value: None]]
+priceError: list[struct[id: int, price_id: int | None, trigger: str, field: str, value: None]]
+dialog.(while)Error: list[struct[id: int, dialog.(while)_id: int | None, trigger: str, field: str, value: None]]
+dialog.textError: list[struct[id: int, dialog.text_id: int | None, trigger: str, field: str, value: None]]
+dialog.computedError: list[struct[id: int, dialog.computed_id: int | None, trigger: str, field: str, value: None]]
+dialogError: list[struct[id: int, dialog_id: int | None, trigger: str, field: str, value: None]]

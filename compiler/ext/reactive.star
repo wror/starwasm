@@ -253,7 +253,7 @@ def _merge_operands(e, self, reactive, relations):
         return None
     return names
 
-def _top_uses(cx, defined, e, self = None, observer = False, reader = None, triggers = None):
+def _top_uses(cx, defined, e, self = None, observer = False, reader = None, triggers = None, source = None, forward = None):
     """The reactive variables top-level expression e reads, checked to be
     defined already; each read is rewritten to %reactive["x"] (for a
     relation, its current member; in an observer, %reactive["x[]"], the
@@ -264,14 +264,28 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
     _r_rel_self(%reactive, %rstate, "self"), the member being replaced.
     In a definition, a relation is read by _r_read: reader is the relation
     being defined (one without a condition), whose update's key picks the
-    member read (see _r_read), or None."""
+    member read (see _r_read), or None. A relation iterated over (the
+    parser marks it "iter": `for m in x`, `len(x)`) is its list of members,
+    in a definition too (in its own, the list as it was before the update:
+    not a dependency). source: in a relation per a source relation, that
+    one, read as its member for the member computed (_r_per_src). forward:
+    whether a variable defined later may be read (as it was before the
+    update); by default, if there are triggers."""
     cx["uses"] = []
     _expr(cx, e, {}, None)
     deps = []
     has_self = False
+    if forward == None:
+        forward = triggers != None
     for u in cx["uses"]:
         n = u["id"]
         posn = u["pos"]
+        if u.get("iter", False) and cx["relations"].get(n, False) and not observer and (n == self or defined.get(n, False)):
+            if n != self and n not in deps:
+                deps.append(n)
+            u.clear()
+            u.update(_value_ref(n + "[]", posn))
+            continue
         if n == self:
             has_self = True
             u.clear()
@@ -281,7 +295,7 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
                 u.update(_prelude_call("_r_self", [_name(VALUES, posn), _str(n, posn)], posn))
             continue
         if not defined.get(n, False):
-            if triggers == None:
+            if not forward:
                 _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition" +
                                           " (only a definition with triggers, `x on t: ...`, may read one defined later: its value before the update)")
             # a forward reference, in `x on t: ...`: n's value from before
@@ -293,7 +307,10 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
         if n not in deps:
             deps.append(n)
         u.clear()
-        if cx["relations"].get(n, False) and not observer:
+        if n == source:
+            read = _prelude_call("_r_per_src", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn),
+                                               _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+        elif cx["relations"].get(n, False) and not observer:
             args = [_name(VALUES, posn), _name(STATE, posn), _str(n, posn), _str(reader, posn) if reader != None else _none(posn),
                     _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}]
             read = _prelude_call("_r_read", args, posn)
@@ -614,7 +631,16 @@ def transform(cg, mc):
         if defined:
             out.append(_input_call(s["pos"][0], s["pos"]))  # a sync point
         thunk = None
-        if k == "reactive":
+        if k == "reactive" and s.get("per") != None:
+            # `a name per source [while cond]:` (_per_def, _r_per)
+            body, deps = _per_def(cx, main, defined, s, strict, redefined, nthunks, out)
+            thunk = (body, _str(s["name"], s["pos"]))
+            required = []
+            redef_value = None
+        elif k == "reactive":
+            for a in s["value"].get("args", []) if s["value"].get("block", False) else []:
+                if a.get("on") != None:
+                    _err(main, a["pos"], "only a field of a relation per a source (a name per source:) can have triggers (on)")
             name = s["name"]
             posn = s["pos"]
             relation = relations.get(name, False)
@@ -840,6 +866,121 @@ def transform(cg, mc):
     out.append(_input_call(0, p))
     main["stmts"] = out
 
+# ---- relations per a source: `a name per source [while cond]:` + a struct
+# block whose fields may have triggers (`field on t1, t2: value`). A member
+# per change of source (a lone variable: an event), or per member of it (a
+# relation: same id, removed with it); every other change recomputes the
+# existing members; cond, if any, removes the members it is false of.
+
+def _self_fields(e, name):
+    """The fields of name that e reads as name.field; None if it reads
+    name otherwise (the whole member) other than iterating over it."""
+    out = []
+    todo = [e]
+    for _ in range(1 << 30):
+        if not todo:
+            break
+        x = todo.pop()
+        t = type(x)
+        if t == "list" or t == "tuple":
+            todo.extend(x)
+            continue
+        if t != "dict":
+            continue
+        if x.get("kind") == "dot" and type(x.get("x")) == "dict" and x["x"].get("kind") == "name" and x["x"]["id"] == name:
+            if x["name"] not in out:
+                out.append(x["name"])
+            continue
+        if x.get("kind") == "name" and x.get("id") == name and not x.get("iter", False):
+            return None
+        todo.extend([v for k, v in x.items() if k != "pos"])
+    return out
+
+def _per_def(cx, main, defined, s, strict, redefined, nthunks, out):
+    """Compile `a name per source [while cond]:` + a struct block. Appends
+    to out the relation's (empty) start and one function per field (and
+    one for cond), "%r.<n>.<field>"; returns the body of its node's
+    function, `return _r_per(...)`, and what the node reads."""
+    name = s["name"]
+    posn = s["pos"]
+    src = s["per"]["id"]
+    spos = s["per"]["pos"]
+    relations = cx["relations"]
+    if not strict:
+        _err(main, posn, "relation " + name + " has a source (per), which needs contagious None (not --nocontagiousnone)")
+    if redefined.get(name, False):
+        _err(main, posn, "relation " + name + " has a source (per): it can't be redefined")
+    if src == name:
+        _err(main, spos, "relation " + name + " can't be its own source")
+    if cx["reactive"].get(src) == None:
+        _err(main, spos, src + " is not a reactive variable (the source of " + name + ")")
+    if not defined.get(src, False):
+        _err(main, spos, "reactive variable " + src + " used before its definition")
+    src_rel = relations.get(src, False)
+    fname = "%r." + str(nthunks)
+    fields = []
+    deps = [src]
+    for a in s["value"]["args"]:
+        f = a["name"]
+        if f == "id":
+            _err(main, a["pos"], "relation " + name + " gets its members' ids from its source: it can't have a field id")
+        trig = a.get("on")
+        tmap = {} if src_rel else {src: True}
+        if trig != None:
+            for tr in trig:
+                if tr["id"] == name:
+                    _err(main, tr["pos"], "relation " + name + " can't be a trigger of its own field " + f)
+                elif cx["reactive"].get(tr["id"]) == None:
+                    _err(main, tr["pos"], tr["id"] + " is not a reactive variable (a trigger of " + name + "." + f + ")")
+                elif not defined.get(tr["id"], False):
+                    _err(main, tr["pos"], "reactive variable " + tr["id"] + " used before its definition")
+                tmap[tr["id"]] = True
+        v = a["value"]
+        sdeps = _self_fields(v, name)
+        if sdeps != None:
+            sdeps = [g for g in sdeps if g != f]
+        fdeps, fself = _top_uses(cx, defined, v, name, triggers = tmap, source = src if src_rel else None, forward = trig != None)
+        if fself:
+            _in_context(v)
+        fdeps = [d for d in fdeps if d != name]
+        own = [tr["id"] for tr in trig] if trig != None else fdeps
+        for d in own:
+            if d not in deps:
+                deps.append(d)
+        out.append({"kind": "def", "name": fname + "." + f, "params": [], "pos": a["pos"], "display": "<toplevel>",
+                    "body": [{"kind": "return", "value": v, "pos": a["pos"]}]})
+        p = a["pos"]
+        fields.append({"kind": "tuple", "pos": p, "elems": [
+            _str(f, p),
+            _name(fname + "." + f, p),
+            {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in own]},
+            {"kind": "tuple", "pos": p, "elems": [_str(tr["id"], p) for tr in trig]} if trig != None else _none(p),
+            {"kind": "tuple", "pos": p, "elems": [_str(g, p) for g in sdeps]} if sdeps != None else _none(p),
+        ]})
+    cond = s.get("while")
+    condf = _none(posn)
+    if cond != None:
+        cp = s["whilepos"]
+        cdeps, cself = _top_uses(cx, defined, cond, name, triggers = {} if src_rel else {src: True}, source = src if src_rel else None, forward = False)
+        if cself:
+            _in_context(cond)
+        for d in cdeps:
+            if d != name and d not in deps:
+                deps.append(d)
+        out.append({"kind": "def", "name": fname + ".while", "params": [], "pos": cp, "display": "<toplevel>",
+                    "body": [{"kind": "return", "value": cond, "pos": cp}]})
+        condf = _name(fname + ".while", cp)
+    defined[name] = True
+    defined[name + ERRORS] = True
+    for i, n in enumerate([name, name + ERRORS]):
+        init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(n, posn)], (s["colon"][0], s["colon"][1] + i))
+        out.append({"kind": "expr", "pos": posn, "x": init})
+    out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_per_def", [_name(STATE, posn), _str(name, posn)], posn)})
+    others = {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in deps if d != src]}
+    call = _prelude_call("_r_per", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), _str(src, posn), others,
+                                    {"kind": "tuple", "pos": posn, "elems": fields}, condf], posn)
+    return [{"kind": "return", "value": call, "pos": posn}], deps
+
 # ---- partial updates: in an update, a struct block's field that reads
 # other reactive variables is recomputed only if one of them changed in
 # the update; else it keeps its value from the previous one (for a
@@ -1037,6 +1178,7 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("guard", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("pers", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
@@ -1665,6 +1807,153 @@ def _r_on(values, state, name, v):
         return prev
     return struct(**fields)
 
+# ---- relations per a source (`a name per source [while cond]:`)
+
+def _r_per_def(state, name):
+    state["pers"][name] = True
+
+def _r_per_src(values, state, src, file, line):
+    """Source relation src, read in the definition of a relation per it:
+    its member with the id of the member computed (a None that says so if
+    there is none)."""
+    tid = state["tid"]
+    for m in values[src + "[]"]:
+        if m.id == tid:
+            return m
+    return _n_tag(None, "relation", src, file, line)
+
+def _r_per(values, state, name, src, others, fields, cond):
+    """An update of relation name, per source src (a lone variable or a
+    relation), with fields ((field, function, what it reads (its triggers,
+    if it has some), its triggers or None, the fields of name it reads or
+    None for any), ...), and condition cond (a function, or None).
+      - A change of src: a lone one (not to None) adds a member (its id
+        one more than the largest); a relation's members added or changed
+        add or recompute the member with the same id, and those it lost go.
+      - A change of others (what the fields and cond read, src aside)
+        recomputes every member (_r_per_member).
+    A member cond is false of is removed. Returns whether name changed
+    (the list is updated in place of the old: an update that fails
+    restores it), or None if a member has a None it may not (state
+    ["abort"]: the update fails)."""
+    changed = state["changed"]
+    old = values[name + "[]"]
+    have = {m.id: True for m in old}
+    work = []      # ids of the members src makes or remakes (None: a new one)
+    gone = {}      # ids of the members src lost
+    if changed.get(src, False):
+        if src in state["relations"]:
+            before = {m.id: m for m in state["before"].get(src + "[]", [])}
+            now = {}
+            for m in values[src + "[]"]:
+                now[m.id] = True
+                if not (m.id in before and before[m.id] == m):
+                    work.append(m.id)
+            gone = {i: True for i in before if i not in now}
+        elif not _n_none(values[src]):
+            work.append(None)
+    redo = {i: True for i in work}
+    any_other = len([d for d in others if changed.get(d, False)]) > 0
+    top = 0
+    for m in old:
+        if type(m.id) == "int" and m.id > top:
+            top = m.id
+    new = []
+    for m in old:
+        if gone.get(m.id, False):
+            continue
+        if redo.get(m.id, False) or any_other:
+            r = _r_per_member(values, state, name, src, fields, cond, m.id, m, redo.get(m.id, False))
+            if r == None:
+                return None
+            if r[1]:
+                new.append(r[0])
+        else:
+            new.append(m)
+    for i in work:
+        if i != None and have.get(i, False):
+            continue
+        if i == None:
+            top += 1
+            i = top
+        r = _r_per_member(values, state, name, src, fields, cond, i, None, True)
+        if r == None:
+            return None
+        if r[1]:
+            new.append(r[0])
+    if new == old:
+        return False
+    values[name + "[]"] = new
+    values[name] = new[-1] if new else _unset
+    return True
+
+def _r_per_member(values, state, name, src, fields, cond, mid, prev, fired):
+    """Member mid of relation name (per src), computed: prev, its previous
+    value (None for a new one); fired: whether src fired for it (it is new,
+    or its member of src changed); for any other member, src reads as if
+    it didn't change (a lone one: as a trigger that didn't fire). Fields
+    are computed in order, each reading name (the self-reference) as the
+    member so far: its fields computed already, the others as they were
+    (for a new member, the identity). A field with triggers is computed
+    only if one fired, and keeps its value if its value is "no event" (a
+    new member's: unfired); any other field, if it is new, if something it
+    reads changed (one of the member's fields computed before it, too), or
+    if it reads nothing that says (a constant, its own previous value).
+    Returns (the member, whether cond holds of it), or None if it has a
+    None it may not (noted in state["abort"])."""
+    saved = state["changed"]
+    view = dict(saved)
+    if fired:
+        view[src] = True
+    else:
+        view.pop(src, None)
+    cur = {}
+    for f, _, _, _, _ in fields:
+        cur[f] = getattr(prev, f) if prev != None and hasattr(prev, f) else _identity
+    redone = {}
+    state["changed"] = view
+    state["tid"] = mid
+    for f, fn, deps, trig, sdeps in fields:
+        state["wself"] = struct(id = mid, **cur)
+        if trig != None:
+            if not [t for t in trig if view.get(t, False)]:
+                if prev == None:
+                    cur[f] = _r_unfired(name + "." + f, "", 0)
+                continue
+            v = _n_try(fn)
+            if _r_no_event(v):
+                if prev == None:
+                    cur[f] = _r_unfired(name + "." + f, "", 0)
+                continue
+        else:
+            again = prev == None or sdeps == None or (not deps and not sdeps)
+            if not again:
+                again = len([d for d in deps if view.get(d, False)]) > 0 or len([g for g in sdeps if redone.get(g, False)]) > 0
+            if not again:
+                continue
+            v = _n_try(fn)
+        if prev == None or v != cur[f] or _n_changed(cur[f], v):
+            redone[f] = True
+        cur[f] = v
+    m = struct(id = mid, **cur)
+    keep = True
+    if cond != None:
+        state["wself"] = m
+        c = _n_try(cond)
+        keep = _n_none(c) or _r_truth(c)
+    state["changed"] = saved
+    state["wself"] = None
+    state["tid"] = None
+    if not keep:
+        return (m, False)
+    nones = []
+    _r_nones(m, state["relations"][name], "", state["nullable"].get(name, ()), nones)
+    nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
+    if nones:
+        state["abort"] += [(name, mid, state["trigger"], f, x) for f, x in nones]
+        return None
+    return (m, True)
+
 def _r_merge(values, state, name, names):
     """The value of `name : a ?? b ?? ...` (names: the operands, lone
     reactive variables): a merge of events. In an update, the first of
@@ -1706,6 +1995,10 @@ def _r_apply(values, state, name, v, changed):
     or replacing the one with its id (for a relation with a condition,
     whether _r_when changed it). A member that failed, or has a None
     field, isn't applied (_r_reject)."""
+    if name in state["pers"]:
+        if v == True:  # _r_per changed it
+            changed[name] = True
+        return
     if state["whens"].get(name, False):
         if _n_none(v):  # the condition or the block failed
             _r_reject(values, state, name, [v])

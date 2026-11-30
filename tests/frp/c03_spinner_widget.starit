@@ -1,0 +1,28 @@
+# Types inferred from c03_spinner_widget.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c03_spinner_widget.start instead.
+
+def parse_int(t: str) -> int | None
+typed1: struct[id: int, text: str]
+plus1: struct[id: int, n: int]
+minus1: struct[id: int, n: int]
+typed2: struct[id: int, text: str]
+plus2: struct[id: int, n: int]
+minus2: struct[id: int, n: int]
+s1.text: str | None
+s1.value: int
+s1: struct[value: int]
+s2.text: str | None
+s2.value: int
+s2: struct[value: int]
+typed1Error: list[struct[id: int, typed1_id: int | None, trigger: str, field: str, value: None]]
+plus1Error: list[struct[id: int, plus1_id: int | None, trigger: str, field: str, value: None]]
+minus1Error: list[struct[id: int, minus1_id: int | None, trigger: str, field: str, value: None]]
+typed2Error: list[struct[id: int, typed2_id: int | None, trigger: str, field: str, value: None]]
+plus2Error: list[struct[id: int, plus2_id: int | None, trigger: str, field: str, value: None]]
+minus2Error: list[struct[id: int, minus2_id: int | None, trigger: str, field: str, value: None]]
+s1.textError: list[struct[id: int, s1.text_id: int | None, trigger: str, field: str, value: None]]
+s1.valueError: list[struct[id: int, s1.value_id: int | None, trigger: str, field: str, value: None]]
+s1Error: list[struct[id: int, s1_id: int | None, trigger: str, field: str, value: None]]
+s2.textError: list[struct[id: int, s2.text_id: int | None, trigger: str, field: str, value: None]]
+s2.valueError: list[struct[id: int, s2.value_id: int | None, trigger: str, field: str, value: None]]
+s2Error: list[struct[id: int, s2_id: int | None, trigger: str, field: str, value: None]]

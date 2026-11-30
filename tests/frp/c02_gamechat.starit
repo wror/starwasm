@@ -1,0 +1,9 @@
+# Types inferred from c02_gamechat.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c02_gamechat.start instead.
+
+onegai: struct[id: int, clicked: bool]
+thanks: struct[id: int, clicked: bool]
+canned: str | None
+onegaiError: list[struct[id: int, onegai_id: int | None, trigger: str, field: str, value: None]]
+thanksError: list[struct[id: int, thanks_id: int | None, trigger: str, field: str, value: None]]
+cannedError: list[struct[id: int, canned_id: int | None, trigger: str, field: str, value: None]]

@@ -1,0 +1,6 @@
+# Types inferred from c01_plague1_order.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c01_plague1_order.start instead.
+
+selection: list[struct[id: int, name: str, on: bool]]
+selectionError: list[struct[id: int, selection_id: int | None, trigger: str, field: str, value: None]]
+def cursor[T: Iterable[struct[on: U, **R]], U, **R](items: T) -> str

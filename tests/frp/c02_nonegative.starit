@@ -1,0 +1,15 @@
+# Types inferred from c02_nonegative.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c02_nonegative.start instead.
+
+plus: struct[id: int, clicked: bool]
+minus: struct[id: int, clicked: bool]
+plus_delta: struct[id: int, d: int]
+minus_delta: struct[id: int, d: int]
+delta: struct[id: int, d: int]
+value: int
+plusError: list[struct[id: int, plus_id: int | None, trigger: str, field: str, value: None]]
+minusError: list[struct[id: int, minus_id: int | None, trigger: str, field: str, value: None]]
+plus_deltaError: list[struct[id: int, plus_delta_id: int | None, trigger: str, field: str, value: None]]
+minus_deltaError: list[struct[id: int, minus_delta_id: int | None, trigger: str, field: str, value: None]]
+deltaError: list[struct[id: int, delta_id: int | None, trigger: str, field: str, value: None]]
+valueError: list[struct[id: int, value_id: int | None, trigger: str, field: str, value: None]]

@@ -1,0 +1,11 @@
+# Types inferred from c02_snapshot_old_new.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c02_snapshot_old_new.start instead.
+
+click: struct[id: int, clicked: bool]
+seen: int | None
+count: int | None
+after: int | None
+clickError: list[struct[id: int, click_id: int | None, trigger: str, field: str, value: None]]
+seenError: list[struct[id: int, seen_id: int | None, trigger: str, field: str, value: None]]
+countError: list[struct[id: int, count_id: int | None, trigger: str, field: str, value: None]]
+afterError: list[struct[id: int, after_id: int | None, trigger: str, field: str, value: None]]

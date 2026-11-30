@@ -1,0 +1,5 @@
+# Types inferred from c08_multi_send.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in c08_multi_send.start instead.
+
+s: int
+sError: list[struct[id: int, s_id: int | None, trigger: str, field: str, value: None]]
