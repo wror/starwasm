@@ -215,7 +215,7 @@ Two pitfalls found here, in starwasm itself:
 
 | Test | Section | Verdict |
 |---|---|---|
-| c03_spinner_widget | 3.1, SSpinner as a standalone widget | gap |
+| c03_spinner_widget | 3.1, SSpinner as a standalone widget | direct (with components; was gap) |
 | c03_form_validation | 3.2, form validation | workaround |
 
 - **No reusable reactive components.** This is the biggest structural
@@ -247,7 +247,7 @@ Two pitfalls found here, in starwasm itself:
 | Test | Section | Verdict |
 |---|---|---|
 | c04_lifecycle | 4.4, LifeCycle | direct |
-| c04_pump | 4.6 to 4.11, the complete pump | workaround |
+| c04_pump | 4.6 to 4.11, the complete pump | direct (with components and `on`; was workaround) |
 
 - **The whole pump works**, in about 150 lines, about the size of the
   book's logic without its `Inputs`/`Outputs` boilerplate. c04_pump
@@ -848,6 +848,31 @@ The counts are now **29 direct, 22 workaround, 10 gap**. The rest of
 this file describes the survey as it was done, before triggers. The gaps
 that triggers don't address are the rest of the list below: components,
 switch, time, cycles.
+
+## Since then: components
+
+The second gap (no reusable reactive components) led to another change:
+a `def` holding reactive definitions and ending with `return <outputs>`
+is a component, instantiated at top level (`s1 : spinner(plus1,
+minus1)`), each instance with its own state (EXTENSIONS.md,
+"Components"). Instances are expanded at compile time, so the graph is
+still static. Two tests were rewritten with it, with the same output:
+
+- c03_spinner_widget is direct: the spinner is written once and
+  instantiated twice, where it was copied with every name renamed.
+- c04_pump is direct: life_cycle, fill and keypad_preset are components,
+  as the book's LifeCycle, Fill, Keypad and Preset modules are classes,
+  inputs as parameters and outputs as the return value. One difference
+  remains: Keypad and Preset are one component, because they form a
+  cycle (the keypad's gate reads the preset, which reads the keypad's
+  value), and a component can't loop to another one (no forward
+  references).
+
+The counts are now **31 direct, 21 workaround, 9 gap**. Other
+candidates: c12_writable_remote (a `Value` component with its lens),
+c12_fridgets (widgets as components; layout and focus would still be
+wiring), c07_zombies (a character as a component, but the number of
+characters changes at run time, which static instances can't do).
 
 ## Summary: gaps and tradeoffs
 

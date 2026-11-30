@@ -29,6 +29,7 @@
 # A function context fc is {scope, ret, narrow, mod, def, reactive, observer}.
 
 load("../compiler/parser.star", "parse_file")
+load("../compiler/ext/component.star", "expand_components")
 load("../compiler/resolve.star", "called_names", "dotted_names", "free_names", "read_fields")
 load("../compiler/spell.star", "nearest")
 load("mutation.star", "analyze_module")
@@ -151,6 +152,10 @@ def check_module(st, path, from_ctx = None):
     src = st["read"](path)
     st["sources"][path] = src
     stmts = parse_file(src, path)
+    # components (compiler/ext/component.star): instances expanded
+    stmts, errors = expand_components(stmts)
+    for at, msg in errors:
+        report(st, {"file": path, "pos": at, "role": None}, msg)
     for at, msg in check_stmts(stmts, src):
         # operands that need parentheses (PRECEDENCE.md)
         report(st, {"file": path, "pos": at, "role": None}, msg)
@@ -1247,12 +1252,17 @@ def _infer_reactive(st, fc, s):
     rfc = dict(fc)
     rfc["reactive"] = True
     rfc["observer"] = False
+    own = None
     if s.get("on") != None:
-        # `name on t1, t2: ...`: a trigger that didn't fire reads as None
+        # `name on t1, t2: ...`: a trigger that didn't fire reads as None;
+        # name itself, a self-reference, reads its previous value (or the
+        # identity), never that None: its type without None (own)
         rfc["narrow"] = dict(fc["narrow"])
         for tr in s["on"]:
             if tr["id"] != s["name"] and _find(fc["scope"], tr["id"]) != None:
                 rfc["narrow"][tr["id"]] = mk_opt(lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]}))
+        own = _fresh(st, fc)
+        rfc["narrow"][s["name"]] = own
     if s.get("when") != None:
         infer_expr(st, rfc, s["when"])
     t = infer_expr(st, rfc, s["value"])
@@ -1269,8 +1279,9 @@ def _infer_reactive(st, fc, s):
         if s.get("on") == None or not s["value"].get("block", False):
             t = _committed(st, s["value"], t)
         st.setdefault("committed", []).append(t)  # (_pin_committed)
-    if s.get("on") != None:
-        t = mk_opt(t)  # None until a trigger fires
+    if own != None:
+        flow_report(st, t, own, _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+        t = mk_opt(own)  # None until a trigger fires
     flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
 
 def _marked_none(e):

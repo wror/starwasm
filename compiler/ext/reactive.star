@@ -51,6 +51,7 @@ load("../../lib/dsl.star", "arr_len", "arr_new_default", "arr_set", "as_", "call
 load("../../lib/runtime.star", "S")
 load("../../lib/wasm.star", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.star", "parse_file")
+load("component.star", "expand_components")
 load("../resolve.star", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "target_names")
 
 V = EQREF
@@ -451,13 +452,18 @@ def transform(cg, mc):
     """Check where reactive variables are defined and used, and rewrite the
     main module as described at the top."""
     main = mc["mods"][0]
+    # components (ext/component.star): instances expanded, defs removed
+    main["stmts"], errors = expand_components(main["stmts"])
+    if errors:
+        _err(main, errors[0][0], errors[0][1])
     for mod in mc["mods"]:
         for s in mod["stmts"]:
             if s["kind"] == "reactive" and mod["id"] != 0:
                 _err(mod, s["pos"], "reactive variables can only be defined in the main file, not in a loaded module")
             r = _nested_reactive([s]) if s["kind"] != "reactive" else None
             if r != None:
-                _err(mod, r["pos"], "reactive variable " + r["name"] + " must be defined at top level")
+                _err(mod, r["pos"], "reactive variable " + r["name"] + " must be defined at top level" +
+                                    (" (a def holding reactive definitions and ending with `return <outputs>` is a component, in the main file)" if mod["id"] == 0 else ""))
     stmts = main["stmts"]
     reactive = {}  # name -> its (last) definition
     redefined = {}  # name -> True, for a name defined more than once (--globalreassign)
