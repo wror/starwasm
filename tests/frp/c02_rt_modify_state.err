@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  tests/frp/c02_rt_modify_state.star:20:18: in <toplevel>
+  tests/frp/c02_rt_modify_state.star:17:15: in record
+Error in append: append: cannot append to frozen list
+Traceback (most recent call last):
+  tests/frp/c02_rt_modify_state.star:13:11: in <toplevel>
+Error in append: append: cannot append to frozen list

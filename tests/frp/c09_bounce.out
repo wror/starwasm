@@ -1,0 +1,11 @@
+t=0.0 x=-235 y=160 bounces 0
+t=0.25 x=-147 y=122 bounces 0
+t=0.5 x=-60 y=10 bounces 0
+t=0.75 x=27 y=-146 bounces 1
+t=1.0 x=115 y=-14 bounces 1
+t=1.25 x=202 y=42 bounces 1
+t=1.5 x=190 y=24 bounces 2
+t=1.75 x=120 y=-68 bounces 2
+t=2.0 x=50 y=-109 bounces 3
+t=2.25 x=-19 y=-37 bounces 3
+t=2.5 x=-89 y=-39 bounces 3

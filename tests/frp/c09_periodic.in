@@ -1,0 +1,5 @@
+main : struct(t = 22)
+main : struct(t = 1013)
+main : struct(t = 2003)
+main : struct(t = 2994)
+main : struct(t = 3984)

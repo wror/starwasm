@@ -1,0 +1,3 @@
+selected: [] | cursor: crosshair
+selected: ["triangle"] | cursor: arrow
+selected: ["octagon", "triangle"] | cursor: arrow

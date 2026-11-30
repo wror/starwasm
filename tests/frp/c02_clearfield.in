@@ -1,0 +1,6 @@
+typed : struct(text = "abc")
+clear : struct()
+typed : struct(text = "xyz")
+clear : struct()
+# clearing an empty field: no visible change
+clear : struct()

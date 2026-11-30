@@ -6,6 +6,15 @@ import { loadModule, runModule } from "./wasmhost.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+// The program's stderr, split into what makes an input fail and warnings
+// that don't: a variable a None left unset on the first run ("prog.star:4:
+// latin is unset: ..."), which is accepted, and waits for an update.
+function splitWarnings(err) {
+  const bad = [], warn = [];
+  for (const l of err.split("\n")) (/^\S+:\d+: [A-Za-z_]\w* is unset: /.test(l) ? warn : bad).push(l);
+  return [bad.join("\n"), warn.map((l) => l + "\n").join("")];
+}
+
 const concatText = (chunks) => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
   let at = 0;
@@ -713,20 +722,22 @@ export class Session {
   mapPositions(text, entries, path = this.sessionPath) {
     const chunks = codeOf(entries);
     const updates = entries.filter((c) => c.update);
-    text = text.replace(/<stdin>:(\d+):(\d+)/g, (all, n, col) =>
-      updates[n - 1] ? `<input ${updates[n - 1].num}>:1:${col}` : all);
-    const re = new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:(\\d+):(\\d+)`, "g");
-    return text.replace(re, (_, ln, col) => {
+    // (a message about a whole line has no column: "<stdin>:3: ...")
+    text = text.replace(/<stdin>:(\d+)(?::(\d+))?/g, (all, n, col) =>
+      updates[n - 1] ? `<input ${updates[n - 1].num}>:1` + (col ? `:${col}` : "") : all);
+    const re = new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:(\\d+)(?::(\\d+))?`, "g");
+    return text.replace(re, (_, ln, colNum) => {
+      const col = colNum ?? "";
       let line = Number(ln);
       for (let i = 0; i < chunks.length; i++) {
         const n = chunks[i].code.split("\n").length;
         if (line <= n) {
           const userLine = Math.max(1, line - chunks[i].offset);
-          return `<input ${chunks[i].num}>:${userLine}:${col}`;
+          return `<input ${chunks[i].num}>:${userLine}` + (col ? `:${col}` : "");
         }
         line -= n;
       }
-      return `<repl>:${ln}:${col}`;
+      return `<repl>:${ln}` + (col ? `:${col}` : "");
     });
   }
 
@@ -762,9 +773,10 @@ export class Session {
     if (this.startProgram && reactiveNames(chunks).size > 0) {
       const prog = this.startProgram(bytes, queue);
       const r = await prog.pending;
-      const ok = (r.idle || r.status === 0) && r.err === "";
+      const [rerr, warning] = splitWarnings(r.err);
+      const ok = (r.idle || r.status === 0) && rerr === "";
       if (!ok || !r.idle) prog.terminate();
-      return { ok, compile: false, stdout: r.stdout, error: this.mapPositions(r.err, chunks), prog: ok && r.idle ? prog : null };
+      return { ok, compile: false, stdout: r.stdout, error: this.mapPositions(rerr, chunks), warning: this.mapPositions(warning, chunks), prog: ok && r.idle ? prog : null };
     }
     const out = [];
     let err = "";
@@ -777,8 +789,9 @@ export class Session {
         queue.length && (before === 0 || queue[0].after < before) ? encoder.encode(queue.shift().src) : null,
     });
     // an update that fails is reported on stderr while the program goes on;
-    // an accepted session writes nothing there
-    return { ok: rs === 0 && err === "", compile: false, stdout: concatText(out), error: this.mapPositions(err, chunks) };
+    // an accepted session writes nothing there (but warnings)
+    const [rerr, warning] = splitWarnings(err);
+    return { ok: rs === 0 && rerr === "", compile: false, stdout: concatText(out), error: this.mapPositions(rerr, chunks), warning: this.mapPositions(warning, chunks) };
   }
 
   dropLive() {
@@ -859,6 +872,9 @@ export class Session {
     const printed = this.printed;
     this.out(result.stdout.startsWith(printed) ? result.stdout.slice(printed.length) : result.stdout);
     if (result.ok) {
+      // warnings about this input (the replay repeats the earlier ones)
+      const mine = (result.warning ?? "").split("\n").filter((l) => l.startsWith(`<input ${num}>:`));
+      if (mine.length) this.err(mine.join("\n") + "\n");
       this.printed = result.stdout;
       this.dropLive(); // it ran the session without this input
       this.live = result.prog ?? null;

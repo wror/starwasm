@@ -1,0 +1,5 @@
+x : 1; sx : struct(v = 1)
+x : 2; sx : struct(v = 2)
+x : 3; sx : struct(v = 3)
+# the same value again
+x : 3; sx : struct(v = 3)

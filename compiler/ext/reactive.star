@@ -682,7 +682,8 @@ def transform(cg, mc):
                         test = _prelude_call("_r_set", [_name(STATE, posn), names], posn)
                         skip = _prelude_call("_r_skip", [_name(STATE, posn), _str(name, posn)], posn)
                         value = {"kind": "cond", "test": test, "then": value, "else_": skip, "pos": posn}
-                    value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value], posn)
+                    value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value,
+                                                      _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
                 if redef:
                     redef_value = value  # assigned once its node is in place
                 else:
@@ -963,6 +964,8 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("nullable", posn), table(reactive, "nullable")),
         (_str("unset", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("abort", posn), {"kind": "list", "elems": [], "pos": posn}),
+        (_str("reported", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
         (_str("trigger", posn), _none(posn)),
@@ -1094,6 +1097,8 @@ def _reactive_input(values, nodes, state, before):
     sync point; see the top of the file). A bad line is reported on stderr
     and ignored. If recomputing fails, the error is reported and every
     reactive variable gets its value back."""
+    if before == 0 and state["init_nones"]:
+        _r_report_init(nodes, state)   # (the first run is over)
     while True:
         line = _read_line(before)
         if line == None:
@@ -1127,6 +1132,7 @@ def _r_transact(values, nodes, state, assigns, depth):
     saved = dict(values)
     saved_unset = dict(state["unset"])
     state["abort"] = []
+    state["reported"] = {}
     errors = _n_errors()  # (ext/none.star: with --rollback, caught errors undo the update)
     observers = []
     ok = _try(lambda: _reactive_update(values, nodes, state, assigns, observers))
@@ -1148,6 +1154,7 @@ def _r_transact(values, nodes, state, assigns, depth):
             for name, _, _, f, _ in aborted:
                 _eprint("update of " + name + "'s errors not applied: " + (f or name) + " is None")
             return
+        _r_report(nodes, state, aborted)
         _r_transact(values, nodes, state, [
             (name + "Error", struct(**{name + "_id": mid, "trigger": trigger, "field": f, "value": x}))
             for name, mid, trigger, f, x in aborted
@@ -1160,6 +1167,35 @@ def _r_transact(values, nodes, state, assigns, depth):
         values.update(saved)
         state["unset"].clear()
         state["unset"].update(saved_unset)
+
+def _r_report(nodes, state, aborted):
+    """An update was not applied (aborted: what _r_bad and _r_input_bad
+    noted). Report each None on standard error, unless the program reads
+    the variable's relation of errors (then that is how it is told), or
+    _r_input_bad already said why, or the None is an error's (printed
+    with its traceback when it happened): else nothing would show that
+    the line did nothing."""
+    read = {}
+    for _, _, deps, _ in nodes:
+        for d in deps:
+            read[d] = True
+    for name, _, trigger, f, x in aborted:
+        if read.get(name + "Error", False) or (not f and state["reported"].get(name, False)):
+            continue
+        what = name + "." + f if f else name
+        msg = "<stdin>:" + str(state["lineno"]) + ": update not applied: " + what + " would be None"
+        if trigger and trigger != name:
+            msg += " (after a change of " + trigger + ")"
+        origin = _n_origin(x)  # (ext/none.star)
+        if origin and origin[0] == "error":
+            continue
+        if origin:
+            kind, id, file, line = origin
+            if kind == "self":
+                msg += ": it reads its own previous value, and has none yet"
+            else:
+                msg += ": " + ("None" if kind == "literal" else kind + " " + str(id)) + " at " + file + ":" + str(line)
+        _eprint(msg)
 
 def _r_freeze():
     """A placeholder: a call of it in the main module is compiled to code
@@ -1286,6 +1322,7 @@ def _r_input_bad(values, state, name, v):
         why = _r_mismatch(old, v, "")
     if why:
         _eprint("<stdin>:" + str(state["lineno"]) + ": " + name + ": " + why)
+        state["reported"][name] = True  # (not again by _r_report)
         found.append(("", _n_tag(None, "error", why, "<stdin>", state["lineno"])))
     if not found:
         return False
@@ -1357,16 +1394,44 @@ def _r_mismatch(old, new, path):
                     return m
     return ""
 
-def _r_init(state, name, v):
-    """v, the value of lone variable name's definition on the first run: if
-    it has a None its definition doesn't allow (_r_bad), name is unset
-    until an update computes it, and what reads it isn't run till then (it
-    reads as v, the None, in the definitions computed on this run)."""
+def _r_init(state, name, v, file, line):
+    """v, the value of lone variable name's definition (at file:line) on
+    the first run: if it has a None its definition doesn't allow (_r_bad),
+    name is unset until an update computes it, and what reads it isn't run
+    till then (it reads as v, the None, in the definitions computed on this
+    run). The Nones are noted for _r_report_init."""
+    if state["unset"].get(name, False):
+        return v              # not computed: it reads an unset variable (_r_skip)
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones)
     if nones:
         state["unset"][name] = True
+        state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
     return v
+
+def _r_report_init(nodes, state):
+    """At the end of the first run: report on stderr each variable that a
+    None left unset (_r_init), unless the program reads its relation of
+    errors, or the None is a relation's that has no member yet (that is
+    waiting for input, by design: see "Atomic updates"), or an error's
+    (printed with its traceback when it happened). Else nothing shows why
+    the observers reading it never ran."""
+    read = {}
+    for _, _, deps, _ in nodes:
+        for d in deps:
+            read[d] = True
+    for name, f, x, file, line in state["init_nones"]:
+        origin = _n_origin(x)  # (ext/none.star)
+        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error")):
+            continue
+        what = name + "." + f if f else name
+        msg = file + ":" + str(line) + ": " + name + " is unset: " + what + " would be None"
+        if origin and origin[0] == "self":
+            msg += ": it reads its own previous value, and there is none on the first run"
+        elif origin:
+            msg += ": " + ("None" if origin[0] == "literal" else origin[0] + " " + str(origin[1])) + " at " + origin[2] + ":" + str(origin[3])
+        _eprint(msg)
+    state["init_nones"] = []
 
 def _r_set(state, names):
     """Are none of names unset (_r_init)?"""

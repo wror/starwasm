@@ -1,0 +1,8 @@
+name : "Ann"
+name : "Ann Lee"
+emails : ["ann@example.com", "", "", ""]
+number : 3
+emails : ["ann@example.com", "lee", "x@y", ""]
+emails : ["ann@example.com", "lee@z", "x@y", ""]
+number : 5
+number : 2

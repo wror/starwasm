@@ -972,8 +972,9 @@ def prelude(mc):
     return parse_file(src, "compiler/ext/none.star"), []
 
 # Added to the prelude. _n_iter... are called by generated code; the
-# reactive runtime (ext/reactive.star) calls _n_on, _n_tag, _n_none, _n_skip
-# and _n_changed, which do nothing when the extension is off (RUNTIME_OFF).
+# reactive runtime (ext/reactive.star) calls _n_on, _n_tag, _n_none, _n_skip,
+# _n_changed and _n_origin, which do nothing when the extension is off
+# (RUNTIME_OFF).
 RUNTIME = r'''
 def _n_tag(v, kind, name, file, line):
     """v, having passed through (kind, name, file, line) if it is None."""
@@ -1012,6 +1013,11 @@ def _n_try_at(f, file, line):
 def _n_changed(old, new):
     """Two Nones that came different ways are different values."""
     return old == None and new == None and _none_trace(old) != _none_trace(new)
+
+def _n_origin(x):
+    """Where None x started: the first entry of its provenance, or ()."""
+    t = _none_trace(x)
+    return t[-1] if t else ()
 '''
 
 RUNTIME_OFF = r'''
@@ -1032,6 +1038,9 @@ def _n_try_at(f, file, line):
 
 def _n_changed(old, new):
     return False
+
+def _n_origin(x):
+    return ()
 '''
 
 # --rollback: has an error been caught since _n_errors() was `before`?

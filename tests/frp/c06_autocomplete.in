@@ -1,0 +1,18 @@
+key : struct(code = 65, text = "Wel")
+key : struct(code = 76, text = "Well")
+# the user pauses: look up "Well"
+idle : struct()
+Lookup_reply : struct(q = "Well", items = ["Wellington, NZ", "Wellsford, NZ"])
+# pausing again with the same text: calm, no lookup
+idle : struct()
+# Tab looks up at once
+key : struct(code = 78, text = "Welln")
+key : struct(code = 9, text = "Welln")
+# the server echoes the query: no pop-up
+Lookup_reply : struct(q = "Welln", items = ["Welln"])
+key : struct(code = 8, text = "Well")
+idle : struct()
+Lookup_reply : struct(q = "Well", items = ["Wellington, NZ", "Wellsford, NZ"])
+# pick a city: the pop-up hides, and its details are looked up
+picked : struct(city = "Wellington, NZ")
+Details_reply : struct(city = "Wellington, NZ", info = "pop. 215,000")

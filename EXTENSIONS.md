@@ -414,6 +414,20 @@ standard input.
     apply; it has no relation of errors of its own. Defining `xError`
     yourself is a compile error ("defined twice"). In the REPL, a new
     member is echoed as `orderError = struct(...)`.
+    When nothing in the program reads xError (no definition or
+    observer), the rejected update is also reported on stderr, one line
+    per None, so that a line that changed nothing doesn't pass
+    unnoticed: `<stdin>:3: update not applied: sale would be None
+    (after a change of phase): it reads its own previous value, and has
+    none yet`, or, for a None that started elsewhere, where it did
+    (`None at prog.star:21`, `relation bite at prog.star:16`). Not
+    when the None is an error's (its traceback was printed when it
+    happened), nor for an input that doesn't fit (reported as such, see
+    above). In the REPL the positions are `<input N>`'s; there, a
+    relation's errors are echoed instead (the echo reads them).
+    Code: reactive.star (`_r_report`, called by `_r_transact`;
+    none.star's `_n_origin`). Test:
+    tests/extensions/reactive_rejected.star.
     Code: reactive.star (`transform` registers xError; `_shape` records
     each block's fields in `%rstate["relations"]`; at run time `_r_nones`,
     `_r_reject`). Test: tests/extensions/none_reactive_relation.star,
@@ -806,6 +820,15 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
     None then). A definition that reads an unset variable isn't computed
     (on this run or in an update), and its variable is unset too: what it
     calls never gets that None.
+    At the end of the first run, each variable so left unset is reported
+    on stderr (`prog.star:12: latin is unset: latin.text would be None:
+    it reads its own previous value, and there is none on the first
+    run`), unless the program reads its errors (xError), or the None is
+    a relation's that has no member yet (that waits for input, by
+    design), or an error's (whose traceback was printed). The REPL shows
+    it as a warning on the input that defined the variable, and accepts
+    the input. Code: reactive.star (`_r_init`, `_r_report_init`); test:
+    tests/extensions/reactive_unset.star.
   - `x ?? None` is x itself, its None and where it comes from included:
     it only says that x may be None.
   - A relation that must wait for another (no shipment until there is a
