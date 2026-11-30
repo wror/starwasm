@@ -1247,6 +1247,12 @@ def _infer_reactive(st, fc, s):
     rfc = dict(fc)
     rfc["reactive"] = True
     rfc["observer"] = False
+    if s.get("on") != None:
+        # `name on t1, t2: ...`: a trigger that didn't fire reads as None
+        rfc["narrow"] = dict(fc["narrow"])
+        for tr in s["on"]:
+            if tr["id"] != s["name"] and _find(fc["scope"], tr["id"]) != None:
+                rfc["narrow"][tr["id"]] = mk_opt(lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]}))
     if s.get("when") != None:
         infer_expr(st, rfc, s["when"])
     t = infer_expr(st, rfc, s["value"])
@@ -1258,8 +1264,13 @@ def _infer_reactive(st, fc, s):
     if b == None or (b["kind"] != "var" and b["kind"] != "relation") or s.get("superseded", False):
         return
     if st["contagious"]:
-        t = _committed(st, s["value"], t)
+        # (in a block with triggers, a field reading one that hasn't fired
+        # yet is None: kept)
+        if s.get("on") == None or not s["value"].get("block", False):
+            t = _committed(st, s["value"], t)
         st.setdefault("committed", []).append(t)  # (_pin_committed)
+    if s.get("on") != None:
+        t = mk_opt(t)  # None until a trigger fires
     flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
 
 def _marked_none(e):

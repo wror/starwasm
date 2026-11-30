@@ -187,6 +187,11 @@ def parse_stmt(p, out):
                           ") must be defined by a struct block")
         article = advance(p)["val"]
         out.append(parse_struct_def(p, True, article))
+    elif k == "name" and starts_on_def(p):
+        out.append(parse_on_def(p))
+    elif (k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and p["i"] + 2 < len(p["toks"]) and
+          p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 2]["kind"] == "name" and p["toks"][p["i"] + 2]["val"] == "on"):
+        error_at(p, p["toks"][p["i"] + 2], "a relation can't have triggers (on): only a lone reactive variable")
     elif k == "name" and starts_struct_block(p):
         out.append(parse_struct_def(p, False))
     elif k == "while":
@@ -229,6 +234,40 @@ def starts_relation(p):
     toks = p["toks"]
     return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and
             (toks[i + 2]["kind"] == ":" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] == "when")))
+
+def starts_on_def(p):
+    """At `name on name` (a reactive definition with triggers)?"""
+    i = p["i"]
+    toks = p["toks"]
+    return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and toks[i + 1]["val"] == "on" and
+            toks[i + 2]["kind"] == "name")
+
+def parse_on_def(p):
+    """`name on t1, t2, ... : expr`, or `name on t1, ... :` + a struct
+    block: a reactive definition recomputed only when a trigger changes
+    (extension: reactive variables; see compiler/ext/reactive.star)."""
+    t = advance(p)
+    advance(p)  # on
+    triggers = []
+    for _ in range(len(p["toks"])):
+        nt = parse_ident(p)
+        triggers.append({"id": nt["val"], "pos": pos(nt)})
+        if tok(p) != ",":
+            break
+        advance(p)
+    n = node("reactive", t)
+    n["name"] = t["val"]
+    n["on"] = triggers
+    n["colon"] = pos(peek(p))
+    if starts_struct_block(p, -1):
+        n["value"] = parse_struct_block(p, t)
+        n["implicit_id"] = len([a for a in n["value"]["args"] if a["name"] == "id"]) == 0
+        return n
+    consume(p, ":")
+    n["value"] = parse_expr(p, False)
+    if tok(p) != "eof":
+        consume(p, "newline")
+    return n
 
 def starts_struct_block(p, k = 0):
     """At `name : NEWLINE INDENT` (k tokens ahead)?"""

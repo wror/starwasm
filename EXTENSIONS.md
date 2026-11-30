@@ -611,6 +611,48 @@ standard input.
     other than a bare name, e.g. `nickname ?? real_name + ""`.
   - Code: reactive.star (`_merge_operands`; at run time `_r_merge`).
     Test: tests/extensions/reactive_merge.star.
+- Triggers: `x on t1, t2: expr` (or `x on t1, t2:` and a struct block)
+  defines x as an event: it is recomputed only in an update in which one
+  of its triggers changed, and its other reads are snapshots (their
+  current values, not dependencies).
+
+      click:
+          n: 0
+      count on click: count + 1              # counts clicks, from 0
+      latin on translate: latin_of(english)  # english, translated on a click
+      total on click, price: (click and (count * 100)) ?? price
+
+  - In expr, a trigger that didn't fire in the update reads as None (its
+    provenance: `("absent", t, file, line)`). If expr is None only
+    because of that, x keeps its value and doesn't count as changed; in a
+    struct block, each field that is keeps its previous value (a field
+    with none yet, whose trigger hasn't fired, is None). So `total` above
+    is `count * 100` on a click and the price on a change of price.
+  - When x is computed, it counts as changed even if its value is the
+    same: `cleared on click: ""` fires on every click.
+  - x isn't computed on the first run (nothing has fired). Until a
+    trigger fires it reads as None (`("unfired", x, file, line)`), so
+    `count ?? 0` gives a value till then; in x's own definition it reads
+    as the identity, as any first self-reference, so `count + 1` counts
+    from 0. A definition that reads x before it fires is None too:
+    unset on the first run, waiting (not reported), and an update in
+    which it is recomputed and still None fails as for any None (the
+    report says x hasn't fired yet): write `x ?? default`.
+  - Its type (host/typecheck.mjs) is `T | None`, and in its definition
+    the triggers are `T | None` too.
+  - Rules: x is a lone variable (not a relation), its triggers reactive
+    variables defined before it (not x), and it isn't redefined; this
+    needs contagious None (the default in a reactive program). Standard
+    input can't assign x (it is computed), nor can bin/starserve's forms.
+    `on` is a keyword only there: a relation named `on` (`a on:`) is as
+    before.
+  - Code: parser.star (`parse_on_def`), reactive.star (`transform`: the
+    `on` checks, `_top_uses` wraps the triggers' reads in `_r_fired`; at
+    run time `_r_on_def`, `_r_unfired`, `_r_fired`, `_r_on`, the
+    triggers in `_reactive_update`), typecheck/infer.star
+    (`_infer_reactive`), host/repl_core.mjs (`reactiveDefs`),
+    serve/serve.star (`analyze`). Tests: tests/extensions/reactive_on.star,
+    reactive_on_err_*.star.
 - Errors during an update: by default (contagious None, below, is on in a
   program with reactive variables) an error doesn't stop the program: it
   is printed with its traceback on stderr, and what failed gives a None
