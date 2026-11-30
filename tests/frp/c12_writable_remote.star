@@ -15,9 +15,13 @@
 # (the form shows the parts) and a setter (an edit writes the date with
 # a part replaced). There's no Value type to compose: a writable remote
 # value can't be packaged (no modules), so the plumbing is per field.
-# And the write is the stale-event case of c11_lookup: it reads the
-# remote value (for the setter), so the echo of a write re-runs it on the
-# same edit; the write remembers the edit it applied.
+# The write is a definition with a trigger, `write on edit`: computed
+# only on an edit, reading the remote value (for the setter) as a
+# snapshot, so the echo of a write doesn't write again. The call reads
+# sent, a plain value that changes only with a new write (an edit before
+# the value is known fires write but writes nothing). Before triggers,
+# the echo re-ran the write on the same edit, and the write had to
+# remember the edit it applied (see ANALYSIS.md).
 remote:                       # from the back end
     known: False
     year: 0
@@ -33,17 +37,15 @@ def parse_int(t):
 def setter(r, part, v):       # the lens's setter: the date with one part replaced
     return struct(year = v if part == "year" else r.year, month = v if part == "month" else r.month, day = v if part == "day" else r.day)
 
-NO_WRITE = struct(n = 0, at = 0, date = struct(year = 0, month = 0, day = 0))
+NO_WRITE = struct(n = 0, date = struct(year = 0, month = 0, day = 0))
 
 def on_edit(w, e, r):
-    if e.id == w.at or not e.part:
+    if not e.part or not r.known:     # not editable until the value is known
         return w
-    if not r.known:           # not editable until the value is known: seen, ignored
-        return struct(n = w.n, at = e.id, date = w.date)
-    return struct(n = w.n + 1, at = e.id, date = setter(r, e.part, parse_int(e.text)))
+    return struct(n = w.n + 1, date = setter(r, e.part, parse_int(e.text)))
 
-write : on_edit(write if write else NO_WRITE, edit, remote)
-sent : struct(n = write.n, date = write.date)
+write on edit: on_edit(write if write else NO_WRITE, edit, remote)
+sent : write ?? NO_WRITE
 a Write_call:
     year: sent.date.year
     month: sent.date.month

@@ -47,7 +47,7 @@ consequences of having no stream type come up again and again below.
 | c01_airline | 1.12, flight booking | direct |
 | c01_plague1_order | B.1, unpredictable order | direct |
 | c01_plague2_first | B.2, missed first event | direct |
-| c01_plague3_state | B.3, messy state | workaround |
+| c01_plague3_state | B.3, messy state | direct (with `on`; was workaround) |
 | c01_plague45_threads_leaks | B.4 and B.5, threads and leaks | workaround |
 | c01_plague6_recursion | B.6, accidental recursion | direct (compile error) |
 
@@ -823,16 +823,31 @@ led to a language change: a definition with triggers, `x on t1, t2:
 expr` (EXTENSIONS.md, "Triggers"). It is recomputed only when a trigger
 fires, and its other reads are snapshots; a trigger that didn't fire
 reads as None; and it counts as changed every time it fires, so it is
-an event. Six tests were rewritten with it, and their workarounds (the
+an event. Ten tests were rewritten with it, and their workarounds (the
 remembered id of the last event applied, the "fresh" flags, struct
-blocks to keep repeats distinct) are gone, with the same output:
-c02_clearfield, c02_translate, c06_select, c11_lookup, c12_pause,
-c14_player. The counts are now **28 direct, 23 workaround, 10 gap**;
-the text below describes the survey as it was done, before triggers.
-Other tests that use the same workarounds (c01_plague3_state,
-c04_pump, c10_battle, c12_writable_remote) could be rewritten the same
-way; the gaps that triggers don't address are the rest of the list
-below (components, switch, time, cycles, combining merges).
+blocks to keep repeats distinct, tagged merges, sentinel initial
+values, and folds that were only safe because they happened to be
+idempotent) are gone:
+
+- c02_clearfield, c02_translate, c06_select, c11_lookup, c12_pause and
+  c14_player now say it as the book does (direct), with the same
+  output.
+- c01_plague3_state is direct too, and better than before: with several
+  triggers, every event that fired in the update is present
+  (`conn on connect, net, ack`), so the "synchronous failure" (connect
+  and a failed connection in one input line) is seen. The `??` merge
+  kept only the leftmost event and lost it. So triggers also answer gap
+  6 below for folds: a combining function is just the step function.
+- c04_pump, c10_battle and c12_writable_remote are simpler, with the
+  stale-event workarounds gone (the pump's display no longer repeats a
+  line on an ignored key), but they stay workarounds for the reasons
+  that remain: no modules (c03), no switch for the drag's invalid state
+  (c07), no composable Value (c12).
+
+The counts are now **29 direct, 22 workaround, 10 gap**. The rest of
+this file describes the survey as it was done, before triggers. The gaps
+that triggers don't address are the rest of the list below: components,
+switch, time, cycles.
 
 ## Summary: gaps and tradeoffs
 
