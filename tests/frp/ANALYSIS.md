@@ -454,7 +454,7 @@ a per-member definition (relations come close; see chapter 12).
 | Test | Section | Verdict |
 |---|---|---|
 | c08_stream_send_listen | 8.1.1, send and listen on a stream | direct (was workaround) |
-| c08_multi_send | 8.1.2, several sends in one transaction | gap |
+| c08_multi_send | 8.1.2, several sends in one transaction | n/a (was gap) |
 | c08_cell_send_listen | 8.1.3, send and listen on a cell | direct |
 | c08_updates_value | 8.4, updates and value | direct (was workaround) |
 | c08_split | 8.5, split | gap |
@@ -1002,18 +1002,29 @@ component's parameter used as a trigger, is rare, and a source that
 nothing sends to fills it. (A built-in `never` was tried and dropped:
 it added a name for that one case.)
 
+## Since then: several sends to one input are an error
+
+c08_multi_send was a gap: two sends to one input in a transaction keep
+the last, and a source can't be given a combining function. It doesn't
+apply either. A transaction is one input line, and what it is for is
+several *different* inputs at once (an event with its time, a form's
+fields, several members of a relation); one input given twice on a line
+has no use, so it is now refused ("s is given a value twice on this
+line"), as a field given twice in `struct(...)` is. Sends to one input
+can't coincide, so there is nothing to combine: the host, which composes
+the line, combines its values first. (A transaction still can't span
+lines, which Sodium's Transaction.run allows; nothing in the survey needs
+it.)
+
 ## Where it stands
 
-61 scenarios: **55 direct, 3 workaround, 2 gap, 1 not applicable** (the
+61 scenarios: **55 direct, 3 workaround, 1 gap, 2 not applicable** (the
 survey began at 22 direct, 29 workaround and 10 gap).
 
-The gaps:
+The gap:
 
 - **c08_split** (8.5): an update can't spawn further transactions; a
   packet of commands is folded in one update.
-- **c08_multi_send** (8.1.2): two sends to the same input in one
-  transaction keep the last; a source can't be given a combining
-  function (and a transaction can't span input lines).
 
 The workarounds, and what's missing in each:
 
@@ -1026,8 +1037,8 @@ The workarounds, and what's missing in each:
 - **Sequence** (c08_defer): a protocol's send and retry are one fold
   (sequential code in a step function), not separate definitions.
 
-What remains is small: split and combining sends (both an event that
-occurs more than once in one update); and three
+What remains is small: split (an event that should become several
+updates, one after another); and three
 workarounds that are about structure (a widget tree), I/O and sequence
 rather than missing primitives. Components per member of a relation
 (`a zombie per spawn: new_zombie(...)`) would make per-member logic

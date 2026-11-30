@@ -2600,13 +2600,15 @@ def _r_line(p, values, nodes, state):
     (_r_value), given to the name's constructor if it has one
     (_r_construct). Only a variable whose definition reads no other
     (_r_derived) gets a new value: one computed from others is never
-    updated."""
+    updated. A lone variable is given at most one value (a relation may
+    be given several members)."""
     toks = _r_tokens(p)
     if p["err"] != None:
         return None
     p["toks"] = toks
     p["t"] = 0
     out = []
+    given = {}  # the lone variables given a value on this line
     for _ in range(len(toks)):
         if _r_tok(p)["k"] == "end":
             break
@@ -2621,6 +2623,12 @@ def _r_line(p, values, nodes, state):
                               "): it can't be given a new value", t["pos"])
         if _r_is(p, "="):
             return _r_fail(p, "want : after " + t["v"] + " (a new value is given as " + t["v"] + " : value)", _r_tok(p)["pos"])
+        if given.get(t["v"], False):
+            # (a line is one update: a lone variable has one value in it;
+            # a relation may get several members)
+            return _r_fail(p, t["v"] + " is given a value twice on this line (one update gives a variable one value)", t["pos"])
+        if t["v"] not in state["relations"]:
+            given[t["v"]] = True
         if not _r_is(p, ":"):
             return _r_fail(p, "want : after " + t["v"], _r_tok(p)["pos"])
         _r_next(p)

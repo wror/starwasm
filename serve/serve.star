@@ -176,7 +176,9 @@ def _exchange(server, lines):
     server["seq"] += 1
     seq = "%s.%d" % (server["run"], server["seq"])  # unlike any in a journal
     for line in lines:
-        send(("time : %r; " % now() + line) if server.get("timed", False) and not line.startswith("time :") else line)
+        # (not if the line gives time itself: a line gives a variable one value)
+        gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
+        send(("time : %r; " % now() + line) if server.get("timed", False) and not gives_time else line)
     send("%s : \"%s\"" % (SYNC, seq))
     changed = {}
     log = []

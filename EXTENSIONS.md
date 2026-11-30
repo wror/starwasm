@@ -550,7 +550,10 @@ standard input.
   err_mutation.star, modules/journal.star.
 - Input lines: `name : value`, several separated by `;` (`name = value`
   is refused: "want : after name"); blank lines and `#` comments are
-  ignored. A value is a literal, nothing else: an int or float (with an
+  ignored. A line is one update, so it gives a lone variable at most one
+  value (`x : 1; x : 2` is refused: "x is given a value twice on this
+  line"); a relation may be given several members (`fill : ...; fill :
+  ...`). Test: tests/extensions/reactive_input_twice.star. A value is a literal, nothing else: an int or float (with an
   optional sign; any Starlark spelling, `0x10`, `1e2`), a string (any
   quoting, raw or not), `True`, `False`, `None`, a list of values
   (`[1, "a"]`), or `struct(name = value, ...)`. No expressions, names,
