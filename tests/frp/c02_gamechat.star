@@ -1,18 +1,13 @@
-# frp: 2.6 workaround
+# frp: 2.6 direct
 # gamechat (listing 2.4): two buttons with canned messages, merged into
-# the text field: sOnegai.orElse(sThanks). starwasm's merge, `a ?? b`
-# between lone variables, is orElse: the left one wins when both fire in
-# one transaction (2.6.1). As in clearfield, the buttons' map to a
-# message has to keep each click distinct (a struct block: its id), or
-# a second click of the same button would map to the same string and
-# not count as an event.
+# the text field: sOnegai.orElse(sThanks). A definition with triggers
+# fires on either button (every click, even of the same button again),
+# and when both fire in one transaction it sees both: here, as orElse,
+# the left one wins. (Before triggers, the `??` merge needed each click
+# mapped to a struct block to keep repeats distinct: see ANALYSIS.md.)
 onegai:
-    clicked: False
+    clicked: True
 thanks:
-    clicked: False
-s_onegai:
-    text: "Onegai shimasu" if onegai.clicked else ""
-s_thanks:
-    text: "Thank you" if thanks.clicked else ""
-canned : s_onegai ?? s_thanks
-print("text:", repr(canned.text))
+    clicked: True
+canned on onegai, thanks: "Onegai shimasu" if onegai ?? False else "Thank you"
+print("text:", repr(canned ?? ""))

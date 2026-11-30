@@ -1,4 +1,4 @@
-# frp: 9.2 workaround
+# frp: 9.2 direct
 # Position as a function of time (9.2, listings 9.4, 9.5): fwoomph (a
 # circle whose radius goes up and down each second) and cross (two
 # circles crossing, one moving horizontally, one vertically). Sodium's
@@ -6,9 +6,10 @@
 # sampled by the animation loop at any frame rate ("rasterizing time").
 #
 # The model is the same: definitions are functions of time, and the host
-# samples them by sending the time. What's missing is the TimerSystem:
-# time is an ordinary input that the host must send (here, standard
-# input), so the program can't say how time flows or ask for a frame.
+# samples them by sending the time. `time` is the program's clock (the
+# extension's protocol: a host moves it; bin/starserve sends real time,
+# and a program can ask to be woken with `alarm`, as for a frame); here
+# the test's input samples it.
 time : 0.0
 MAX = 200.0
 

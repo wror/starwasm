@@ -1,4 +1,4 @@
-# frp: 9.4.3 workaround
+# frp: 9.4.3 direct
 # The bouncing ball (9.4.2, 9.4.3, listings 9.8, 9.9): velocity and
 # position are cells of Signals (quadratics in time, each valid from its
 # t0); gravity's integral is the Y velocity, the velocities' integrals
@@ -9,12 +9,13 @@
 # new signal (a StreamLoop).
 #
 # The signals, their integration and solving them carry over as plain
-# functions. What changes is the bounce: there are no alarms, so the
-# ball is a fold over time samples (sent by the host), and each sample
-# applies every bounce that is due by then, each at its exact time
-# (when), then samples the signals. The motion is the book's, exactly;
-# but a bounce is only known at the next sample after it, not when it
-# happens.
+# functions. The ball is a fold over time; the program asks for an alarm
+# at the next bounce (the earliest time a position signal reaches a wall
+# or the floor), and the runtime fires it at exactly that time, so each
+# bounce is an event of its own, at its time, as in the book. (Here the
+# input samples time like an animation loop; bin/starserve sends real
+# time.) Before time, a bounce was only known at the next sample after
+# it (see ANALYSIS.md).
 time : 0.0
 
 LEFT = -235.0
@@ -83,4 +84,13 @@ START = struct(velx = sig(0.0, 0.0, 0.0, 350.0), vely = integrate(GRAVITY, 0.0),
                posx = integrate(sig(0.0, 0.0, 0.0, 350.0), LEFT), posy = integrate(integrate(GRAVITY, 0.0), ROOF), bounces = 0)
 
 ball : step(ball if ball else START, time)
-print("t=%s x=%d y=%d bounces %d" % (time, int(value_at(ball.posx, time)), int(value_at(ball.posy, time)), ball.bounces))
+
+def next_time(b):             # the next bounce's time, or None
+    ts = sorted([w for w in [when(b.posx, LEFT), when(b.posx, RIGHT), when(b.posy, FLOOR)] if w > 0.0])
+    return ts[0] if ts else None
+
+alarm : next_time(ball) ?? None
+bounces : ball.bounces
+bounced on bounces: time      # an event: the time of each bounce
+print("bounce at t=%s" % bounced) if (bounced ?? False) else None
+print("t=%s x=%d y=%d" % (time, int(value_at(ball.posx, time)), int(value_at(ball.posy, time))))

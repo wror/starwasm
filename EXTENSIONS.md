@@ -100,8 +100,9 @@ standard input.
     definition or in an expression statement (not in `w = x + 1`, a
     default value, an `if` or a loop: those would run once and silently go
     stale), and only after its definition (or in it: see self-reference
-    below). So there are no cycles, and source order is a valid order for
-    recomputing.
+    below; a definition with triggers may also read a later one, its
+    value from before the update: see "Triggers"). So there are no
+    cycles, and source order is a valid order for recomputing.
 - Self-reference: a definition may read the variable it defines, e.g.
   `total : total + n` or, with `b : "foo"`,
   `a : struct(x = (a.x + 1) + (a.x * 10), y = str(a.y + b))`. It reads the
@@ -643,6 +644,17 @@ standard input.
     unset on the first run, waiting (not reported), and an update in
     which it is recomputed and still None fails as for any None (the
     report says x hasn't fired yet): write `x ?? default`.
+  - Forward references: in a definition with triggers, a read of a
+    reactive variable defined later in the program (not a trigger) is
+    that variable's value from before the update, and not a dependency.
+    That closes loops, as Sodium's CellLoop does, without cycles: a
+    keypad whose gate reads `active`, computed below from the keypad's
+    own value (`value on key: ... if active else None`, then `active :
+    value < 100`), sees `active` as it was before the key. (A definition
+    with triggers isn't computed on the first run, so the later variable
+    always has a value by then.) A plain definition can't read a later
+    variable: "used before its definition". Test:
+    tests/extensions/reactive_on_forward.star.
   - Its type (host/typecheck.mjs) is `T | None`; in its definition, with
     several triggers, each is `T | None` too (a lone trigger has always
     fired), and x itself, read as its previous value, is `T`.
@@ -659,6 +671,35 @@ standard input.
     (`_infer_reactive`), host/repl_core.mjs (`reactiveDefs`),
     serve/serve.star (`analyze`). Tests: tests/extensions/reactive_on.star,
     reactive_on_err_*.star.
+- Time: a program that declares a source named `time` (a number: the
+  time, in whatever unit the program and its host agree on; bin/starserve
+  uses seconds) and defines a variable named `alarm` (the time it next
+  wants to wake, or anything that isn't a number for none) has its alarms
+  fired at exactly their time:
+
+      time : 0
+      ticks on time: (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * 1000 else None
+      alarm : ((ticks ?? 0) + 1) * 1000         # a tick every 1000
+
+  - Before applying an input that moves `time` forward to t, the runtime
+    applies `time : a` as an update of its own for each alarm a due by
+    then (time < a <= t), in order, `alarm` being recomputed after each.
+    So a timer fires at 1000, 2000, ... however the input samples time,
+    and a journal's replay fires the same alarms again. An input that
+    doesn't move time fires nothing: time only advances when the host
+    says so.
+  - The host moves time. On standard input that is `time : t` lines (or
+    `time : t; x : value`, an event with its time). bin/starserve sends
+    the time (seconds since it started) with every update it makes, and,
+    every few milliseconds, checks whether the program's alarm is due and
+    then sends it the time: so `debounce`, timeouts and animations run in
+    real time.
+  - The names are the protocol, as `M_call` is for gRPC: `time` must be a
+    source (nothing else sets it), and `alarm` may be any definition.
+  - Code: reactive.star (`_r_alarms`, called by `_reactive_input`),
+    serve/serve.star (`tick`, the time sent with each update),
+    host/serve/main.go (`now()`, the ticker). Test:
+    tests/extensions/reactive_time.star.
 - Components: a `def` whose body holds reactive definitions is a
   component, a piece of reactive logic that the program instantiates as
   many times as it likes, each instance with its own state:

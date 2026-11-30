@@ -1,4 +1,3 @@
-merged: 
+changes: []
 changes: [("select", "triangle")]
-merged: triangle
 changes: [("deselect", "triangle"), ("select", "octagon")]

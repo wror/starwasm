@@ -13,18 +13,20 @@
 # Here the modules are components (a def holding reactive definitions,
 # instantiated at top level): life_cycle (LifeCycle and the point of
 # sale's lock), fill (Fill: liters, the price captured at the start,
-# dollars) and keypad_preset (Keypad and Preset together: the keypad's
-# gate reads keypadActive, which Preset computes from the keypad's own
-# value, a CellLoop in Sodium; a component can't loop to another one, so
-# the two are one, and the keypad's fold computes it from its own
-# previous value, as Sodium's snapshot of the loop sees the old value).
-# Their inputs are parameters, their outputs the return value; the
-# point of sale's notification and the outputs are at top level. Each
-# fold is a definition with triggers: recomputed only when one of its
-# events fires, reading the rest as snapshots, with the events that
-# didn't fire reading as None. Before components and triggers, this was
-# one flat program, with tagged merges, an id remembered to capture the
-# price, a keypad remembering its last key and a NO_SALE value (see
+# dollars), keypad (Keypad) and preset (Preset), their inputs parameters
+# and their outputs the return value. The keypad's gate reads
+# keypadActive, which Preset computes from the keypad's value: a loop,
+# a CellLoop in Sodium. Here it is a forward reference: the keypad is
+# given `pr.active`, the preset instance defined after it, and its
+# definition with triggers reads that as its value before the update
+# (as Sodium's snapshot of the loop does). The point of sale's
+# notification and the outputs are at top level. Each fold is a
+# definition with triggers: recomputed only when one of its events
+# fires, reading the rest as snapshots, with the events that didn't fire
+# reading as None. Before components, triggers and forward references,
+# this was one flat program with tagged merges, an id remembered to
+# capture the price, a keypad remembering its last key and a NO_SALE
+# value, and then Keypad and Preset had to be one component (see
 # ANALYSIS.md).
 
 # ---- inputs
@@ -107,24 +109,30 @@ def key_step(k, key, cleared, active):
 
 K0 = struct(value = 0, beeps = 0)
 
-def keypad_preset(keypad, clear_sale, lc, fl):
-    kp on keypad, clear_sale: key_step(kp if kp else K0, keypad ?? False, clear_sale ?? False,
-        keypad_active_of(lc.flowing, speed_of(kp.value if kp else 0, fl.price, fl.dollars, fl.liters)))
-    keys : kp ?? K0
-    speed : speed_of(keys.value, fl.price, fl.dollars, fl.liters)
-    return struct(value = keys.value, beeps = keys.beeps, speed = speed)
+def keypad(keys_in, clear_sale, active):
+    """Keypad: up to three digits, beeping on each key that has an effect,
+    keys ignored while not active."""
+    kp on keys_in, clear_sale: key_step(kp if kp else K0, keys_in ?? False, clear_sale ?? False, active)
+    return kp ?? K0
+
+def preset(ke, lc, fl):
+    """Preset: the speed (fast, slow near the preset, stopped at it), and
+    whether the keypad may be used."""
+    speed : speed_of(ke.value, fl.price, fl.dollars, fl.liters)
+    return struct(speed = speed, active = keypad_active_of(lc.flowing, speed))
 
 # ---- the pump
 lc : life_cycle(nozzle1, nozzle2, nozzle3, clear_sale)
 fl : fill(pulses, clear_sale, calibration, price1, price2, price3, lc)
-ke : keypad_preset(keypad, clear_sale, lc, fl)
+ke : keypad(keypad, clear_sale, pr.active)   # (pr: below, a forward reference)
+pr : preset(ke, lc, fl)
 
 def delivery_of(flowing, speed):
     if not flowing or speed == "STOPPED":
         return "OFF"
     return speed + str(flowing)
 
-delivery : delivery_of(lc.flowing, ke.speed)
+delivery : delivery_of(lc.flowing, pr.speed)
 
 # ---- outputs
 def fmt2(x):                  # "%.2f": the % operator has no %f here

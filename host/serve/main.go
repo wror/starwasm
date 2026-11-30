@@ -242,7 +242,14 @@ func main() {
 	// serve/serve.star, as bin/starhost --recursion would run it (it loads
 	// the compiler's parser, which is recursive).
 	prog := &child{}
+	started := time.Now()
+	// now(): seconds since the server started, the program's time (see
+	// serve.star's tick and EXTENSIONS.md, "Time")
+	nowFn := func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		return starlark.Float(time.Since(started).Seconds()), nil
+	}
 	predeclared := starlark.StringDict{
+		"now":        starlark.NewBuiltin("now", nowFn),
 		"read_file":  starlark.NewBuiltin("read_file", readFile),
 		"write_file": starlark.NewBuiltin("write_file", writeFile),
 		"is_file":    starlark.NewBuiltin("is_file", isFile),
@@ -441,6 +448,23 @@ func main() {
 		}
 		w.WriteHeader(status)
 		io.WriteString(w, body)
+	}
+
+	// time: a program with a source `time` and a variable `alarm` is sent
+	// the time when an alarm is due (tick), checked every 10 ms
+	if tick, ok := globals["tick"]; ok {
+		go func() {
+			for range time.Tick(10 * time.Millisecond) {
+				mu.Lock()
+				if _, err := starlark.Call(thread, tick, starlark.Tuple{server}, nil); err != nil {
+					fmt.Fprintln(os.Stderr, message(err))
+				}
+				if g != nil {
+					g.after() // (an alarm's update may make calls, and answer requests)
+				}
+				mu.Unlock()
+			}
+		}()
 	}
 
 	signals := make(chan os.Signal, 1)

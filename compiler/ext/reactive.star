@@ -274,7 +274,15 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
                 u.update(_prelude_call("_r_self", [_name(VALUES, posn), _str(n, posn)], posn))
             continue
         if not defined.get(n, False):
-            _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition")
+            if triggers == None:
+                _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition" +
+                                          " (only a definition with triggers, `x on t: ...`, may read one defined later: its value before the update)")
+            # a forward reference, in `x on t: ...`: n's value from before
+            # the update (as Sodium's snapshot of a CellLoop); not a
+            # dependency, so it can't make a cycle
+            u.clear()
+            u.update(_prelude_call("_r_prev", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn)], posn))
+            continue
         if n not in deps:
             deps.append(n)
         u.clear()
@@ -1012,6 +1020,7 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("reported", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
@@ -1158,12 +1167,36 @@ def _reactive_input(values, nodes, state, before):
             continue
         if not assigns:
             continue
+        _r_alarms(values, nodes, state, assigns)
         # (_n_tag, _n_none, _n_skip: ext/none.star; a None assigned here
         # passed through the variable, at this line)
         _r_transact(values, nodes, state, [
             (n, _n_tag(v, "reactive", n, "<stdin>", state["lineno"]))
             for n, v in assigns
         ], 0)
+
+def _r_alarms(values, nodes, state, assigns):
+    """Time: in a program with a source `time` and a variable `alarm` (the
+    time it next wants to wake, or anything else for none), an input that
+    moves time forward to t is preceded by an update `time : a` for each
+    alarm a that is due by then (time < a <= t), in order, each computed
+    after the last: so alarms fire at exactly their time, however the
+    input samples it (and a journal's replay fires them again)."""
+    if "time" not in values or "alarm" not in values:
+        return
+    ts = [v for n, v in assigns if n == "time"]
+    if not ts or type(ts[-1]) not in ("int", "float"):
+        return
+    t = ts[-1]
+    for _ in range(100000):
+        a = values["alarm"]
+        now = values["time"]
+        if type(a) not in ("int", "float") or type(now) not in ("int", "float") or a <= now or a > t:
+            return
+        a = float(a) if type(now) == "float" else a
+        _r_transact(values, nodes, state, [("time", a)], 0)
+        if values["time"] != a:
+            return            # (that update failed)
 
 def _r_transact(values, nodes, state, assigns, depth):
     """Apply assigns and recompute what depends on them (_reactive_update),
@@ -1177,6 +1210,7 @@ def _r_transact(values, nodes, state, assigns, depth):
     reported on standard error.) Observers run only once an update has
     succeeded, each with the values it left."""
     saved = dict(values)
+    state["before"] = saved  # (forward references read it: _r_prev)
     saved_unset = dict(state["unset"])
     state["abort"] = []
     state["reported"] = {}
@@ -1505,6 +1539,14 @@ def _r_set(state, names):
 # a value that is None (or, for a struct block, a field) because of one
 # keeps x's value (or the field's); x isn't computed on the first run, and
 # reads as None until it is (but as the identity in its own definition)
+
+def _r_prev(values, state, name):
+    """A forward reference's value: name's value from before this update
+    (in an update; otherwise, its current one)."""
+    before = state["before"]
+    if name in before:
+        return before[name]
+    return values[name]
 
 def _r_on_def(state, name, triggers):
     state["on"][name] = triggers

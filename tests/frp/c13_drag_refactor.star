@@ -1,4 +1,4 @@
-# frp: 13.5 workaround
+# frp: 13.5 direct
 # Refactoring (13.2 to 13.5): drag-and-drop where the element floats
 # under the mouse while dragged (13.3) and moves when dropped, then a
 # bug fix (13.4): a click shouldn't move the element, so a drag starts
@@ -8,15 +8,19 @@
 # Dragging, DrawFloating), its incoming arrows constructor arguments and
 # its outgoing arrows fields: "refactoring is a breeze".
 #
-# The statements can't become separate reactive definitions here: the
-# document depends on the drop, the drop on the drag, the drag on the
-# pending phase, and the pending phase on the document (to find the
-# element pressed): a cycle, which Sodium closes with a CellLoop and
-# starwasm can only close through one variable's self-reference. So the
-# state stays one fold, and the refactoring is into functions (pending,
-# dragging, floating below), which is the traditional refactoring of
-# figure 13.7, not the FRP one of figure 13.8. Only the floating element
-# (read-only, downstream of the fold) can be a definition of its own.
+# Here each module is its own group of definitions, as in figure 13.8:
+# DragPending (pending), Dragging (dragging, and the drop it makes),
+# DrawFloating (floating), and the document, updated by the drop. The
+# loop (the document depends on the drop, the drop on the drag, the drag
+# on the pending phase, and the pending phase on the document, to find
+# the element pressed) is closed by forward references, as Sodium closes
+# it with a CellLoop: pending reads the document as it was before the
+# update, and drop reads dragging as it was before the mouse-up. Each is
+# a definition with triggers (the mouse; the document: the drop), so
+# only its events recompute it. Before triggers and forward references,
+# the cycle forced everything into one fold, refactored only into
+# functions, the traditional refactoring of figure 13.7 (see
+# ANALYSIS.md).
 mouse:
     kind: "none"              # "down", "move", "up"
     x: 0
@@ -34,33 +38,40 @@ def find(doc, x, y):
 def moved(e, dx, dy):
     return struct(id = e.id, x = e.x + dx, y = e.y + dy, w = e.w, h = e.h)
 
-# DragPending: pressed on an element, not moved far enough yet
-def pending(s, m):
-    if m.kind == "down":
-        e = find(s.doc, m.x, m.y)
-        return struct(doc = s.doc, phase = "pending" if e.id else "idle", elt = e, x0 = m.x, y0 = m.y, x = m.x, y = m.y)
-    if m.kind == "move" and abs(m.x - s.x0) + abs(m.y - s.y0) >= THRESHOLD:
-        return struct(doc = s.doc, phase = "dragging", elt = s.elt, x0 = s.x0, y0 = s.y0, x = m.x, y = m.y)
+NONE_P = struct(active = False, elt = find([], 0, 0), x0 = 0, y0 = 0)
+NONE_D = struct(active = False, elt = find([], 0, 0), x0 = 0, y0 = 0, x = 0, y = 0)
+
+# DragPending: pressed on an element (found in the document as it was
+# before this update: doc is defined below)
+pending on mouse: (struct(active = True, elt = find(doc, mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y)
+                   if find(doc, mouse.x, mouse.y).id else NONE_P) if mouse.kind == "down" else (NONE_P if mouse.kind == "up" else None)
+p : pending ?? NONE_P
+
+# Dragging: started once the mouse has moved THRESHOLD from where it was
+# pressed; the drop, on mouse-up, moves the element where it was dragged
+# to (dragging as it was before the mouse-up: a forward reference)
+drop on mouse: moved(dragging.elt, dragging.x - dragging.x0, dragging.y - dragging.y0) if mouse.kind == "up" and (dragging ?? NONE_D).active else None
+
+def follow(d, p, m):
     if m.kind == "up":
-        return struct(doc = s.doc, phase = "idle", elt = s.elt, x0 = 0, y0 = 0, x = 0, y = 0)
-    return s
+        return NONE_D
+    if m.kind != "move":
+        return None
+    if d.active:
+        return struct(active = True, elt = d.elt, x0 = d.x0, y0 = d.y0, x = m.x, y = m.y)
+    if p.active and abs(m.x - p.x0) + abs(m.y - p.y0) >= THRESHOLD:
+        return struct(active = True, elt = p.elt, x0 = p.x0, y0 = p.y0, x = m.x, y = m.y)
+    return None
 
-# Dragging: follow the mouse; drop moves the element in the document
-def dragging(s, m):
-    if m.kind == "move":
-        return struct(doc = s.doc, phase = "dragging", elt = s.elt, x0 = s.x0, y0 = s.y0, x = m.x, y = m.y)
-    if m.kind == "up":
-        e = moved(s.elt, m.x - s.x0, m.y - s.y0)
-        doc = [e if d.id == e.id else d for d in s.doc]
-        return struct(doc = doc, phase = "idle", elt = e, x0 = 0, y0 = 0, x = 0, y = 0)
-    return s
+dragging on mouse: follow(dragging if dragging else NONE_D, p, mouse) ?? None
+d : dragging ?? NONE_D
 
-def step(s, m):
-    return dragging(s, m) if s.phase == "dragging" else pending(s, m)
+# the document: the drop moves its element
+document on drop: [drop if e.id == drop.id else e for e in (document if document else DOC)]
+doc : document ?? DOC
 
-drag : step(drag if drag else struct(doc = DOC, phase = "idle", elt = find([], 0, 0), x0 = 0, y0 = 0, x = 0, y = 0), mouse)
+# DrawFloating: the element under the mouse while dragging
+floating : moved(d.elt, d.x - d.x0, d.y - d.y0) if d.active else NONE_P.elt
 
-# DrawFloating: downstream of the fold, so it can be a definition
-floating : moved(drag.elt, drag.x - drag.x0, drag.y - drag.y0) if drag.phase == "dragging" else struct(id = "", x = 0, y = 0, w = 0, h = 0)
-
-print("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in drag.doc], "| phase:", drag.phase, "| floating:", "%s@%d,%d" % (floating.id, floating.x, floating.y) if floating.id else "-")
+phase : "dragging" if d.active else "pending" if p.active else "idle"
+print("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in doc], "| phase:", phase, "| floating:", "%s@%d,%d" % (floating.id, floating.x, floating.y) if floating.id else "-")
