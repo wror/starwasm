@@ -1,8 +1,8 @@
 name : "Ann"
 name : "Ann Lee"
-emails : ["ann@example.com", "", "", ""]
+email1 : "ann@example.com"
 number : 3
-emails : ["ann@example.com", "lee", "x@y", ""]
-emails : ["ann@example.com", "lee@z", "x@y", ""]
+email2 : "lee"; email3 : "x@y"
+email2 : "lee@z"
 number : 5
 number : 2

@@ -35,6 +35,9 @@ latest on a_ev, b_ev:                     # each field keeps its own trigger's l
     b: b_ev.v
 print("latest:", latest)
 
+big on a_ev: a_ev.v if a_ev.v > 2 else None   # a filter: None written is no event
+print("big:", big ?? "-")
+
 doubled : count * 2                       # None (unset) until count fires: ...
 print("doubled:", doubled)
 safe : (count ?? 0) * 2                   # ... so ?? gives a value till then

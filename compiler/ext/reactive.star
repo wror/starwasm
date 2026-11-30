@@ -1537,14 +1537,24 @@ def _r_absent(v):
     o = _n_origin(v)
     return len(o) > 0 and (o[0] == "absent" or o[0] == "unfired")
 
+def _r_no_event(v):
+    """Is v, the whole value of `x on ...: v`, "no event": a None from a
+    trigger that didn't fire, or one written in the program (`... if cond
+    else None`, a filter)? (Not one from an error: that fails, as ever.)"""
+    if _r_absent(v):
+        return True
+    o = _n_origin(v) if _n_none(v) else ()
+    return len(o) > 0 and o[0] == "literal" and o[2] != "<stdin>"
+
 def _r_on(values, state, name, v):
     """The new value of `name on ...: v`: v, except where it is None only
-    because a trigger didn't fire: then name keeps its value (or, for a
+    because a trigger didn't fire (or, for the whole value, a None written
+    in the program: _r_no_event): then name keeps its value (or, for a
     struct, each such field keeps its own), and state["kept"] says whether
     nothing changed at all."""
     prev = values[name]
     state["kept"] = False
-    if _r_absent(v):
+    if _r_no_event(v):
         state["kept"] = True
         return prev
     if type(v) != "struct":

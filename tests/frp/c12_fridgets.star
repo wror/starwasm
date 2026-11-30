@@ -1,4 +1,4 @@
-# frp: 12.7 gap
+# frp: 12.7 workaround
 # An FRP-based GUI system (12.7, Fridgets): every widget is a function
 # from size, mouse, keyboard, focus and an id supply (12.6) to a
 # drawable, a desired size and focus requests; FrButton, FrTextField,
@@ -7,37 +7,49 @@
 # The book's point is that this composes better than object-oriented
 # widgets.
 #
-# That composition is what starwasm can't do: no reactive module can be
-# written once and instantiated per widget, or combined into a layout,
-# so the widgets become data (a list) and the whole GUI one fold, which
-# is the object-oriented toolkit's event loop, not Fridgets. (starwasm's
-# own GUI is HTML: bin/starserve renders templates from the reactive
-# variables and posts forms back as inputs, outside the program.)
+# Here each widget is a component, written once: text_field (its text,
+# taking the keys while it has the focus) and button (counting its
+# presses), instantiated per widget with its id; the form is the
+# instances, the focus a definition all of them read, and submitting a
+# snapshot of the fields on the button's press (`submit on ok`). What
+# remains wiring is what Fridgets composes: the layout (here the widgets'
+# positions are a table, not computed from their desired sizes by a
+# FrFlow), and the focus, kept at top level rather than passed through
+# the widget tree. (starwasm's own GUI is HTML: bin/starserve renders
+# templates from the reactive variables and posts forms back as inputs.)
+# Before components, the whole GUI was one fold, the object-oriented
+# toolkit's event loop (see ANALYSIS.md).
 # Layout: widgets stacked, each 20 high; a click focuses what it hits.
 event:
     kind: "none"              # "click" (at y) or "key" (a character)
     y: 0
     key: ""
 
-WIDGETS = [struct(id = 1, kind = "text", label = "name"), struct(id = 2, kind = "text", label = "email"), struct(id = 3, kind = "button", label = "OK")]
 HEIGHT = 20
+IDS = [1, 2, 3]               # name, email, OK, top to bottom
 
 def hit(y):
-    i = y // HEIGHT
-    return WIDGETS[i].id if i >= 0 and i < len(WIDGETS) else 0
+    i = (y // HEIGHT) ?? 0
+    return IDS[i] if i >= 0 and i < len(IDS) else 0
 
-def step(g, e):
-    if e.kind == "click":
-        w = hit(e.y)
-        if w == 3:            # the button: submit
-            return struct(focus = g.focus, text = g.text, submitted = g.submitted + [dict(g.text)])
-        return struct(focus = w, text = g.text, submitted = g.submitted)
-    if e.kind == "key" and g.focus in (1, 2):
-        t = dict(g.text)
-        t[g.focus] = t.get(g.focus, "") + e.key
-        return struct(focus = g.focus, text = t, submitted = g.submitted)
-    return g
+def text_field(event, focus, id):
+    """A text field: the keys typed while it has the focus."""
+    text on event: ((text if text else "") + event.key) if event.kind == "key" and focus == id else None
+    return text ?? ""
 
-gui : step(gui if gui else struct(focus = 0, text = {}, submitted = []), event)
-print("focus:", gui.focus, "| fields:", [gui.text.get(1, ""), gui.text.get(2, "")])
-print("submitted:", gui.submitted[-1]) if gui.submitted else None
+def button(event, id):
+    """A button: how many times it was pressed."""
+    presses on event: ((presses if presses else 0) + 1) if event.kind == "click" and hit(event.y) == id else None
+    return presses ?? 0
+
+# the focus: what a click hits (a click on the button doesn't take it)
+focus on event: hit(event.y) if event.kind == "click" and hit(event.y) != 3 else None
+f : focus ?? 0
+
+name_f : text_field(event, f, 1)
+email_f : text_field(event, f, 2)
+ok : button(event, 3)
+
+submit on ok: {1: name_f, 2: email_f}
+print("focus:", f, "| fields:", [name_f, email_f])
+print("submitted:", submit) if (submit ?? False) else None

@@ -216,7 +216,7 @@ Two pitfalls found here, in starwasm itself:
 | Test | Section | Verdict |
 |---|---|---|
 | c03_spinner_widget | 3.1, SSpinner as a standalone widget | direct (with components; was gap) |
-| c03_form_validation | 3.2, form validation | workaround |
+| c03_form_validation | 3.2, form validation | direct (with components; was workaround) |
 
 - **No reusable reactive components.** This is the biggest structural
   gap so far. Sodium's `SSpinner` is a class: FRP logic packaged with
@@ -663,9 +663,9 @@ A starwasm drag lands between the classic version and FRP:
 | c12_calm | 12.1, calming | direct |
 | c12_pause | 12.2, pausing a game clock | direct (with `on`; was workaround) |
 | c12_junction | 12.3, junction / client registry | workaround |
-| c12_writable_remote | 12.4, writable remote values, lens | workaround |
+| c12_writable_remote | 12.4, writable remote values, lens | direct (with components and `on`; was workaround) |
 | c12_persistence | 12.5, persistence | direct |
-| c12_fridgets | 12.7, an FRP-based GUI system | gap |
+| c12_fridgets | 12.7, an FRP-based GUI system | workaround (with components; was gap) |
 
 - **calm** (12.1) is built in for computed variables (they change only
   if the value differs) and never applies to assigned ones. The book
@@ -856,10 +856,13 @@ a `def` holding reactive definitions and ending with `return <outputs>`
 is a component, instantiated at top level (`s1 : spinner(plus1,
 minus1)`), each instance with its own state (EXTENSIONS.md,
 "Components"). Instances are expanded at compile time, so the graph is
-still static. Two tests were rewritten with it, with the same output:
+still static. Five tests were rewritten with it:
 
 - c03_spinner_widget is direct: the spinner is written once and
   instantiated twice, where it was copied with every name renamed.
+- c03_form_validation is direct: each email row is a component, so the
+  rows are separately reactive (an edit recomputes only its row), where
+  the emails were one list set as a whole.
 - c04_pump is direct: life_cycle, fill and keypad_preset are components,
   as the book's LifeCycle, Fill, Keypad and Preset modules are classes,
   inputs as parameters and outputs as the return value. One difference
@@ -867,12 +870,23 @@ still static. Two tests were rewritten with it, with the same output:
   cycle (the keypad's gate reads the preset, which reads the keypad's
   value), and a component can't loop to another one (no forward
   references).
+- c12_writable_remote is direct: each form field is a component (the
+  book's VTextField on a lens of the remote value), with its own edits,
+  and the fields' writes are merged into the calls (the book's
+  StreamJunction). It needed one addition to triggers: in an `on`
+  definition, a None written as the whole value is "no event"
+  (`... if remote.known else None`), a filter.
+- c12_fridgets is a workaround, no longer a gap: the widgets are
+  components (a text field, a button), but the layout and the focus are
+  still wiring at top level, not composed through a widget tree as
+  Fridgets does.
 
-The counts are now **31 direct, 21 workaround, 9 gap**. Other
-candidates: c12_writable_remote (a `Value` component with its lens),
-c12_fridgets (widgets as components; layout and focus would still be
-wiring), c07_zombies (a character as a component, but the number of
-characters changes at run time, which static instances can't do).
+The outputs are the same, except two lines fewer: an observer that
+reread an unchanged display in the fridgets and writable remote tests
+no longer does. The counts are now **33 direct, 20 workaround, 8 gap**.
+c07_zombies can't use components (the number of characters changes at
+run time, which static instances can't do), nor can the refactoring
+scenarios (c10, c13), whose parts form a cycle and must stay one fold.
 
 ## Summary: gaps and tradeoffs
 

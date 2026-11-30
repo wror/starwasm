@@ -629,6 +629,10 @@ standard input.
     struct block, each field that is keeps its previous value (a field
     with none yet, whose trigger hasn't fired, is None). So `total` above
     is `count * 100` on a click and the price on a change of price.
+  - A None written in the program as the whole value is "no event" too: x
+    keeps its value. That is a filter: `big on reading: reading.v if
+    reading.v > 100 else None`. (A None from an error is not: the update
+    fails, as for any None.)
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
   - x isn't computed on the first run (nothing has fired). Until a
@@ -639,8 +643,9 @@ standard input.
     unset on the first run, waiting (not reported), and an update in
     which it is recomputed and still None fails as for any None (the
     report says x hasn't fired yet): write `x ?? default`.
-  - Its type (host/typecheck.mjs) is `T | None`, and in its definition
-    the triggers are `T | None` too.
+  - Its type (host/typecheck.mjs) is `T | None`; in its definition, with
+    several triggers, each is `T | None` too (a lone trigger has always
+    fired), and x itself, read as its previous value, is `T`.
   - Rules: x is a lone variable (not a relation), its triggers reactive
     variables defined before it (not x), and it isn't redefined; this
     needs contagious None (the default in a reactive program). Standard
