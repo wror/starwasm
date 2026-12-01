@@ -1064,6 +1064,13 @@ def infer_stmt(st, fc, s):
         else:
             t = infer_expr(st, fc, s["value"])
         pos = s["value"]["pos"] if s["value"] != None else s["pos"]
+        if st["contagious"] and fc["def"] != None and fc["def"].get("outer_ret") != None and is_con(resolve(t), "opt"):
+            # a T | None returned by a def whose return type isn't declared:
+            # as a def that may fail, it gives T or None (infer_def), so
+            # what its other returns give needn't be optional (return 1.0,
+            # then return 2.0 / a: a float, or None)
+            _fails(st, fc)
+            t = resolve(t)["args"][0]
         flow_report(st, t, fc["ret"], _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()"))
     elif k == "if":
         _maybe_fails(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"])

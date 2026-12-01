@@ -54,4 +54,9 @@ def percent_s(x):
 def starts(s, p):
     return s.startswith(p)
 
+def ratio(a):                       # a float, or None: the other return
+    if a == 0.0:                    # needn't be optional
+        return 1.0
+    return 2.0 / a
+
 tick : 1
