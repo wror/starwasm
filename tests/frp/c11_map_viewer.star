@@ -56,10 +56,10 @@ a Tiles_reply:                # a tile arrived
     image: ""
 
 def put(d, k, v):
-    d = dict(d)
+    out = dict(d)
     if k >= 0:
-        d[k] = v
-    return d
+        out[k] = v
+    return out
 
 images : put(images if images else {}, Tiles_reply.tile ?? -1, Tiles_reply.image ?? "")
 scene : [(t, images.get(t, "...")) for t in needed]
