@@ -67,4 +67,10 @@ tests/types/err_generic.star:35:7: error: argument 'r' of keyed(): expected stru
 tests/types/err_generic.star:23:23: note: struct[_: _, ...] is expected because of this (field name of getattr())
    23 |     return getattr(r, field)
       |                       ^
-11 type errors in tests/types/err_generic.star
+tests/types/err_generic.star:40:8: error: argument 'x' of copied(): a dict can't be made or updated from int: a dict or pairs (key, value) are wanted
+   40 | copied(5)
+      |        ^
+tests/types/err_generic.star:38:17: note: required here (argument of dict())
+   38 |     return dict(x)
+      |                 ^
+12 type errors in tests/types/err_generic.star

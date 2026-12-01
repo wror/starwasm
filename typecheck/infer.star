@@ -2809,6 +2809,12 @@ def _sp_dict(st, fc, e):
         ctx = _ctx(fc, a["pos"], "argument of dict()")
         if is_con(h, "dict") or is_con(h, MAP):
             kt, vt = h["args"]
+        elif h["k"] == "var":
+            # a type not known yet: a dict (copied) or pairs, as .update's
+            # argument (def f(d): return dict(d) copies a dict)
+            add_pred(st, pred("updates", t, [kt, vt], ctx), ctx)
+            if st["contagious"]:
+                _hashable(st, fc, kt, a["pos"])
         else:
             if st["contagious"] and h["k"] == "con" and h["name"] in ["list", "vtuple", "set"] and maybe_none(st, h["args"][0]) != None:
                 # a pair that may be None: dict() gives None then
