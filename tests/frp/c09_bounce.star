@@ -57,18 +57,17 @@ def when(s, x):               # first time after s.t0 when s reaches x, or -1
 def integrate(s, initial):    # a signal's integral, from initial at its t0
     return sig(s.t0, s.b / 2, s.c, initial)
 
-def next_bounce(b, t):        # the next bounce due by t, as (time, axis), or ()
+def next_bounce(b, t):        # the next bounce due by t, as (time, axis), or (-1.0, "")
     tx = [w for w in [when(b.posx, LEFT), when(b.posx, RIGHT)] if w > 0.0]
     ty = [w for w in [when(b.posy, FLOOR)] if w > 0.0]
     best = sorted([(w, "x") for w in tx] + [(w, "y") for w in ty])
-    return best[0] if best and best[0][0] <= t else ()
+    return best[0] if best and best[0][0] <= t else (-1.0, "")
 
 def step(b, t):
     for _ in range(20):       # every bounce due by t, in order
-        nb = next_bounce(b, t)
-        if not nb:
+        tb, axis = next_bounce(b, t)
+        if not axis:
             break
-        tb, axis = nb
         if axis == "x":
             v = sig(tb, 0.0, 0.0, -RESTITUTION * value_at(b.velx, tb))
             b = struct(velx = v, vely = b.vely, posx = integrate(v, value_at(b.posx, tb)), posy = b.posy, bounces = b.bounces + 1)
