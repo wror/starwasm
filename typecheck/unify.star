@@ -1132,7 +1132,7 @@ def dispatch(st, s, p, ctx):
         if name not in ["list", "dict", "set", "tuple", "vtuple", "str", "bytes", "range", REPEATED, MAP]:
             _pred_error(st, p, ctx, show(s) + " has no len()")
     elif k == "updates":
-        # (dict.update's argument: a dict, or pairs, of keys args[0] and
+        # (dict.update's or dict()'s argument: a dict, or pairs, of keys args[0] and
         # values args[1])
         if name == "dict" or name == MAP:
             _check(st, p, ctx, s["args"][0], args[0], "key of the dict given", True)
@@ -1146,7 +1146,7 @@ def dispatch(st, s, p, ctx):
                 _check(st, p, ctx, kv, args[0], "key given", True)
                 _check(st, p, ctx, vv, args[1], "value given", True)
         else:
-            _pred_error(st, p, ctx, "a dict can't be updated from " + show(s) + ": a dict or pairs (key, value) are wanted")
+            _pred_error(st, p, ctx, "a dict can't be made or updated from " + show(s) + ": a dict or pairs (key, value) are wanted")
     elif k == "hashable":
         # (with contagious None: a dict key or set element, which fails at
         # run time, and so gives None, if it can't be hashed)

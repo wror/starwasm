@@ -11,6 +11,7 @@ def biggest[T: Ordered](a: T, b: T) -> T
 def middle[T: Sliceable[U], U](x: T) -> U
 def drain[T: HasAttr["pop", () -> U], U](x: T) -> U
 def negate[T: (int, float)](x: T) -> T
+def copied[T: Updates[U, V], U, V](x: T) -> dict[U, V]
 n1: int
 n2: int
 n3: int
@@ -39,3 +40,5 @@ d1: int
 d2: str
 g1: int
 g2: float
+c1: dict[str, int]
+c2: dict[str, int]

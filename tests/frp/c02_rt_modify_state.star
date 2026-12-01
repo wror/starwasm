@@ -1,4 +1,5 @@
 # frp: 2.13 direct
+# typecheck: reactive variable 'recorded' may mutate a collection that existed before it was computed
 # Referential transparency, "don't modify state visible outside the
 # function" (table 2.1). Sodium relies on discipline. Here, once the first
 # run ends, the module's non-reactive values are frozen: an update that

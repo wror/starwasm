@@ -31,6 +31,9 @@ def drain(x):
 def negate(x):
     return -x
 
+def copied(x):                      # a dict, or pairs
+    return dict(x)
+
 n1 = size([1, 2])
 n2 = size("abc")
 n3 = size({"a": 1})
@@ -59,3 +62,5 @@ d1 = drain([1])
 d2 = drain(set(["a"]))
 g1 = negate(1)
 g2 = negate(1.5)
+c1 = copied({"a": 1})
+c2 = copied([("a", 1)])

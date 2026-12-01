@@ -33,3 +33,8 @@ at([1, 2], "zero")
 at(5, 0)
 keyed(struct(a = 1), "b")
 keyed([1], "a")
+
+def copied(x):
+    return dict(x)
+
+copied(5)

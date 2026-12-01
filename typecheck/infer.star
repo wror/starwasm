@@ -152,12 +152,14 @@ def check_module(st, path, from_ctx = None):
     src = st["read"](path)
     st["sources"][path] = src
     stmts = parse_file(src, path)
+    for at, msg in check_stmts(stmts, src):
+        # operands that need parentheses (PRECEDENCE.md): of the source as
+        # written, before components are expanded (an argument substituted
+        # into a component's body isn't parenthesized there)
+        report(st, {"file": path, "pos": at, "role": None}, msg)
     # components (compiler/ext/component.star): instances expanded
     stmts, errors = expand_components(stmts)
     for at, msg in errors:
-        report(st, {"file": path, "pos": at, "role": None}, msg)
-    for at, msg in check_stmts(stmts, src):
-        # operands that need parentheses (PRECEDENCE.md)
         report(st, {"file": path, "pos": at, "role": None}, msg)
     if st.get("contagious") == None:
         # (the main file decides: contagious None is on in a program with
@@ -1062,6 +1064,13 @@ def infer_stmt(st, fc, s):
         else:
             t = infer_expr(st, fc, s["value"])
         pos = s["value"]["pos"] if s["value"] != None else s["pos"]
+        if st["contagious"] and fc["def"] != None and fc["def"].get("outer_ret") != None and is_con(resolve(t), "opt"):
+            # a T | None returned by a def whose return type isn't declared:
+            # as a def that may fail, it gives T or None (infer_def), so
+            # what its other returns give needn't be optional (return 1.0,
+            # then return 2.0 / a: a float, or None)
+            _fails(st, fc)
+            t = resolve(t)["args"][0]
         flow_report(st, t, fc["ret"], _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()"))
     elif k == "if":
         _maybe_fails(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"])
@@ -2800,6 +2809,12 @@ def _sp_dict(st, fc, e):
         ctx = _ctx(fc, a["pos"], "argument of dict()")
         if is_con(h, "dict") or is_con(h, MAP):
             kt, vt = h["args"]
+        elif h["k"] == "var":
+            # a type not known yet: a dict (copied) or pairs, as .update's
+            # argument (def f(d): return dict(d) copies a dict)
+            add_pred(st, pred("updates", t, [kt, vt], ctx), ctx)
+            if st["contagious"]:
+                _hashable(st, fc, kt, a["pos"])
         else:
             if st["contagious"] and h["k"] == "con" and h["name"] in ["list", "vtuple", "set"] and maybe_none(st, h["args"][0]) != None:
                 # a pair that may be None: dict() gives None then

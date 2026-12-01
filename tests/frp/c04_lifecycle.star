@@ -24,15 +24,16 @@ nozzle3:
     up: False
 nozzle : nozzle1 ?? nozzle2 ?? nozzle3
 
+F0 = struct(active = 0, starts = 0, ends = 0)
+
 def step(f, n):
-    f = f ?? struct(active = 0, starts = 0, ends = 0)
     if n.up and f.active == 0:
         return struct(active = n.fuel, starts = f.starts + 1, ends = f.ends)
     if not n.up and f.active == n.fuel:
         return struct(active = 0, starts = f.starts, ends = f.ends + 1)
     return f              # another nozzle, ignored while a fill is active
 
-fill : step(fill if fill else None, nozzle)
+fill : step(fill if fill else F0, nozzle)
 fill_active : fill.active
 delivery : "FAST%d" % fill_active if fill_active else "OFF"
 print("fill active:", fill_active, "| delivery:", delivery, "| starts", fill.starts, "ends", fill.ends)

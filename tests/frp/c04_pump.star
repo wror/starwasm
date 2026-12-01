@@ -84,7 +84,7 @@ def fill(pulses, clear_sale, calibration, price1, price2, price3, lc):
 def speed_of(preset, price, dollars, liters):
     if preset == 0 or price == 0.0:
         return "FAST"
-    if dollars >= preset:
+    if dollars >= float(preset):
         return "STOPPED"
     return "SLOW" if liters >= preset / price - 0.10 else "FAST"
 
@@ -101,7 +101,7 @@ def key_step(k, key, cleared, active):
     x10 = k.value * 10
     if x10 >= 1000:
         return k              # no beep
-    return struct(value = x10 + int(key.key), beeps = k.beeps + 1)
+    return struct(value = x10 + (int(key.key) ?? 0), beeps = k.beeps + 1)
 
 K0 = struct(value = 0, beeps = 0)
 
@@ -150,4 +150,4 @@ print("beep", beeps)
 
 ends : lc.ends
 sale on ends: struct(fuel = lc.fuel, price = fl.price, dollars = fl.dollars, liters = fl.liters)   # sSaleComplete
-print("sale complete: fuel %d, %sL at %s = $%s" % (sale.fuel, fmt2(sale.liters), fmt2(sale.price), fmt2(sale.dollars))) if (sale ?? False) else None
+print("sale complete: fuel %d, %sL at %s = $%s" % (sale.fuel, fmt2(sale.liters), fmt2(sale.price), fmt2(sale.dollars))) if sale else None
