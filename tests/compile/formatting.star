@@ -14,3 +14,6 @@ words = "the quick brown fox jumps over the lazy dog".elems()
 print(len(sorted(words)), sorted(words)[-3:])
 print(all([]), all([1, "a"]), all([1, 0]), any([]), any([0, ""]), any([0, 2]))
 print(list("é!".elem_ords()), list("".elem_ords()))
+# %F: starlark-go accepts it, but Go's strconv has no 'F' format, so a
+# finite number prints as "%F" (and ±Inf, NaN as +inf, -inf, nan)
+print("%F|%F|%F|%F|%F" % (1.5, 3, float("inf"), float("-inf"), float("nan")))

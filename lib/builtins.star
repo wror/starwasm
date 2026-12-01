@@ -5,7 +5,7 @@
 # Methods are rt_m_<name>(receiver, arg1, ..., argN); the compiler passes
 # ref.null for omitted optional arguments.
 
-load("wasm.star", "EQREF", "I32", "I64", "add_func", "add_global", "ref")
+load("wasm.star", "EQREF", "F64", "I32", "I64", "add_func", "add_global", "ref")
 load(
     "dsl.star",
     "and_",
@@ -950,7 +950,17 @@ def _format(m):
         ]),
     ])
 
-    # fmt % args: %s %r %d %i %x %X %o %c %%, and %(key)s with a dict.
+    # as starlark-go: the byte after the % (Starlark has no flags, width or
+    # precision), as a code point: "%.3g" is "unknown conversion %.", and
+    # "%é" "unknown conversion %Ã"
+    unknown_conversion = [
+        call("rt_fail", call("rt_str_concat", S(m, "unknown conversion %"),
+                             as_("Str", call("rt_chr", call("rt_int", op("i64.extend_i32_u", get("c"))))))),
+        "unreachable",
+    ]
+
+    # fmt % args: %s %r %d %i %x %X %o %c %e %f %g %E %F %G %%, and
+    # %(key)s with a dict.
     add_func(m, "rt_format", [("fmt", STR), ("args", V)], [V], locals = [
         ("f", U8A),
         ("n", I32),
@@ -965,6 +975,8 @@ def _format(m):
         ("mapping", I32),
         ("key", V),
         ("pb", ref("Buf", True)),
+        ("x", F64),
+        ("y", F64),
     ], body = [
         set("f", field("Str", "b", get("fmt"))),
         set("n", arr_len(get("f"))),
@@ -1019,8 +1031,8 @@ def _format(m):
                 call("rt_buf_str", non_null(get("pb")), S(m, " format requires integer: ")),
                 set("v", call("rt_float_to_int", field("Float", "v", as_("Float", get("v"))), call("rt_buf_to_str", non_null(get("pb"))))),
             ]),
-            # %e %f %g %E %G
-            if_(or_(or_(op("i32.eq", get("c"), i32(101)), op("i32.eq", get("c"), i32(102))),
+            # %e %f %g %E %F %G
+            if_(or_(or_(or_(op("i32.eq", get("c"), i32(101)), op("i32.eq", get("c"), i32(102))), op("i32.eq", get("c"), i32(70))),
                     or_(or_(op("i32.eq", get("c"), i32(103)), op("i32.eq", get("c"), i32(69))), op("i32.eq", get("c"), i32(71)))), [
                 if_(eqz(call("rt_is_num", get("v"))), [
                     set("b", call("rt_buf_new")),
@@ -1029,6 +1041,16 @@ def _format(m):
                     call("rt_buf_str", get("b"), S(m, " format requires float, not ")),
                     call("rt_buf_str", get("b"), call("rt_type", get("v"))),
                     call("rt_fail", call("rt_buf_to_str", get("b"))),
+                ]),
+                # %F, as starlark-go (Go's strconv.FormatFloat has no 'F'):
+                # "%F" for a finite number, else +inf, -inf, nan
+                if_(op("i32.eq", get("c"), i32(70)), [
+                    set("x", call("rt_f64", get("v"))),
+                    set("y", op("f64.sub", get("x"), get("x"))),  # NaN just when x is ±Inf or NaN
+                    call("rt_buf_str", get("b"), as_("Str", select_(op("f64.eq", get("y"), get("y")), S(m, "%F"),
+                        select_(op("f64.ne", get("x"), get("x")), S(m, "nan"),
+                            select_(op("f64.gt", get("x"), op("f64.convert_i64_s", i64(0))), S(m, "+inf"), S(m, "-inf"), V), V), V))),
+                    br("loop"),
                 ]),
                 call("rt_buf_float", get("b"), call("rt_f64", get("v")), get("c")),
                 br("loop"),
@@ -1057,7 +1079,7 @@ def _format(m):
             if_(op("i32.eq", get("c"), i32(111)), call("rt_buf_radix", get("b"), call("rt_i64", get("v")), i32(8), i32(0)),  # o
             if_(op("i32.eq", get("c"), i32(99)),  # c
                 call("rt_fmt_c", get("b"), get("v")),
-                fail_(m, "unsupported format character"))))))))),
+                unknown_conversion)))))))),
         ]),
         # as starlark-go: never "too many" when the operand is a mapping
         if_(and_(eqz(or_(get("mapping"), is_("Dict", get("args")))), op("i32.lt_s", get("ai"), get("nargs"))),
