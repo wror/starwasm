@@ -96,6 +96,7 @@ load(
 load("../lib/prelude.star", "PRELUDE")
 load("../lib/proto.star", "PROTO_PRELUDE")
 load("../lib/time.star", "TIME_PRELUDE")
+load("../lib/math.star", "MATH_PRELUDE")
 
 V = EQREF
 NONE = gget("None")
@@ -198,6 +199,8 @@ BUILTINS = {
     "_pb_str_bytes": (1, 1),
     "_pb_utf8_ok": (1, 1),
     "_f32": (1, 1),
+    "_float_bits": (1, 1),
+    "_float_from_bits": (1, 1),
     "_float_text": (2, 2),
     "_pb_descriptor_set": (0, 0),
     # Test-only builtins (programs compiled with --test; see TEST_BUILTINS):
@@ -271,6 +274,8 @@ SIMPLE_BUILTINS = {
     "_pb_str_bytes": "rt_pb_str_bytes",
     "_pb_utf8_ok": "rt_pb_utf8_ok",
     "_f32": "rt_f32",
+    "_float_bits": "rt_float_bits",
+    "_float_from_bits": "rt_float_from_bits",
     "_float_text": "rt_float_text",
     "_pb_descriptor_set": "rt_pb_fds",  # added by compile_program
     "test_catch": "rt_test_catch",
@@ -376,6 +381,8 @@ def lookup(mc, fc, name, posn, early = None):
         return ("protomod", pre["funcs"]["_proto_module"])  # starlark-go's lib/proto (lib/proto.star)
     if name == "time" and pre["funcs"].get("_time_module") != None:
         return ("protomod", pre["funcs"]["_time_module"])  # starlark-go's lib/time (lib/time.star)
+    if name == "math" and pre["funcs"].get("_math_module") != None:
+        return ("protomod", pre["funcs"]["_math_module"])  # starlark-go's lib/math (lib/math.star)
     if BUILTINS.get(name) != None and (in_prelude or not name.startswith("_")) and (mc["test"] or not TEST_BUILTINS.get(name, False)):
         return ("builtin", name)
     cerr(mc, posn, "undefined: " + name + spell_hint(name, early if early != None else visible_names(mc, fc)))
@@ -383,7 +390,7 @@ def lookup(mc, fc, name, posn, early = None):
 def is_builtin(mc, name):
     """Would name, bound by no module, be a builtin (as lookup finds them)
     and not "undefined"? For extensions, before the prelude is added."""
-    if CONSTANTS.get(name) != None or name == "proto" or name == "time":
+    if CONSTANTS.get(name) != None or name == "proto" or name == "time" or name == "math":
         return True
     if name.startswith("_"):
         return False
@@ -1900,7 +1907,7 @@ def declare_module(mc, mod):
                 s["prelude"] = True
                 if s["name"].startswith("_m_"):
                     s["display"] = s["name"][3:]  # method name, for messages
-                elif s["name"].startswith("_mod_time__"):
+                elif s["name"].startswith("_mod_time__") or s["name"].startswith("_mod_math__"):
                     s["display"] = s["name"][11:]  # _mod_time__now: now, as starlark-go's lib/time names it
                 elif s["name"].startswith("_mod_"):
                     s["display"] = s["name"][5:].replace("__", ".")  # _mod_proto__file: proto.file
@@ -2019,9 +2026,10 @@ def add_prelude(mc):
     ext_stmts, ext_roots = ext_prelude(mc)  # runtime support of extensions in use
     stmts = stmts + ext_stmts
     # the proto module (lib/proto.star), if the program names it
-    # and the time module (lib/time.star), likewise
+    # and the time and math modules (lib/time.star, lib/math.star), likewise
     uses_proto = False
     uses_time = False
+    uses_math = False
     for mod in mc["mods"]:
         r = new_refs()
         collect_refs(mod["stmts"], r)
@@ -2029,17 +2037,24 @@ def add_prelude(mc):
             uses_proto = True
         if r["names"].get("time", False):
             uses_time = True
+        if r["names"].get("math", False):
+            uses_math = True
     if uses_proto:
         stmts = stmts + parse_file(PROTO_PRELUDE, "lib/proto.star")
     if uses_time:
         stmts = stmts + parse_file(TIME_PRELUDE, "lib/time.star")
-    if uses_proto or uses_time:
+    if uses_math:
+        stmts = stmts + parse_file(MATH_PRELUDE, "lib/math.star")
+    if uses_proto or uses_time or uses_math:
         # every operation on a library object comes here: to the module
-        # the object is of, by its kind
-        both = "_tm_dispatch(op, x, a, b) if _obj_kind(x) & 224 == 32 else _pr_dispatch(op, x, a, b)"
-        one = both if uses_proto and uses_time else "_pr_dispatch(op, x, a, b)" if uses_proto else "_tm_dispatch(op, x, a, b)"
-        stmts = stmts + parse_file("def _obj_dispatch(op, x, a, b):\n    return " + one + "\n", "lib/prelude.star")
-    mc["has_obj"] = uses_proto or uses_time
+        # the object is of, by its kind (& 224: proto's 0, time's 32,
+        # math's 64)
+        mods = [(kind, fn) for used, kind, fn in [(uses_proto, "0", "_pr_dispatch"), (uses_time, "32", "_tm_dispatch"), (uses_math, "64", "_mt_dispatch")] if used]
+        body = mods[0][1] + "(op, x, a, b)"
+        for kind, fn in mods[1:]:
+            body = fn + "(op, x, a, b) if _obj_kind(x) & 224 == " + kind + " else " + body
+        stmts = stmts + parse_file("def _obj_dispatch(op, x, a, b):\n    return " + body + "\n", "lib/prelude.star")
+    mc["has_obj"] = uses_proto or uses_time or uses_math
     defs = {}  # name -> the def or top-level assignment that binds it
     rest = []  # other top-level statements (always kept)
     for s in stmts:
@@ -2113,6 +2128,9 @@ def add_prelude(mc):
                 want(n)
     if uses_time:
         for n in ["_time_module", "_obj_dispatch", "_attr"]:
+            want(n)
+    if uses_math:
+        for n in ["_math_module", "_obj_dispatch", "_attr"]:
             want(n)
     want_refs(rest, False)
     for n in ext_roots:

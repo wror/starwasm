@@ -38,6 +38,7 @@ import (
 	"regexp"
 	"strings"
 
+	starlarkmath "go.starlark.net/lib/math"
 	starlarkproto "go.starlark.net/lib/proto"
 	starlarktime "go.starlark.net/lib/time"
 	"go.starlark.net/resolve"
@@ -184,6 +185,7 @@ func main() {
 	if *options == "starwasm" {
 		predeclared["proto"] = starlarkproto.Module
 		predeclared["time"] = starlarktime.Module
+		predeclared["math"] = starlarkmath.Module
 	}
 
 	staticErrors := func(err error) {
@@ -236,6 +238,9 @@ func main() {
 		}
 		if module == "time.star" { // likewise
 			return starlark.StringDict{"time": starlarktime.Module}, nil
+		}
+		if module == "math.star" { // likewise
+			return starlark.StringDict{"math": starlarkmath.Module}, nil
 		}
 		path := filepath.Clean(filepath.Join(filepath.Dir(from.Name), module))
 		e, ok := cache[path]

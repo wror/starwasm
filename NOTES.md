@@ -30,6 +30,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           Starlark: descriptors, messages, wire and text format
     lib/time.star         the time module (starlark-go's lib/time) in
                           Starlark: times, durations, Go's layouts
+    lib/math.star         the math module (starlark-go's lib/math) in
+                          Starlark: Go's math package, ported
     tools/gen_unicode.go  generates lib/unicode_tables.star
     tools/protoc/         .proto -> binary FileDescriptorSet, in pure Go (its
                           own module; regenerates tests/proto/test.binpb)
@@ -903,6 +905,52 @@ printing. Programs that never name `time` don't contain any of it.
     not Go's nanoseconds.
   - The abbreviations above, when the zone database isn't in files; and
     Intl takes zone names without regard to case.
+
+## The math module (milestone 23)
+
+`math` is predeclared, as starlark-go's go.starlark.net/lib/math (which
+bin/starhost and bin/upstreamhost now predeclare too): ceil, copysign,
+fabs, floor, mod, pow, remainder, round, exp, sqrt, acos, asin, atan,
+atan2, cos, hypot, sin, tan, degrees, radians, acosh, asinh, atanh, cosh,
+sinh, tanh, log(x, base), gamma, and the constants e and pi. Every
+function takes ints and floats (an int too large for a float is ±Inf, as
+starlark-go's Int.Float); ceil and floor return ints. Programs that never
+name `math` don't contain any of it.
+
+- All of it is Starlark, lib/math.star, added to the prelude as
+  lib/time.star is (`math.sqrt(x)` is a direct call of
+  `_mod_math__sqrt`; "Error in sqrt: ..."). The module and its functions
+  are library objects (kinds 65 and 66: `_obj_dispatch` sends kind & 224
+  == 64 to `_mt_dispatch`); each function is one object, so
+  `math.sqrt == math.sqrt`, as in starlark-go.
+- The functions are Go's math package (src/math, Go 1.25) ported line by
+  line: the portable pure-Go code (exp.go, log.go, log1p.go, expm1.go,
+  pow.go, sin.go, tan.go, trig_reduce.go, asin.go, atan.go, gamma.go,
+  ...). Two primitives, `_float_bits` and `_float_from_bits` (Go's
+  Float64bits and Float64frombits: f64 reinterpretation, the bits as an
+  int in [0, 2**64)), are all that isn't Starlark. Floor is `x // 1.0`;
+  Sqrt is Go's software square root (sqrt.go: bit by bit, correctly
+  rounded, as the hardware instruction Go uses instead); Payne-Hanek
+  reduction (trigReduce) takes its 4/Pi window and 128-bit product from
+  Starlark's big ints.
+- Starlark's float order is total (NaN == NaN, NaN > +Inf) where Go's
+  code assumes IEEE comparisons, and x / 0.0 fails where Go gets ±Inf: NaN
+  is tested first wherever it would take another branch (tanh(NaN) would
+  be 1), and no division has a zero divisor. Go's constant expressions
+  (4/Pi, Sqrt2/2, 3*Pi/4) are exact before rounding: they are written as
+  the float literals Go computes.
+- Checked bit for bit against starlark-go built for GOARCH=386 (where Go
+  uses the same portable code) on ~1500 arguments per function and ~2800
+  pairs per two-argument function (random bit patterns, subnormals,
+  huge, ±0, ±Inf, NaN, ints beyond float range): no difference.
+- Where it differs: on amd64, Go's Exp is its own assembly (exp_amd64.s,
+  with FMA where the CPU has it), which differs from Go's portable exp in
+  the last bit for ~15% of arguments; so starlark-go's exp, cosh, sinh,
+  tanh, pow (non-integer exponents) and gamma on amd64 can too. And
+  amd64's Log (log_amd64.s) is wrong for subnormal x (log(5e-324):
+  -709.09, not -744.44). tests/compile/math_basic.star prints those
+  through "%e" and leaves log of subnormals out; starlark-go's own
+  math.star passes in tests/upstream.
   - Values out of Go's range (a year beyond 292 billion, a time.time
     field given as 1 << 62) are computed exactly here, where Go wraps.
 
@@ -999,6 +1047,11 @@ printing. Programs that never name `time` don't contain any of it.
        objects with arithmetic and order; Go's layouts ported; zones from
        the host (TZif files, else Intl); tests/compile/time_basic.star, 92
        error programs, upstream time.star.
+
+23. [x] The math module (starlark-go's lib/math) in Starlark: Go's
+       portable math functions ported, bit for bit; two primitives (a
+       float's bits); tests/compile/math_basic.star, 26 error programs,
+       upstream math.star.
 
 Possible next steps: performance (unboxed int fast
 paths in codegen, static calls to nested defs, avoiding rt_iter snapshots);
