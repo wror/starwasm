@@ -5,3 +5,4 @@ scratch/
 __wasmcache__/
 *.serve.star
 examples/*.starit
+tests/frp/*.starit
