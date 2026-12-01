@@ -29,6 +29,7 @@ import (
 
 	"strings"
 
+	starlarkmath "go.starlark.net/lib/math"
 	starlarkproto "go.starlark.net/lib/proto"
 	starlarktime "go.starlark.net/lib/time"
 	"go.starlark.net/starlark"
@@ -137,6 +138,8 @@ func main() {
 		"proto": starlarkproto.Module,
 		// time: starlark-go's lib/time
 		"time": starlarktime.Module,
+		// math: starlark-go's lib/math
+		"math": starlarkmath.Module,
 	}
 	opts := &syntax.FileOptions{
 		// as starlark-go's defaults (cmd/starlark: -globalreassign controls

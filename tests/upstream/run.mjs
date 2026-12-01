@@ -75,6 +75,8 @@ const FILES = [
   EXEC("proto", { fds: "starlark/testdata/proto/test.fds", unload: 'load("proto.star", "proto")' }),
   // the time module: predeclared too
   EXEC("time", { unload: "load('time.star', 'time')" }),
+  // the math module: likewise
+  EXEC("math", { unload: "load('math.star', 'math')" }),
   { path: "starlarkstruct/testdata/struct.star", mode: "exec", lines: 19 },  // line 20 on needs gensym
   { path: "resolve/testdata/resolve.star", mode: "resolve" },
   { path: "syntax/testdata/errors.star", mode: "parse" },
@@ -82,7 +84,6 @@ const FILES = [
 ];
 export const SKIPPED = {
   "starlark/testdata/json.star": "json module (Go library)",
-  "starlark/testdata/math.star": "math module (Go library)",
   "starlark/testdata/module.star": "tests starlarkstruct's module type, which the assert shim replaces with struct",
   "starlark/testdata/function_param.star": "not a test script (used by a Go test of parameter names)",
   "starlark/testdata/benchmark.star": "benchmarks",

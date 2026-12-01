@@ -1864,6 +1864,14 @@ def _wire(m):
         ]),
         gget("True"),
     ])
+    # a float's IEEE 754 bits, as an int in [0, 2**64), and back (Go's
+    # math.Float64bits, Float64frombits; for lib/math.star)
+    add_func(m, "rt_float_bits", [("x", V)], [V], [
+        call("rt_int_u64", op("i64.reinterpret_f64", call("rt_f64", get("x")))),
+    ])
+    add_func(m, "rt_float_from_bits", [("u", V)], [V], [
+        call("rt_float", op("f64.reinterpret_i64", call("rt_u64_bits", get("u")))),
+    ])
     add_func(m, "rt_f32", [("x", V)], [V], [
         call("rt_float", op("f64.promote_f32", op("f32.demote_f64", call("rt_f64", get("x"))))),
     ])

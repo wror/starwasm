@@ -52,6 +52,7 @@ def provenance(x: Any) -> list[tuple[str, str, str, int]]
 argv: list[str]
 proto: Any
 time: Any
+math: Any
 """
 
 METHODS = {
