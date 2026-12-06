@@ -1,10 +1,10 @@
-# Conditional instances: `name while cond: component(args)` is an
-# instance that exists only while cond holds. When cond becomes true it
+# Conditional instances: `name when cond: component(args)` is an
+# instance that exists only when cond holds. When cond becomes true it
 # begins with fresh state (its definitions computed anew, its triggers
-# unfired); while cond is false nothing in it is computed, and it reads
+# unfired); when cond is false nothing in it is computed, and it reads
 # as None. Here the drag logic exists only while the button is down
 # (flatMapLatest's "removing invalid states"), counting the moves of
-# each drag from 0. Input: reactive_while.in.
+# each drag from 0. Input: reactive_when.in.
 mouse:
     kind: "none"
     x: 0
@@ -17,5 +17,5 @@ def dragging(mouse, x0, y0):
     pos : ((mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (0, 0))
     return struct(moves = moves ?? 0, by = pos)
 
-d while pressed ?? False: dragging(mouse, down_at[0], down_at[1])
+d when pressed ?? False: dragging(mouse, down_at[0], down_at[1])
 print("drag:", d ?? "(not dragging)")

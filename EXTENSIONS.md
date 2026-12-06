@@ -198,22 +198,29 @@ standard input.
   `[struct(id = 2, product = "bar"), struct(id = 1, product = "foo")]`
   and `response` is `struct(id = 1, name = "foo", qty = 4)`.
   - A relation starts empty, and its definition isn't evaluated on the
-    first run: only an update (a change of what it reads) evaluates it.
-    So a relation whose definition reads no reactive variable (`a fill:`
-    with `qty: 0`) is never evaluated: it only declares the relation and
-    its fields, and gets its members from standard input.
-    Each evaluation gives a member: if a member already has its `id`, that
-    member is removed and the new one is added (at the end of the list),
-    else the new one is just added. Either way the relation counts as
-    changed (even if the member is the same as before), so what reads it is
-    recomputed.
-  - The member's implicit `id` is the triggering change's: the `id` of the
-    first variable it reads that changed in this update and has a field
-    `id`, else of the first one it reads that has one; lone variables and
-    relations alike, so this carries through chains of relations. With no
-    such variable (e.g. it reads only ints), it is the largest `id` in the
-    relation + 1, i.e. a new member. With an explicit field `id`, the
-    member is exactly as written.
+    first run: only an update evaluates it. So a relation whose definition
+    reads no reactive variable (`a fill:` with `qty: 0`) is never
+    evaluated: it only declares the relation and its fields, and gets its
+    members from standard input.
+  - Triggers: what makes members. `a name on t1, t2:` names them; without
+    `on`, everything the block reads is a trigger. Each firing of a
+    trigger makes a member, or recomputes the member with its key (below):
+    a lone trigger, its value; a relation trigger, each of its members
+    added or changed in the update. A member recomputed this way goes to
+    the end of the list, and the last one made is the relation's *current
+    member*; the relation counts as changed (even if the member is the
+    same as before), so what reads it is recomputed. Any other change that
+    the relation reads (what its fields with triggers, or its condition,
+    read: see below) recomputes every member, each keeping its place.
+  - Keys: a member's key, its `id`, is the trigger's: the trigger's field
+    named after the relation + `_id`, or a shared field ending in `id`
+    (references, below), or its `id`; failing those, the same from the
+    current value of the first other trigger that has one; failing that,
+    the member is new: its `id` is the largest + 1. So this carries
+    through chains of relations, and an event without an id (an int)
+    makes a new member each time. A block with a field `id` of its own
+    gives it: the member is exactly as written (and is replaced by the
+    next one with that id).
   - References: when x is defined from y and y has a field named x +
     `_id` (for any names x and y), that field is y's id here instead of
     `id`, both for the implicit `id` and for which member is replaced
@@ -226,49 +233,68 @@ standard input.
     member with the same value of it (a new member if there is none).
     Only failing both does y's `id` match x's
     (tests/extensions/reactive_relation_shared.star).
-  - Conditions: `a name when cond:` (or `an name when cond:`) + a struct
-    block defines a relation that is updated by a condition instead of by
-    matching ids:
+  - Members are computed field by field, in order. In the block, the
+    relation's name is the member being computed (a self-reference): its
+    fields computed so far in this update, the others as they were (for a
+    new member, the identity). A field that reads nothing else (a
+    constant, `zombie.pos in HOLES`, its own previous value) is recomputed
+    whenever its member is; another, when something it reads changed (a
+    field of the member computed before it included); a new member's,
+    always. (A nested block's fields each so.)
+  - Conditions: `a name when cond:` says how long a member exists. After
+    each computation of a member, cond is evaluated reading it (the
+    self-reference), and a member it is false of is removed (a None keeps
+    it); so are the members of relations triggered by this one that have
+    its `id` (a cascade). A member removed at creation is never seen; one
+    removed and made again (its trigger fires again) comes back, fresh.
+    The condition is checked after the fields are computed, so they must
+    make sense either way (a division by a field that may be 0 needs a
+    guard). Test: tests/extensions/reactive_relation_when.star.
+  - Fields with triggers (in a relation with `on`): `field on t1, t2:
+    value` is computed only when one fires, and reads them as `x on t:`
+    does (one that didn't fire is None; a value that is "no event" keeps
+    the field's value). The relation's own triggers fire only for the
+    member they make, so in any other member a lone one reads as a trigger
+    that didn't fire: an existing member never takes a later event's
+    value. So with `a zombie on spawn`, `pos on spawn, tick: spawn ??
+    step(...)` starts where it spawned and steps on each tick, and a field
+    whose triggers don't include the relation's is None (unfired) until
+    one fires (`zombie.moves ?? 0`):
 
-        dingbat:
-            b: "foo"
-            c: "bar"
-        a wally when dingbat.b == wally.e and not dingbat.b.startswith("a"):
-            e: "foo"
-            f: dingbat.c
+        a zombie on spawn when not zombie.fallen:
+            pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
+            fallen: zombie.pos in HOLES
+            moves on tick: (zombie.moves ?? 0) + 1
 
-    On an update (a change of what the condition or the block reads),
-    cond is evaluated once per member, reading that member as the
-    self-reference (`wally` above), and each member for which it is true
-    is replaced by the block evaluated with the same self-reference; the
-    new member's implicit `id` is the replaced one's. If it is true for no
-    member, cond is evaluated once more with the self-reference reading
-    the identity (as for a new member), and if that is true the block is
-    added as a new member (implicit `id`: the largest + 1). So a condition
-    that never holds of the identity (`dingbat.b == wally.e`, as `"foo" ==
-    ""` is false) never adds one (and, as standard input can't assign
-    the relation, it stays empty), and one like `stock.name == item.name or stock.name ==
-    ""` adds a member for a new name and updates it afterwards. The
-    replaced and added members go at the end, in order; the relation
-    counts as changed only if some member was replaced or added. The
-    `_id` references above don't apply (the condition picks the members),
-    and an explicit field `id` is used as written, even if another member
-    has it. The condition is an ordinary expression. As it reads other reactive
-    variables, standard input can't assign such a relation. The original form (`a name:`, no `when`) is
-    unchanged.
-    Code: parser.star (`parse_struct_def` sets `when`), reactive.star
-    (`transform` compiles cond and the block to two functions,
-    `%r.<n>.when` and `%r.<n>.value`, called by `_r_when`). Tests:
-    tests/extensions/reactive_relation_when.star,
-    reactive_relation_err_when_block.star, the end of tests/repl/session.in.
+        a scene on zombie:          # a member per zombie, same id, gone with it
+            label: "z" + str(zombie.id) + "@" + str(zombie.pos)
+
+    In the block, iterating over the relation itself (`[z.pos for z in
+    zombie]`) gives its members as they were before the update, so every
+    member computes from the same picture (all the zombies move at once).
+  - An update in which a member has a None its definition doesn't allow
+    fails as a whole, as for any variable (an unfired field is fine).
+  - Rules: triggers (`on`) need contagious None (the default in a
+    reactive program); only the fields of a relation with triggers can
+    have them. Standard input can't assign a relation that reads reactive
+    variables (it is computed). The type checker types the members field
+    by field (`T | None` for a field with triggers that don't include the
+    relation's).
+  - Code: parser.star (`parse_struct_def`, `parse_struct_block`'s field
+    triggers, `_iterated`), reactive.star (`_rel_def`; at run time
+    `_r_rel`, `_r_key`, `_r_rel_member`), typecheck/infer.star
+    (`_infer_on_relation`, `_on_shape`). Tests:
+    tests/extensions/reactive_relation*.star (reactive_relation_on.star:
+    the zombies; reactive_relation_on_relation.star: a relation triggered
+    by a relation), reactive_relation_err_*.star.
   - Read in a definition, a relation is its *current member*, the one
     last added; iterated over (a comprehension's `for m in x`, or the
     argument of a builtin that iterates, `len(x)`, `sorted(x)`, ...), it is
     the list of its members there too, and a dependency (in a relation's
     own definition, the list as it was before the update). Read in an observer (a top-level expression statement, or
     an expression typed in the REPL), it is the list of members.
-  - Keyed reads: in the definition of a relation x (one without `when`),
-    when the update has a key (the triggering change's id, above), a
+  - Keyed reads: in the definition of a relation x, when the member
+    computed has a key (above), a
     relation y that it reads is instead y's member *for* that key: the
     last one whose field `x_id` is the key; for a member without that
     field, that shares a field ending in `id` with x (as above), whose
@@ -281,10 +307,8 @@ standard input.
     `fill = struct(id = 2, order_id = 5, qty = 30)` updates order 5 and
     reads request 5 (not the latest request), and a new request 5 reads
     order 5's latest fill. The trigger itself is always found (it is the
-    member just added). An update without a key (triggered by a variable
-    with no `id`) reads current members as before, and so do lone
-    definitions and relations with `when` (whose condition picks the
-    members).
+    member just added). A new member made without a key (triggered by a
+    variable with no `id`) reads current members, as lone definitions do.
   - No member: with contagious None (the default), a relation that has no
     member for the update (it is empty, or none matches the key) reads as
     None in a definition, whose provenance says so (`("relation", "fill",
@@ -664,12 +688,13 @@ standard input.
   - Its type (host/typecheck.mjs) is `T | None`; in its definition, with
     several triggers, each is `T | None` too (a lone trigger has always
     fired), and x itself, read as its previous value, is `T`.
-  - Rules: x is a lone variable (not a relation), its triggers reactive
-    variables defined before it (not x), and it isn't redefined; this
-    needs contagious None (the default in a reactive program). Standard
-    input can't assign x (it is computed), nor can bin/starserve's forms.
-    `on` is a keyword only there: a relation named `on` (`a on:`) is as
-    before.
+  - Rules: x's triggers are reactive variables defined before it (not
+    x), and it isn't redefined; this needs contagious None (the default
+    in a reactive program). Standard input can't assign x (it is
+    computed), nor can bin/starserve's forms. A relation's triggers
+    (`a name on t:`) make members: see "Relations". `on` and `when` are
+    keywords only in a definition's head: a relation named `on` (`a on:`)
+    is as before.
   - Code: parser.star (`parse_on_def`), reactive.star (`transform`: the
     `on` checks, `_top_uses` wraps the triggers' reads in `_r_fired`; at
     run time `_r_on_def`, `_r_unfired`, `_r_fired`, `_r_on`, the
@@ -686,7 +711,7 @@ standard input.
 
   Sending `[100, 15, 60]` gives totals 100, 115, 175, each its own update
   (observers run after each). Logic downstream deals in single events and
-  knows nothing of the batch: a fold, `x on n`, `a zombie per n` (one
+  knows nothing of the batch: a fold, `x on n`, `a zombie on n` (one
   member per element, so two spawns in a packet make two zombies), a
   component.
   - The items come right after the update that made the list (once its
@@ -780,12 +805,12 @@ standard input.
     parameters are named (no `*args`). A component isn't a function: it
     can only be instantiated, not called (else "component c can only be
     instantiated by a top-level reactive definition").
-  - Conditional instances: `name while cond: component(args)` is an
-    instance that exists only while cond holds (Sodium's switch over a
+  - Conditional instances: `name when cond: component(args)` is an
+    instance that exists only when cond holds (Sodium's switch over a
     known set of logic: flatMapLatest's "removing invalid states", a
     game's screens, a TV's channels):
 
-        d while pressed ?? False: dragging(mouse, down_at[0], down_at[1])
+        d when pressed ?? False: dragging(mouse, down_at[0], down_at[1])
         print("drag:", d ?? "(not dragging)")
 
     When cond becomes true, the instance begins with fresh state: its
@@ -797,90 +822,27 @@ standard input.
     as `d ?? default`; a plain definition reading it must say so, as for
     a variable with triggers that hasn't fired. Its arguments are only
     evaluated while it exists (`down_at[0]` above needn't make sense
-    otherwise). cond is held in a variable of its own, `name.(while)`
+    otherwise). cond is held in a variable of its own, `name.(when)`
     (`bool(cond) ?? False`); a conditional instance inside a component
-    exists while both conditions hold. (The condition goes before the
-    colon, as `on` and a relation's `when` do; `while` because it bounds
-    the instance's life, state included: a relation's `when` instead
-    picks the members an update applies to, and the others keep their
-    values.) To keep an instance's state while
-    it isn't shown (a paused game), keep it alive (`while screen in
-    ("game", "pause")`) and give it what it needs to know (`active =
-    screen == "game"`). Only an instance can have a condition. The types
+    exists when both conditions hold. (The condition goes before the
+    colon, as `on` does. `when` says how long something exists, here as
+    for a relation's members: it is a lifetime, checked all along, not a
+    filter at creation.) To keep an instance's state while it isn't shown
+    (a paused game), keep it alive (`when screen in ("game", "pause")`)
+    and give it what it needs to know (`active = screen == "game"`). Of
+    lone definitions, only an instance can have a condition. The types
     of its variables are `T | None`. Code: component.star (the guard),
     reactive.star (`_r_guard_def`, `_r_dead`, and in `_reactive_update`
-    what begins and ends). Tests: tests/extensions/reactive_while.star,
-    reactive_while_err_plain.star.
+    what begins and ends). Tests: tests/extensions/reactive_when.star,
+    reactive_when_err_plain.star.
   - For now components are defined in the main file only, and the
     program's graph is fixed when it compiles (conditional instances are
     switched on and off, not created; for logic created as the program
-    runs, see "Relations per a source" below).
+    runs, see relations with triggers, above).
   - Code: compiler/ext/component.star (`expand_components`, run first by
     reactive.star's `transform`, and by the type checker's
     `check_module`). Tests: tests/extensions/reactive_component.star,
     reactive_component_err_*.star.
-- Relations per a source: `a name per source:` + a struct block is a
-  relation with a member per occurrence of source, each with its own
-  fields, which the program creates and removes as it runs (Sodium's
-  switch over a changing set of logic: the zombies of chapter 7, a client
-  registry):
-
-      a zombie per spawn while not zombie.fallen:
-          pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
-          fallen: zombie.pos in HOLES
-          moves on tick: (zombie.moves ?? 0) + 1
-
-      a scene per zombie:
-          label: "z" + str(zombie.id) + "@" + str(zombie.pos)
-
-  - A lone source is an event: each change of it (not to None) adds a
-    member, its `id` one more than the largest. A relation as the source
-    gives a member per member of it, with the same `id`: a member added or
-    changed there adds or recomputes this one (the source, read in the
-    block, is that member), and a member it loses goes here too. Only the
-    source creates members; it is one variable (merge several first,
-    `spawn : a ?? b`).
-  - Any other change that the block reads (or its condition) recomputes
-    every existing member. The source counts as changed only for the
-    member it makes (or remakes): in the others, a lone source reads as a
-    trigger that didn't fire (None), so an existing member never takes a
-    later spawn's value.
-  - The fields are computed in order, member by member. In the block, the
-    relation's name is the member being computed (a self-reference): its
-    fields computed so far in this update, the others as they were (for a
-    new member, the identity). A field that reads nothing else (a
-    constant, `zombie.pos in HOLES`) is recomputed whenever its member is;
-    another, when something it reads changed (a field of the member
-    computed before it, included); a new member's, always.
-  - A field can have triggers, `field on t1, t2: value`: it is computed
-    only when one fires, and reads them as `x on t: ...` does (one that
-    didn't fire is None; a value that is "no event" keeps the field's
-    value). The source can be one, which fires for a new member: so `pos
-    on spawn, tick: spawn ?? step(...)` starts where it spawned and steps
-    on each tick. A field whose triggers don't include the source is None
-    (unfired) until one fires: `zombie.moves ?? 0`.
-  - `while cond` (before the colon) removes, after each computation of a
-    member, the member it is false of (a None keeps it), and with it the
-    members of relations per this one: so above, a zombie that falls in a
-    hole leaves `zombie` and `scene`. A member removed at creation (a
-    spawn into a hole) is never seen.
-  - In the block, iterating over the relation (`[z.pos for z in zombie]`)
-    gives its members as they were before the update, so every member
-    computes from the same scene (all the zombies move at once). An
-    update in which a member gets a None its definition doesn't allow
-    fails, as for any variable (an unfired field is fine). Members keep
-    their place in the list; new ones go at the end.
-  - Rules: a relation per a source has no `id` field (its source gives
-    the ids) and no `when`; it isn't redefined; it needs contagious None.
-    Only its fields can have triggers. Standard input can't assign it.
-    The type checker types its members field by field (`T | None` for a
-    field with triggers that don't include the source).
-  - Code: parser.star (`parse_struct_def`'s `per`, `parse_struct_block`'s
-    field triggers, `_iterated`), reactive.star (`_per_def`; at run time
-    `_r_per`, `_r_per_member`, `_r_per_src`), typecheck/infer.star
-    (`_infer_per`, `_per_shape`). Tests:
-    tests/extensions/reactive_per.star, reactive_per_relation.star,
-    reactive_per_err_*.star.
 - Errors during an update: by default (contagious None, below, is on in a
   program with reactive variables) an error doesn't stop the program: it
   is printed with its traceback on stderr, and what failed gives a None

@@ -8,7 +8,7 @@
 # took FRP an Operational.updates of a lift, or two snapshots merged.
 #
 # Here, as FRP's switch, the drag is a conditional instance
-# (`dr while held ?? False: drag(...)`): it exists only while an element
+# (`dr when held ?? False: drag(...)`): it exists only while an element
 # is held, so it has no "am I dragging?" check (see
 # c07_drag_invalid_states). The document shown is a lift of the drag and
 # the Shift state, so 10.3 needs nothing: a change of shift recomputes it.
@@ -49,7 +49,7 @@ def drag(mouse, id, x0, y0):
     at on mouse: struct(x = mouse.x, y = mouse.y) if mouse.kind == "move" else None
     return struct(id = id ?? "", dx = (at.x ?? x0) - x0, dy = (at.y ?? y0) - y0)
 
-dr while held ?? False: drag(mouse, grab.id, grab.x0 ?? 0, grab.y0 ?? 0)
+dr when held ?? False: drag(mouse, grab.id, grab.x0 ?? 0, grab.y0 ?? 0)
 d : dr ?? NO_DRAG
 
 # the document as shown: the dragged element moved (with the lock)

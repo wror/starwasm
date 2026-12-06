@@ -29,7 +29,7 @@ pair : pick(items, n - 4) ?? None
 ok : checked(n) ?? None
 both : half + entry ?? None
 safe : half ?? -1
-a row when n > 0:
+a row:
     n: n
     r: 100 // n
 show("half", half)

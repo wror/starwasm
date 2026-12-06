@@ -7,11 +7,11 @@ line ids []
 last apple
 orders [struct(count = 1, id = 1, item = "apple", price = 3)]
 parcels [struct(cost = struct(total = 6), id = 1, item = "apple")]
-orderError 1 request "price" [("reactive", "order.price")]
+orderError 1 request "price" [("builtin", "get")]
 order ids [1]
 struct(about = 1, id = 1, what = "price of order, after request")
-orderError 1 request "price" [("reactive", "order.price")]
-orderError 2 request "price" [("reactive", "order.price")]
+orderError 1 request "price" [("builtin", "get")]
+orderError 2 request "price" [("builtin", "get")]
 order ids [1, 2]
 struct(about = 2, id = 2, what = "price of order, after request")
 last pear

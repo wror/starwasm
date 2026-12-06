@@ -7,7 +7,7 @@
 # (takeUntil): it exists only while dragging, so it can assume it is.
 #
 # Here the drag logic is a component, instantiated while a shape is
-# held (`dr while held ?? False: drag(...)`): it exists only while
+# held (`dr when held ?? False: drag(...)`): it exists only while
 # dragging, begins fresh on each mouse-down over a shape, and needs no
 # "am I dragging?" check, as with flatMapLatest. Released, it ends; the
 # document takes what it was just before the release (a forward
@@ -44,7 +44,7 @@ def drag(mouse, base, id, x0, y0):
     moved on mouse: shift(base, id, mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else None
     return struct(id = id ?? "", doc = moved ?? base)
 
-dr while held ?? False: drag(mouse, doc, grab.id, grab.x0, grab.y0)
+dr when held ?? False: drag(mouse, doc, grab.id, grab.x0, grab.y0)
 d : dr ?? NO_DRAG
 shown : d.doc if d.id else doc
 dragging : d.id

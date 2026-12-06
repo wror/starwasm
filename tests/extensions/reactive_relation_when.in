@@ -1,10 +1,8 @@
-wally : struct(id = 1, e = "foo", f = "x")
-dingbat : struct(id = 2, b = "foo", c = "x")
-dingbat : struct(id = 3, b = "zap", c = "y")
-dingbat : struct(id = 4, b = "foo", c = "z")
-dingbat : struct(id = 5, b = "foo", c = "baz")
-dingbat : struct(id = 6, b = "zap", c = "qux")
-dingbat : struct(id = 7, b = "apple", c = "pie")
-item : struct(name = "nut", qty = 3)
-item : struct(name = "bolt", qty = 1)
-item : struct(name = "nut", qty = 4)
+task : struct(id = 1, name = "a", left = 2)
+task : struct(id = 2, name = "b", left = 1)
+# done: its todo and its note go
+task : struct(id = 1, name = "a", left = 0)
+# not again: a new todo, with the same id
+task : struct(id = 1, name = "a", left = 5)
+# a task done from the start never has a todo
+task : struct(id = 3, name = "c", left = 0)
