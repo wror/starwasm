@@ -1,26 +1,18 @@
-# A relation with a condition (`a name when cond:`) updates the members for
-# which cond is true, instead of the member with the triggering change's
-# id; cond reads the member as the self-reference.
-dingbat:
-    b: "foo"
-    c: "bar"
-
-# (its members come from its condition: a relation computed from others
-# can't be assigned)
-a wally when (dingbat.b == wally.e or wally.e == "") and not dingbat.b.startswith("a"):
-    e: dingbat.b
-    f: dingbat.c
-
-# with no member matching, cond reads the identity (a new member): here
-# the first item of each name is added, and later ones update it
-item:
+# A relation's condition (`a name when cond:`) says how long a member
+# exists: after each computation of a member, one that cond is false of is
+# removed (cond reads the member as the self-reference), and so are the
+# members of relations triggered by it that have its id. A member computed
+# again (its trigger changed) comes back if cond holds again.
+a task:                       # from standard input
     name: ""
-    qty: 0
+    left: 0
 
-a stock when item.name != "" and (stock.name == item.name or stock.name == ""):
-    name: item.name
-    total: stock.total + item.qty
-    updates: stock.updates + 1
+a todo when todo.left > 0:
+    name: task.name
+    left: task.left
 
-print("wally", wally)
-print("stock", stock)
+a note on todo:               # a member per todo, gone with it
+    text: todo.name + ": " + str(todo.left) + " left"
+
+print("todo", [(t.id, t.name, t.left) for t in todo])
+print("notes", [n.text for n in note])

@@ -30,12 +30,13 @@ a sale:
 last : order.item
 print("last", last)
 
-# with a condition: if any of the new members has a None field, none of
-# them is applied
+# an error gives a None: the member isn't applied (one member, id 1, its
+# fields computed in order: share reads the previous qty)
 rate : 1
-a line when line.qty <= rate:
-    qty: line.qty + 1
+a line:
+    id: 1
     share: 100 // (rate - line.qty)
+    qty: line.qty + 1 if line.qty <= rate else line.qty
 
 print("orders", order)
 print("parcels", parcel)

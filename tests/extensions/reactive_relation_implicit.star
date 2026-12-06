@@ -7,8 +7,9 @@ an order:
     product: request.name
     size: min(request.qty, limit)
 
-# in a condition too; a comprehension's variable is not one
-a shelf when stock.name == shelf.name or shelf.name == "":
+# keyed by a reference (stock.shelf_id); a comprehension's variable is
+# not one
+a shelf:
     name: stock.name
     count: shelf.count + len([n for n in stock.added])
 

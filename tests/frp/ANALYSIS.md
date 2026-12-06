@@ -55,13 +55,16 @@ per update and in source order (a topological order), when something it
 reads changes. A **definition with triggers** (`x on t1, t2: expr`) is
 a stream: it is computed only when a trigger fires, its other reads are
 snapshots, a trigger that didn't fire reads as None, and it counts as
-changed each time it fires. A **relation** (`a x:`) is a reactive keyed
-collection of structs; **a relation per a source** (`a x per s while
-cond:`) has a member per event of s (or per member of a source
-relation), with fields of their own, created and removed as the program
-runs. **Components** (a `def` of reactive definitions, instantiated as
-`s1 : spinner(...)`) package logic; **conditional instances** (`d while
-cond: drag(...)`) exist only while a condition holds. **Splits** (`n :
+changed each time it fires. A **relation** (`a x on t when cond:`) is a
+reactive keyed collection of structs: each firing of a trigger (without
+`on`, of anything its block reads) makes a member or recomputes the one
+with its key, each member has fields of its own (which may have
+triggers of their own), and `when` says how long a member exists, so
+members are created and removed as the program runs. **Components** (a
+`def` of reactive definitions, instantiated as `s1 : spinner(...)`)
+package logic; **conditional instances** (`d when cond: drag(...)`)
+exist only when a condition holds. Two words drive it all: `on` (what
+drives a definition) and `when` (how long something exists). **Splits** (`n :
 *list`) make each element an event in an update of its own. A program
 with a `time` source and an `alarm` variable has its alarms fired at
 their exact time. An input line (or a form, or a gRPC message, through
@@ -85,7 +88,7 @@ How the primitives map:
 | `never` | not needed (n/a) |
 | `sample` | an observer |
 | `switch` (one of a known set) | a conditional instance |
-| `switch` (many, created at run time) | a relation per a source |
+| `switch` (many, created at run time) | a relation with triggers and a condition |
 | `send` / `listen` | an input line / an observer |
 | `updates` / `value` | `x on y` / an observer |
 | `split` / `defer` | `n : *list` / `n on t: *[v]` |
@@ -188,7 +191,7 @@ How the primitives map:
   `text on typed, plus, minus`.
 - Form validation: each email row is a component, so an edit recomputes
   only its row. Instances are written out one by one: the book's loop
-  building rows has no counterpart for components (a relation per a
+  building rows has no counterpart for components (a relation with triggers
   source would be the run-time version).
 
 ## Chapter 4: Writing a real application (the petrol pump)
@@ -275,14 +278,14 @@ starwasm compiles a fixed graph but covers the book's uses of switch
 with two constructs:
 
 - **One of a known set** (the TV channels, the screens, the drag): a
-  conditional instance, `ch1 while button.channel == 1: channel(one)`.
+  conditional instance, `ch1 when button.channel == 1: channel(one)`.
   While its condition is false nothing in it is computed (a channel not
   shown costs nothing); when it becomes true it begins with fresh state
   (a new game); while it lives it can assume it should (the drag logic
   needs no "am I dragging?" check, flatMapLatest's "removing invalid
   states").
-- **Many of a kind, created at run time** (the zombies): a relation per
-  a source, `a char per arrival while not char.fell:`. A member per
+- **Many of a kind, created at run time** (the zombies): a relation with
+  a trigger and a condition, `a char on arrival when not char.fell:`. A member per
   arrival, each with its own fields stepped on each tick
   (`body on arrival, tick: ...`), reading all the others as they were
   before the tick (`[c for c in char]`, Sodium's snapshot of the scene),
@@ -327,7 +330,7 @@ own (it can't hold a relation). The big merges of 7.6 don't arise.
   `Transaction.run` for the host).
 - **split**: `n : *packet` makes each element an event in an update of
   its own, right after the packet's, so downstream logic (a plain
-  accumulator, a trigger, a relation per n, a component) deals in single
+  accumulator, a trigger, a relation on n, a component) deals in single
   events and knows nothing of the batch. As in Sodium, the batch isn't
   atomic: observers see each item, and an item that fails doesn't undo
   the earlier ones. It can't loop: an item updates only what is defined
@@ -405,7 +408,7 @@ message".
   alike; lift is a plain definition, None until both are delivered
   (written `?? None`, as a definition that may be None must say).
 - **The map viewer**: the tiles a scroll newly needs are split, and the
-  calls are a relation per tile, one call each (Sodium's spark, an event
+  calls a relation triggered by each tile, one call each (Sodium's spark, an event
   conjured from a constant, isn't needed: the list of tiles is a value).
   The workaround is in two places: a fetch can't be cancelled (a call
   made is made; a tile that arrives after scrolling away is kept), and
@@ -440,8 +443,8 @@ message".
 - **The pausable clock**: the pause state is a fold triggered by pause
   and resume only, reading the clock as a snapshot; the game clock is a
   lift.
-- **The junction**: a relation per registration
-  (`a client per register while not client.gone:`), a member per
+- **The junction**: a relation triggered by registrations
+  (`a client on register when not client.gone:`), a member per
   application, updated by notify events for its id, removed when it
   leaves; the notification area is a definition over all members
   (`for c in client`), as CellJunction's combination is.
@@ -516,7 +519,7 @@ references for accumulators (15.4.2: a self-reference); and FRP database
 applications (15.6: each cell persistent, a web application as a
 function from requests to responses, per-user state created by switch),
 which is bin/starserve with `--journal`, gRPC's `M_request` and
-`M_response`, and a relation per a source for per-user state. The REPL
+`M_response`, and a relation with triggers for per-user state. The REPL
 echoes each change as it happens and the type checker reports every
 reactive variable's type (15.7, visualization and debugging).
 
@@ -537,7 +540,7 @@ reactive variable's type (15.7, visualization and debugging).
 - **Glitch freedom and transactions** hold by construction: one input
   line is one update, recomputed in topological order, observers after.
 - **Keyed collections**: relations route by key (c08_addressing), and a
-  relation per a source gives many-of-a-kind logic without the book's
+  relation with triggers gives many-of-a-kind logic without the book's
   maps of streams re-merged on every change (7.6).
 - **I/O and persistence**: gRPC relations are the book's I/O action
   shape; the journal is persistence with no code; alarms give exact
@@ -548,9 +551,9 @@ reactive variable's type (15.7, visualization and debugging).
 ### Where it differs, and what that costs
 
 - **The graph is compiled.** Variables are named, top-level and finite;
-  there are no cells of cells. Run-time structure is a relation per a
-  source (members are data in one relation, visited on every change its
-  block reads) or a conditional instance (one of a known set). Sodium's
+  there are no cells of cells. Run-time structure is a relation with
+  triggers (members are data in one relation, visited on every change
+  its block reads) or a conditional instance (one of a known set). Sodium's
   graph built at run time is more general: a member can't hold a
   relation of its own, and logic can't be passed around as a value.
 - **Calm by default.** A computed variable changes only when its value

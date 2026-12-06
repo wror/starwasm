@@ -13,7 +13,7 @@ def comp(n, base):
     w : (b ?? base) - base
     return struct(v = v, w = w)
 
-c while held: comp(a ?? 0, a ?? 0)
+c when held: comp(a ?? 0, a ?? 0)
 
 def comp2(n):
     v : n + 1 ?? 0 == 1

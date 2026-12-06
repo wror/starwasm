@@ -1,5 +1,5 @@
-# Relations per a source: `a name per source [while cond]:` (EXTENSIONS.md,
-# "Relations per a source"). A zombie per spawn (an event), moved on each
+# Relations with triggers: `a name on t [when cond]:` (EXTENSIONS.md,
+# "Relations"). A zombie per spawn (an event), moved on each
 # tick toward the human, avoiding the others, and removed once it falls in
 # a hole; a scene entry per zombie (a relation: same id, removed with it).
 HOLES = [5]
@@ -14,12 +14,12 @@ human : 10
 spawn : 0     # an event: a new zombie here
 tick : 0      # an event: everyone moves
 
-a zombie per spawn while not zombie.fallen:
+a zombie on spawn when not zombie.fallen:
     pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
     fallen: zombie.pos in HOLES
     moves on tick: (zombie.moves ?? 0) + 1
 
-a scene per zombie:
+a scene on zombie:
     label: "z" + str(zombie.id) + "@" + str(zombie.pos)
 
 count : len(zombie)

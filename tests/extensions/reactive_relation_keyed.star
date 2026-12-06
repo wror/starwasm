@@ -14,7 +14,8 @@ an order:
 # An update in which a definition is None where it doesn't say `?? None`
 # fails as a whole: were the shipment defined without a condition, a request
 # (which changes order, which it reads) would be rejected while there is no
-# fill. A condition waits instead: no member until it holds.
+# fill. A condition (how long a member exists) waits instead: no member
+# until it holds. Its key is the fill's shipment_id (a reference).
 a shipment when (fill.qty ?? 0) > 0:
     qty: fill.qty
     of: order.qty

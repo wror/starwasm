@@ -17,7 +17,7 @@ an order:
     product: request.name
     size: request.qty
 
-a line when order.product == line.product or line.product == "":
+a line when line.count > 0:
     product: order.product
     count: line.count + order.size
 

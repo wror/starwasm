@@ -8,9 +8,9 @@
 # imperative: registration is a state change, in sequence.
 #
 # The applications themselves come from outside (standard input), but
-# the registry is a relation per registration (`a client per register`):
+# the registry is a relation triggered by registrations (`a client on register`):
 # a member per application, with the id it is given, which notify events
-# for that id update, and which a leave event for it removes (`while`).
+# for that id update, and which a leave event for it removes (`when`).
 # The notification area is a definition over all the members
 # (`for c in client`), as CellJunction's combination is.
 register:                     # an application registers
@@ -21,7 +21,7 @@ notify:                       # client id's notification changes
     text: ""
 leave : 0                     # client id deregisters
 
-a client per register while not client.gone:
+a client on register when not client.gone:
     name: register.name
     notification on register, notify: register.notification ?? (notify.text if notify.id == client.id else None)
     gone on leave: leave == client.id

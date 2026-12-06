@@ -13,8 +13,8 @@
 # maps from id to cells and streams, merged and sequenced again on every
 # change (7.6 discusses the cost).
 #
-# Here each character is a member of a relation per a source (`a char per
-# arrival while ...:`): one is created per arrival (the four at the start,
+# Here each character is a member of a relation triggered by arrivals
+# (`a char on arrival when ...:`): one is created per arrival (the four at the start,
 # given on standard input, and the portal's), each has its own fields,
 # computed member by member on every tick (`on arrival, tick`: the arrival
 # sets them, a tick steps them), and one is destroyed when its condition
@@ -86,7 +86,7 @@ start:                        # standard input: a character comes in
 portal on tick: struct(kind = "human", body = struct(x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = tick.n, period = 2, seed = tick.n)) if tick.n % 6 == 0 else None
 arrival : start ?? portal
 
-a char per arrival while not char.fell:
+a char on arrival when not char.fell:
     kind on arrival, tick: arrival.kind ?? turn(char, [c for c in char])
     # (tick.n ?? 0: either trigger may not have fired, as far as the type
     # checker knows; when arrival didn't, tick did)

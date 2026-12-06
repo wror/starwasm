@@ -27,8 +27,8 @@ def expand_components(stmts):
         if s["kind"] == "def" and _is_component(s):
             comps[s["name"]] = s
     if not comps:
-        errors = [(s["whilepos"], "only an instance of a component can have a condition (name while cond: component(...))")
-                  for s in stmts if s["kind"] == "reactive" and s.get("while") != None and s.get("per") == None]
+        errors = [(s["whenpos"], "only an instance of a component can have a condition (name when cond: component(...))")
+                  for s in stmts if s["kind"] == "reactive" and s.get("when") != None and not s.get("relation", False)]
         return stmts, errors
     errors = []
     for c in comps.values():
@@ -41,10 +41,10 @@ def expand_components(stmts):
             if s.get("relation", False) or s.get("on") != None:
                 errors.append((s["pos"], "an instance of a component is a plain definition (name : " + s["value"]["fn"]["id"] + "(...)), not a relation or one with triggers"))
                 continue
-            out.extend(_instantiate(s["name"], s["value"], comps, s["pos"], [], errors, None, s.get("while")))
+            out.extend(_instantiate(s["name"], s["value"], comps, s["pos"], [], errors, None, s.get("when")))
             continue
-        if s["kind"] == "reactive" and s.get("while") != None and s.get("per") == None:
-            errors.append((s["whilepos"], "only an instance of a component can have a condition (name while cond: component(...))"))
+        if s["kind"] == "reactive" and s.get("when") != None and not s.get("relation", False):
+            errors.append((s["whenpos"], "only an instance of a component can have a condition (name when cond: component(...))"))
             continue
         _no_calls(s, comps, errors)
         out.append(s)
@@ -76,8 +76,8 @@ def _check_body(c, comps, errors):
         if k == "reactive":
             if s.get("relation", False):
                 errors.append((s["pos"], "a component (" + c["name"] + ") can't define a relation: only lone reactive variables"))
-            if s.get("while") != None and _component_of(s["value"], comps) == None:
-                errors.append((s["whilepos"], "only an instance of a component can have a condition (name while cond: component(...))"))
+            if s.get("when") != None and _component_of(s["value"], comps) == None:
+                errors.append((s["whenpos"], "only an instance of a component can have a condition (name when cond: component(...))"))
             continue
         if k == "return" and i == len(body) - 1 and s["value"] != None:
             continue
@@ -133,9 +133,9 @@ def _bind(c, call, errors):
 def _instantiate(inst, call, comps, posn, stack, errors, guard = None, cond = None):
     """The statements of instance inst of component call["fn"]: its
     definitions renamed under inst, then inst : <its return value>. With a
-    condition (`inst while cond: c(...)`), first the instance's guard,
-    inst.(while), and each definition says it is guarded: it exists only
-    while the guard is True (ext/reactive.star). guard: the guard of the
+    condition (`inst when cond: c(...)`), first the instance's guard,
+    inst.(when), and each definition says it is guarded: it exists only
+    when the guard is True (ext/reactive.star). guard: the guard of the
     instance that this one is part of, if any (a nested instance's guard
     is both)."""
     c = comps[call["fn"]["id"]]
@@ -144,7 +144,7 @@ def _instantiate(inst, call, comps, posn, stack, errors, guard = None, cond = No
         return []
     pre = []
     if cond != None:
-        g = inst + ".(while)"
+        g = inst + ".(when)"
         test = cond if guard == None else {"kind": "binop", "op": "and", "x": {"kind": "name", "id": guard, "pos": posn}, "y": cond, "pos": posn}
         value = {"kind": "binop", "op": "??", "pos": posn, "x": {"kind": "call", "pos": posn, "fn": {"kind": "name", "id": "bool", "pos": posn},
                  "args": [{"name": None, "star": "", "value": test}], "lparen": posn}, "y": {"kind": "name", "id": "False", "pos": posn}}
@@ -165,7 +165,7 @@ def _instantiate(inst, call, comps, posn, stack, errors, guard = None, cond = No
             sub = dict(s["value"])
             sub["args"] = [dict(a, value = _subst(a["value"], env, {})) for a in s["value"]["args"]]
             out.extend(_instantiate(inst + "." + s["name"], sub, comps, s["pos"], stack + [c["name"]], errors, guard,
-                                    _subst(s["while"], env, {}) if s.get("while") != None else None))
+                                    _subst(s["when"], env, {}) if s.get("when") != None else None))
             continue
         d = dict(s)
         d["name"] = inst + "." + s["name"]
@@ -180,7 +180,8 @@ def _instantiate(inst, call, comps, posn, stack, errors, guard = None, cond = No
                     d["on"].append({"id": v["id"], "pos": tr["pos"]})
                 else:
                     errors.append((tr["pos"], "trigger " + tr["id"] + " of " + c["name"] + "." + s["name"] + " must be given a reactive variable, not an expression"))
-        d.pop("while", None)
+        d.pop("when", None)
+        d.pop("whenpos", None)
         if guard != None:
             d["guard"] = guard
         out.append(d)

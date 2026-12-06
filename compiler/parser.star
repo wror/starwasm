@@ -33,12 +33,12 @@
 #                              struct(field = value, ...), and
 #                              implicit_id: True if no field is "id";
 #                              relation: True for `a name:` / `an name:`;
-#                              when: the condition of `a name when cond:`
-#                              (else absent); on: the triggers of
-#                              `name on t1, t2: ...`; while: the condition
-#                              of `name while cond: component(args)`, or of
-#                              `a name per source while cond:`; per: the
-#                              source {id, pos} of `a name per source:`.
+#                              on: the triggers ({id, pos}) of
+#                              `name on t1, t2: ...` or `a name on t1, t2:`;
+#                              when (and whenpos): the condition of
+#                              `name when cond: component(args)` or
+#                              `a name [on ...] when cond:` (how long it
+#                              exists).
 #                              In a struct block, a field `f on t1, t2: v`
 #                              has on: its triggers (as {id, pos});
 #                              spread: the position of the "*" of
@@ -189,9 +189,8 @@ def parse_stmt(p, out):
     elif k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and starts_relation(p):
         # `a name :` / `an name :` + a struct block: a relation, a reactive
         # list of structs (extension: reactive variables); or
-        # `a name when cond :`, updating the members for which cond holds;
-        # or `a name per source [while cond] :`, a member per change of
-        # source (or per member of it)
+        # `a name on t1, t2 :`, its triggers; `... when cond :`, how long a
+        # member exists
         if p["toks"][p["i"] + 2]["kind"] != "name" and not starts_struct_block(p, 1):
             error_here(p, "a relation (" + peek(p)["val"] + " " + p["toks"][p["i"] + 1]["val"] +
                           ") must be defined by a struct block")
@@ -199,11 +198,8 @@ def parse_stmt(p, out):
         out.append(parse_struct_def(p, True, article))
     elif k == "name" and starts_on_def(p):
         out.append(parse_on_def(p))
-    elif k == "name" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "while":
-        out.append(parse_while_def(p))
-    elif (k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and p["i"] + 2 < len(p["toks"]) and
-          p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 2]["kind"] == "name" and p["toks"][p["i"] + 2]["val"] == "on"):
-        error_at(p, p["toks"][p["i"] + 2], "a relation can't have triggers (on): give it a source, `a name per source:`, and its fields triggers, `field on t: ...`")
+    elif k == "name" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 1]["val"] == "when":
+        out.append(parse_when_def(p))
     elif k == "name" and starts_struct_block(p):
         out.append(parse_struct_def(p, False))
     elif k == "while":
@@ -219,28 +215,19 @@ def parse_stmt(p, out):
 def parse_struct_def(p, relation, article = None):
     """`name :` + newline + indented `field : value` lines: sugar for
     `name : struct(field = value, ...)` (extension: reactive variables).
-    relation: it was preceded by `a` or `an` (article), and may have a
-    condition: `a name when cond :`."""
+    relation: it was preceded by `a` or `an` (article), and may have
+    triggers and a condition: `a name on t1, t2 when cond :`."""
     t = advance(p)
     n = node("reactive", t)
     n["name"] = t["val"]
+    if relation and tok(p) == "name" and peek(p)["val"] == "on":
+        advance(p)
+        n["on"] = _parse_triggers(p)
     if relation and tok(p) == "name" and peek(p)["val"] == "when":
-        advance(p)
+        n["whenpos"] = pos(advance(p))
         n["when"] = parse_test(p)
-        if not starts_struct_block(p, -1):
-            error_here(p, "a relation (" + article + " " + n["name"] + " when ...) must be defined by a struct block")
-    elif relation and tok(p) == "name" and peek(p)["val"] == "per":
-        advance(p)
-        src = parse_ident(p)
-        n["per"] = {"id": src["val"], "pos": pos(src)}
-        if tok(p) == ",":
-            error_here(p, "a relation has one source (" + article + " " + n["name"] + " per " + src["val"] +
-                          "): merge several first, `source : a ?? b`")
-        if tok(p) == "while":
-            n["whilepos"] = pos(advance(p))
-            n["while"] = parse_test(p)
-        if not starts_struct_block(p, -1):
-            error_here(p, "a relation (" + article + " " + n["name"] + " per ...) must be defined by a struct block")
+    if relation and (n.get("on") != None or n.get("when") != None) and not starts_struct_block(p, -1):
+        error_here(p, "a relation (" + article + " " + n["name"] + " ...) must be defined by a struct block")
     n["colon"] = pos(peek(p))
     n["value"] = parse_struct_block(p, t)
     # without an explicit field id, the extension adds one: the previous
@@ -252,12 +239,12 @@ def parse_struct_def(p, relation, article = None):
     return n
 
 def starts_relation(p):
-    """At `a name :`, `an name :`, `a name when`, `a name per` (or with
+    """At `a name :`, `an name :`, `a name on`, `a name when` (or with
     `an`; the article already checked)?"""
     i = p["i"]
     toks = p["toks"]
     return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and
-            (toks[i + 2]["kind"] == ":" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] in ("when", "per"))))
+            (toks[i + 2]["kind"] == ":" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] in ("when", "on"))))
 
 def starts_on_def(p):
     """At `name on name` (a reactive definition with triggers)?"""
@@ -301,18 +288,29 @@ def _parse_spread(p, n):
     if tok(p) == "*":
         n["spread"] = pos(advance(p))
 
-def parse_while_def(p):
-    """`name while cond : component(args)`: an instance of a component that
-    exists only while cond holds (extension: reactive variables; see
+def _parse_triggers(p):
+    """`t1, t2, ...` after `on`: [{id, pos}]."""
+    triggers = []
+    for _ in range(len(p["toks"])):
+        nt = parse_ident(p)
+        triggers.append({"id": nt["val"], "pos": pos(nt)})
+        if tok(p) != ",":
+            break
+        advance(p)
+    return triggers
+
+def parse_when_def(p):
+    """`name when cond : component(args)`: an instance of a component that
+    exists only when cond holds (extension: reactive variables; see
     compiler/ext/component.star)."""
     t = advance(p)
     n = node("reactive", t)
     n["name"] = t["val"]
-    n["whilepos"] = pos(advance(p))  # while
-    n["while"] = parse_test(p)
+    n["whenpos"] = pos(advance(p))  # when
+    n["when"] = parse_test(p)
     n["colon"] = pos(peek(p))
     if starts_struct_block(p, -1):
-        error_here(p, "an instance with a condition is `name while cond: component(args)`, not a struct block")
+        error_here(p, "an instance with a condition is `name when cond: component(args)`, not a struct block")
     consume(p, ":")
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
@@ -509,8 +507,8 @@ def parse_small_stmt(p):
         n["colon"] = pos(colon)
         _parse_spread(p, n)
         n["value"] = parse_expr(p, False)
-        if tok(p) == "while":
-            error_here(p, "a condition goes before the colon: " + x["id"] + " while cond: component(args)")
+        if tok(p) == "name" and peek(p)["val"] == "when":
+            error_here(p, "a condition goes before the colon: " + x["id"] + " when cond: component(args)")
         return n
     n = node("expr", t)
     n["x"] = x
