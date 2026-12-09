@@ -363,7 +363,7 @@ standard input.
   - No member: with contagious None (the default), a relation that has no
     member for the update (it is empty, or none matches the key) reads as
     None in a definition, whose provenance says so (`("relation", "fill",
-    file, line)`, the line of the read). `??` replaces it (`fill.qty ??
+    file, line, col)`, where the read is). `??` replaces it (`fill.qty ??
     0`); a field left None (where it doesn't end in `?? None`) makes the
     update fail, and its `xError` member says which field and why (see
     "No None fields"). A lone definition computed from an empty relation
@@ -498,14 +498,20 @@ standard input.
     can assign it. Its own members hold a None by design, and always
     apply; it has no relation of errors of its own. Defining `xError`
     yourself is a compile error ("defined twice"). In the REPL, a new
-    member is echoed as `orderError = struct(...)`.
+    member is echoed as `orderError = struct(...)`, with a comment that
+    says where its None started (with contagious None): `# order.quantity
+    was None: replace.acked was None (replace has no matching member),
+    at <input 4>:2:32` (the source text at the provenance's first entry,
+    for a relation read; else what it was: an error and its message, a
+    None written, a function that returned None...; `whyComment` in
+    host/repl_core.mjs).
     When nothing in the program reads xError (no definition or
     observer), the rejected update is also reported on stderr, one line
     per None, so that a line that changed nothing doesn't pass
     unnoticed: `<stdin>:3: update not applied: sale would be None
     (after a change of phase): it reads its own previous value, and has
     none yet`, or, for a None that started elsewhere, where it did
-    (`None at prog.star:21`, `relation bite at prog.star:16`). Not
+    (`None at prog.star:21:8`, `relation bite at prog.star:16:32`). Not
     when the None is an error's (its traceback was printed when it
     happened), nor for an input that doesn't fit (reported as such, see
     above). In the REPL the positions are `<input N>`'s; there, a
@@ -711,7 +717,7 @@ standard input.
       total on click, price: (click and (count * 100)) ?? price
 
   - In expr, a trigger that didn't fire in the update reads as None (its
-    provenance: `("absent", t, file, line)`). If expr is None only
+    provenance: `("absent", t, file, line, col)`). If expr is None only
     because of that, x keeps its value and doesn't count as changed; in a
     struct block, each field that is keeps its previous value (a field
     with none yet, whose trigger hasn't fired, is None). So `total` above
@@ -732,7 +738,7 @@ standard input.
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
   - x isn't computed on the first run (nothing has fired). Until a
-    trigger fires it reads as None (`("unfired", x, file, line)`), so
+    trigger fires it reads as None (`("unfired", x, file, line, col)`), so
     `count ?? 0` gives a value till then; in x's own definition it reads
     as the identity, as any first self-reference, so `count + 1` counts
     from 0. A definition that reads x before it fires is None too:
@@ -1055,7 +1061,7 @@ standard input.
     for v in x: ...  # error: for: cannot iterate over None
     x == None      # compile error: an operation on None is always None
     None + 1       # compile error, likewise
-    provenance(x)  # [("literal", "None", "prog.star", 1)]
+    provenance(x)  # [("literal", "None", "prog.star", 1, 5)]
 
 Four things about None: an operation on it gives None instead of an
 error; it is never coerced, to False or to an empty sequence (in an
@@ -1181,12 +1187,12 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
   - on stderr, when it happens: the same traceback and message as if it
     had ended the program (above);
   - in the None: its trace starts with the entry
-    `("error", message, file, line)`: the error's message, and the file
-    and line of the innermost frame of that traceback, i.e. where it
-    happened. So `provenance(half)` above is
-    `[("error", "floored division by zero", "prog.star", 2),
-    ("function", "ratio", "prog.star", 2), ("reactive", "half",
-    "prog.star", 5)]`: what went wrong and where, then how the None got
+    `("error", message, file, line, col)`: the error's message, and the
+    file, line and column of the innermost frame of that traceback, i.e.
+    where it happened. So `provenance(half)` above is
+    `[("error", "floored division by zero", "prog.star", 2, 14),
+    ("function", "ratio", "prog.star", 2, 5), ("reactive", "half",
+    "prog.star", 5, 8)]`: what went wrong and where, then how the None got
     here. A program can act on it:
 
         cause : [e for e in provenance(half) if e[0] == "error"]
@@ -1315,10 +1321,13 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
   The builtin does run, up to the failure: a callback (`key = f`) may
   have been called, and a list it was changing may be half changed.
 - Provenance: `provenance(v)` returns what a None passed through, oldest
-  first, as a list of tuples `(kind, id, file, line)`; `[]` for anything
-  that isn't None. The kinds:
-  - `"literal"`, id `"None"`: where it was written (`<stdin>` and the
-    input line, on a reactive program's standard input);
+  first, as a list of tuples `(kind, id, file, line, col)`; `[]` for
+  anything that isn't None. The column counts from 1 (0 where it isn't
+  known: a None the runtime makes with no place of its own); for an
+  expression it is where the expression starts, as in tracebacks for an
+  error (where they point at an operator: `a // b`, at `//`). The kinds:
+  - `"literal"`, id `"None"`: where it was written (`<stdin>`, the
+    input line and the column, on a reactive program's standard input);
   - `"function"`, id the function's name (`"lambda"` for a lambda): the
     line of the `return` it left by; for a function that returns nothing,
     which is where a None starts, the line of the bare `return`, or of the
@@ -1333,17 +1342,19 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
     "None further in";
   - `"relation"`, id a relation: read in a definition while it had no
     member for the update (it was empty, or no member matched the key;
-    see "No member" under relations), at the line of the read;
+    see "No member" under relations), where the read is (`replace` in
+    `replace.acked`);
   - `"reactive"`, id the reactive variable: the line of its definition,
     each time it is computed to None; for a field of a struct block,
-    `"order.cost"` and the field's line; and file `<stdin>` with the input
-    line, when it is assigned there.
+    `"order.cost"` and where the field's value starts; and file
+    `<stdin>` with the input line and the value's column, when it is
+    assigned there.
 
   For example, with `price : prices.get(item)` on line 13 and
   `total : double(price) * qty` on line 14, `provenance(total)` is
-  `[("builtin", "get", "prog.star", 13), ("reactive", "price",
-  "prog.star", 13), ("function", "double", "prog.star", 5), ("reactive",
-  "total", "prog.star", 14)]`. An operation adds nothing: `x + 1` is x,
+  `[("builtin", "get", "prog.star", 13, 9), ("reactive", "price",
+  "prog.star", 13, 9), ("function", "double", "prog.star", 5, 5),
+  ("reactive", "total", "prog.star", 14, 9)]`. An operation adds nothing: `x + 1` is x,
   trace and all. Each entry is listed once, where the None first passed:
   a None going round a loop, or a reactive variable recomputed from
   itself, doesn't grow. A None from elsewhere (inside the prelude, say a
@@ -1354,7 +1365,7 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
   through the definitions and observers that read it.
   On standard input a value is a literal (no expressions), so `qty :
   None` gives qty a None (provenance: `("literal", "None", "<stdin>",
-  line)`), which fails the update unless qty's definition allows it, and
+  line, col)`), which fails the update unless qty's definition allows it, and
   `qty : None + 1` is a bad line.
   A variable recomputed to a None that came another way than the one it
   held counts as changed, so what reads it is recomputed and holds the

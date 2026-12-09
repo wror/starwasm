@@ -6,7 +6,7 @@
 #   x or 1, x and 1, 1 if x else 2, [v for v in x]          # None too
 #   if x: ..., while x: ..., for v in x: ...                # errors
 #   x ?? 1                                                  # 1
-#   provenance(x)      # [("literal", "None", "prog.star", 1), ...]
+#   provenance(x)      # [("literal", "None", "prog.star", 1, 5), ...]
 #
 # On by default in programs with reactive variables (ext/reactive.star),
 # else off; the compiler options --contagiousnone and --nocontagiousnone
@@ -35,11 +35,12 @@
 #
 #    While a reactive program is updated (rt_none_try, used by the reactive
 #    runtime), the same `try`s catch every error, and the error becomes a
-#    None whose trace starts with ("error", message, file, line): after its
+#    None whose trace starts with ("error", message, file, line, col): after its
 #    first run, such a program doesn't stop on an error.
 #
 # 2. Provenance. A None is a $NoneType struct {via, prev} (lib/runtime.star):
-#    `via` is an entry (kind, id, file, line), a tuple, and `prev` the None
+#    `via` is an entry (kind, id, file, line, col), a tuple (col from 1; 0
+#    if not known), and `prev` the None
 #    it was before. transform marks the places a None passes through
 #    ("%via": a function's return values and a reactive definition's value;
 #    "%site": a return without a value), and the expr hook wraps them in
@@ -58,8 +59,8 @@
 #    operator is compiled here whether or not the extension is on).
 #
 # Marks on AST nodes (set by transform, read by the hooks):
-#   "%via": (kind, id, line)   wrap the value: it passes through this
-#   "%site": (kind, id, line)  (on a None name) the None that starts here
+#   "%via": (kind, id, line, col)   wrap the value: it passes through this
+#   "%site": (kind, id, line, col)  (on a None name) the None that starts here
 #   "%iter": "for" | "comp"    a loop's iterable: None is an error (a for
 #                              statement), or the comprehension's value
 #   "%must": "if" | "while" | "comp"
@@ -102,6 +103,7 @@ load("../../lib/builtins.star", "METHODS")
 load("../../lib/runtime.star", "S", "vi")
 load("../../lib/wasm.star", "EQREF", "I32", "add_func", "add_global", "ref")
 load("../parser.star", "parse_file")
+load("../resolve.star", "start_of")
 
 V = EQREF
 NONE = gget("None")
@@ -195,7 +197,7 @@ def transform(cg, mc):
             _mark_stmts(mod["stmts"], None)
 
 def _site(kind, name, posn):
-    return {"kind": "name", "id": "None", "pos": posn, "%site": (kind, name, posn[0])}
+    return {"kind": "name", "id": "None", "pos": posn, "%site": (kind, name, posn[0], posn[1])}
 
 def _mark_stmts(stmts, fname):
     """fname: the function whose body stmts is in (its return values get
@@ -219,7 +221,7 @@ def _mark_stmts(stmts, fname):
                 s["value"] = _site("function", fname, s["pos"])
             else:
                 _mark(s["value"], None)
-                _via(s["value"], ("function", fname, s["pos"][0]))
+                _via(s["value"], ("function", fname, s["pos"][0], s["pos"][1]))
         elif k == "if":
             _mark(s["test"], None)
             s["test"]["%must"] = "if"
@@ -283,7 +285,7 @@ def _mark(x, _):
         if key != "scope" and key != "pos" and not key.startswith("%"):
             _mark(x[key], None)
     if k == "lambda":
-        _via(x["body"], ("function", "lambda", x["pos"][0]))
+        _via(x["body"], ("function", "lambda", x["pos"][0], x["pos"][1]))
     elif k == "comp":
         for c in x["clauses"]:
             if c["kind"] == "for":
@@ -292,7 +294,7 @@ def _mark(x, _):
                 c["test"]["%must"] = "comp"
     d = x.get("defines")
     if d != None:
-        _via(x, ("reactive", d[0], d[1]))
+        _via(x, ("reactive", d[0], d[1], d[2]))
 
 # ---------------------------------------------------------------- code pieces
 
@@ -313,17 +315,17 @@ def _lazy(mc, key, init):
     return call(fn)
 
 def _entry(mc, entry):
-    """Code for the tuple (kind, id, file, line) of entry (kind, id, line),
-    a place in the module being compiled."""
+    """Code for the tuple (kind, id, file, line, col) of entry (kind, id,
+    line, col), a place in the module being compiled."""
     m = mc["m"]
-    kind, name, line = entry
-    key = "e:" + kind + ":" + name + ":" + mc["file"] + ":" + str(line)
-    return _lazy(mc, key, new("Tuple", arr_fixed("Vals", S(m, kind), S(m, name), S(m, mc["file"]), vi(line))))
+    kind, name, line, col = entry
+    key = "e:" + kind + ":" + name + ":" + mc["file"] + ":" + str(line) + ":" + str(col)
+    return _lazy(mc, key, new("Tuple", arr_fixed("Vals", S(m, kind), S(m, name), S(m, mc["file"]), vi(line), vi(col))))
 
 def _origin(mc, entry):
     """Code for the None that starts at entry."""
-    kind, name, line = entry
-    key = "n:" + kind + ":" + name + ":" + mc["file"] + ":" + str(line)
+    kind, name, line, col = entry
+    key = "n:" + kind + ":" + name + ":" + mc["file"] + ":" + str(line) + ":" + str(col)
     return _lazy(mc, key, call("rt_none_via", NONE, _entry(mc, entry)))
 
 def _code(t, e):
@@ -380,7 +382,7 @@ def _protect(cg, mc, fc, code, marked = [], result = V, strict = False):
     mentions NoneType, so the doing of a None further in, among a list's
     elements, say; or any error at all while a reactive program is
     updated: catch_all) makes the result a None whose trace starts with
-    the error, ("error", message, file, line) (for a condition, result
+    the error, ("error", message, file, line, col) (for a condition, result
     I32: false). What the unwinding skipped is put right: the call depth,
     and the iteration counts of the values in the locals `marked` (the
     operation's arguments), which a builtin looping over them had raised."""
@@ -514,7 +516,7 @@ def expr(cg, mc, fc, e):
     if k == "name":
         if e.get("gen", False) or not _literal_none(cg, mc, fc, e):
             return None
-        return _origin(mc, ("literal", "None", e["pos"][0]))
+        return _origin(mc, ("literal", "None", e["pos"][0], e["pos"][1]))
     if k == "binop":
         op_ = e["op"]
         if op_ == "and" or op_ == "or":
@@ -707,7 +709,7 @@ def _result(mc, e, name, code):
     through here."""
     if e.get("%discard", False) or name == "provenance":
         return code
-    return call("rt_none_via", code, _entry(mc, ("builtin", name, e["lparen"][0])))
+    return call("rt_none_via", code, _entry(mc, ("builtin", name, start_of(e)[0], start_of(e)[1])))
 
 def _dynamic(cg, mc, fc, e, f, args2, pairs):
     """A call through the value in local f (not None), its arguments
@@ -976,9 +978,10 @@ def prelude(mc):
 # _n_changed and _n_origin, which do nothing when the extension is off
 # (RUNTIME_OFF).
 RUNTIME = r'''
-def _n_tag(v, kind, name, file, line):
-    """v, having passed through (kind, name, file, line) if it is None."""
-    return _none_via(v, (kind, name, file, line))
+def _n_tag(v, kind, name, file, line, col = 0):
+    """v, having passed through (kind, name, file, line, col) if it is
+    None (col from 1; 0: not known)."""
+    return _none_via(v, (kind, name, file, line, col))
 '''
 
 RUNTIME_ON = r'''
@@ -987,7 +990,7 @@ def _n_on():
 
 def provenance(x):
     """Where a None comes from: what it passed through, oldest first, as
-    tuples (kind, id, file, line); [] for any other value."""
+    tuples (kind, id, file, line, col); [] for any other value."""
     return _none_trace(x)[::-1]
 
 def _n_none(x):
@@ -1007,7 +1010,7 @@ def _n_try_at(f, file, line):
     if v == None:
         t = _none_trace(v)
         if len(t) == 1 and t[0][0] == "error" and t[0][2] == "":
-            return _none_via(None, ("error", t[0][1], file, line))
+            return _none_via(None, ("error", t[0][1], file, line, 0))
     return v
 
 def _n_changed(old, new):

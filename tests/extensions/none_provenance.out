@@ -1,52 +1,52 @@
 a literal: None
-    literal None (tests/extensions/none_provenance.star:37)
+    literal None (tests/extensions/none_provenance.star:37:5)
 an operation adds nothing: None
-    literal None (tests/extensions/none_provenance.star:37)
+    literal None (tests/extensions/none_provenance.star:37:5)
 through a function: None
-    literal None (tests/extensions/none_provenance.star:37)
-    function ident (tests/extensions/none_provenance.star:13)
+    literal None (tests/extensions/none_provenance.star:37:5)
+    function ident (tests/extensions/none_provenance.star:13:5)
 through two, once each: None
-    literal None (tests/extensions/none_provenance.star:37)
-    function ident (tests/extensions/none_provenance.star:13)
-    function twice (tests/extensions/none_provenance.star:17)
+    literal None (tests/extensions/none_provenance.star:37:5)
+    function ident (tests/extensions/none_provenance.star:13:5)
+    function twice (tests/extensions/none_provenance.star:17:5)
 round a loop, once each: None
-    literal None (tests/extensions/none_provenance.star:37)
-    function ident (tests/extensions/none_provenance.star:13)
-    function loop (tests/extensions/none_provenance.star:35)
+    literal None (tests/extensions/none_provenance.star:37:5)
+    function ident (tests/extensions/none_provenance.star:13:5)
+    function loop (tests/extensions/none_provenance.star:35:5)
 no return value: None
-    function nothing (tests/extensions/none_provenance.star:19)
+    function nothing (tests/extensions/none_provenance.star:19:1)
 a bare return: None
-    function bare (tests/extensions/none_provenance.star:24)
+    function bare (tests/extensions/none_provenance.star:24:9)
 nested: None
-    literal None (tests/extensions/none_provenance.star:29)
-    function inner (tests/extensions/none_provenance.star:29)
-    function outer (tests/extensions/none_provenance.star:30)
+    literal None (tests/extensions/none_provenance.star:29:16)
+    function inner (tests/extensions/none_provenance.star:29:9)
+    function outer (tests/extensions/none_provenance.star:30:5)
 a lambda: None
-    literal None (tests/extensions/none_provenance.star:37)
-    function lambda (tests/extensions/none_provenance.star:46)
+    literal None (tests/extensions/none_provenance.star:37:5)
+    function lambda (tests/extensions/none_provenance.star:46:19)
 a default: None
-    literal None (tests/extensions/none_provenance.star:47)
-    function lambda (tests/extensions/none_provenance.star:47)
+    literal None (tests/extensions/none_provenance.star:47:31)
+    function lambda (tests/extensions/none_provenance.star:47:20)
 a builtin's result: None
-    builtin get (tests/extensions/none_provenance.star:48)
+    builtin get (tests/extensions/none_provenance.star:48:28)
 a method's result: None
-    builtin clear (tests/extensions/none_provenance.star:49)
+    builtin clear (tests/extensions/none_provenance.star:49:27)
 a stored one, given back: None
-    literal None (tests/extensions/none_provenance.star:37)
-    builtin get (tests/extensions/none_provenance.star:50)
+    literal None (tests/extensions/none_provenance.star:37:5)
+    builtin get (tests/extensions/none_provenance.star:50:34)
 a loaded function: None
-    builtin get (tests/extensions/modules/none_mod.star:4)
-    function lookup (tests/extensions/modules/none_mod.star:4)
+    builtin get (tests/extensions/modules/none_mod.star:4:12)
+    function lookup (tests/extensions/modules/none_mod.star:4:5)
 falling off the end: None
-    function first (tests/extensions/modules/none_mod.star:6)
+    function first (tests/extensions/modules/none_mod.star:6:1)
 
 print's result: None
-    builtin print (tests/extensions/none_provenance.star:53)
+    builtin print (tests/extensions/none_provenance.star:53:24)
 the first None operand: None
-    literal None (tests/extensions/none_provenance.star:37)
-    function ident (tests/extensions/none_provenance.star:13)
+    literal None (tests/extensions/none_provenance.star:37:5)
+    function ident (tests/extensions/none_provenance.star:13:5)
 unpacked: None
-    function nothing (tests/extensions/none_provenance.star:19)
+    function nothing (tests/extensions/none_provenance.star:19:1)
 not None: 1
 the trace of a trace: []
-[("literal", "None", "tests/extensions/none_provenance.star", 37)] [] False None
+[("literal", "None", "tests/extensions/none_provenance.star", 37, 5)] [] False None

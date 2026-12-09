@@ -48,7 +48,7 @@ def zip(*args: Any) -> list[Any]
 def dict(*args: Any, **kwargs: Any) -> dict[Any, Any]
 def read_file(path: str) -> str
 def write_file(path: str, data: Any) -> None
-def provenance(x: Any) -> list[tuple[str, str, str, int]]
+def provenance(x: Any) -> list[tuple[str, str, str, int, int]]
 argv: list[str]
 proto: Any
 time: Any

@@ -204,7 +204,7 @@ function reactiveNames(entries) {
 // is None, and so is a string + None: `??` replaces it. And None is told by
 // its type: there `v == None` doesn't compile, and type(v) is None; without
 // contagious None it is "NoneType".)
-function statementCode(src, num, names, echoed = new Set()) {
+function statementCode(src, num, names, echoed = new Set(), why = true) {
   let code = src.replace(/\s+$/, "");
   const known = new Set(names);
   for (const { name, rest, relation } of reactiveDefs(code)) {
@@ -224,13 +224,53 @@ function statementCode(src, num, names, echoed = new Set()) {
       echoed.add(shownName);
       const seen = `_shown${num}_${shownName}`;
       const shown = JSON.stringify(shownName + " = ");
+      // (a member of xError: and where its None started, as a line
+      // "#why\t<x.field>\t<the provenance entry>" that mapValues makes a
+      // comment of)
+      const what = JSON.stringify(name);
+      const whyCode = shownName === name + "Error" && why
+        ? `, print("${WHY}" + (${what} + "." + v[-1].field if v[-1].field else ${what}) + "\\t" + repr(provenance(v[-1].value)[0])) if provenance(v[-1].value) else None`
+        : "";
       code += `\n${seen} = []\n` + (relation
-        ? `(lambda v, seen: print(${shown} + repr(v[-1])) if seen and v else None)(${shownName}, ${seen})`
+        ? `(lambda v, seen: (print(${shown} + repr(v[-1]))${whyCode}) if seen and v else None)(${shownName}, ${seen})`
         : `(lambda v, seen: print(${shown} + (repr(v) ?? "None")) if seen else None)(${shownName}, ${seen})`) +
         `\n${seen}.append(True)`;
     }
   }
   return { code, offset: 0 };
+}
+
+// The start of the line an echo of xError prints with where its None
+// started (statementCode), which mapValues turns into a comment (whyComment).
+const WHY = "#why\\t";
+
+// "# x.field was None: <why>, <where>" for a WHY line's rest ("x.field\t"
+// + the provenance entry, its position mapped): the origin in words, with
+// the source text there for a relation read (`replace.acked`).
+function whyComment(rest, entries) {
+  const m = /^([^\t]*)\t\("(\w+)", ("(?:\\.|[^"\\])*"), "((?:\\.|[^"\\])*)", (\d+), (\d+)\)$/.exec(rest);
+  if (!m) return null;
+  const [, what, kind, idRepr, file, line, col] = m;
+  let id;
+  try { id = JSON.parse(idRepr); } catch { id = idRepr; }
+  const where = file + ":" + line + (col !== "0" ? ":" + col : "");
+  // the dotted name at that place, if it is in an input of the session
+  const input = /^<input (\d+)>$/.exec(file);
+  const entry = input && entries.find((c) => String(c.num) === input[1]);
+  const typed = entry ? (entry.typed ?? entry.src) : null;
+  const text = typed && col !== "0" ? /^[A-Za-z_][\w.]*/.exec((typed.split("\n")[line - 1] ?? "").slice(col - 1))?.[0] : null;
+  const why = {
+    relation: `${text ?? id} was None (${id} has no matching member)`,
+    literal: "None written",
+    error: `an error, ${JSON.stringify(id)}`,
+    builtin: `${id}() returned None`,
+    function: `${id}() returned None`,
+    reactive: `${id} was None`,
+    self: `${id} reads its own previous value, and has none yet`,
+    unfired: `${id} hasn't fired yet`,
+    absent: `${id} didn't fire in this update`,
+  }[kind] ?? `${kind} ${id}`;
+  return `# ${what} was None: ${why}, at ${where}`;
 }
 
 // The reactive variables that earlier inputs echo (statementCode).
@@ -871,15 +911,18 @@ export class Session {
   }
 
   // mapPositions for what the session prints: also the positions values
-  // hold, as their repr shows them (provenance(x)'s `"file", line`): in
-  // the session file, or a line of standard input, as `"<input N>", line`.
+  // hold, as their repr shows them (provenance(x)'s `"file", line, col`):
+  // in the session file, or a line of standard input, as `"<input N>",
+  // line, col` (col 0: not known).
   mapValues(text, entries, path = this.sessionPath) {
     const file = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    text = text.replace(new RegExp(`"(<stdin>|${file})", (\\d+)`, "g"), (all, f, n) => {
-      const m = /^(<input [^>]*>):(\d+)$/.exec(this.mapPositions(`${f}:${n}`, entries, path));
-      return m ? `"${m[1]}", ${m[2]}` : all;
+    text = text.replace(new RegExp(`"(<stdin>|${file})", (\\d+), (\\d+)`, "g"), (all, f, n, col) => {
+      const known = col !== "0";
+      const m = /^(<input [^>]*>):(\d+)(?::(\d+))?$/.exec(this.mapPositions(`${f}:${n}` + (known ? `:${col}` : ""), entries, path));
+      return m ? `"${m[1]}", ${m[2]}, ${known ? m[3] : 0}` : all;
     });
-    return this.mapPositions(text, entries, path);
+    text = this.mapPositions(text, entries, path);
+    return text.replace(/^#why\t(.*)$/gm, (all, rest) => whyComment(rest, entries) ?? all);
   }
 
   // Compile and run chunks; returns {ok, stdout, error}, and prog: the live
@@ -981,7 +1024,7 @@ export class Session {
       candidates.push({ src, num, ...echoCode(src) });
       candidates.push({ src, num, ...onceCode(src, num) });
     }
-    if (!candidates.length || !candidates[0].update || redefine) candidates.push({ src, num, ...statementCode(src, num, reactiveNames(history), echoedNames(history)) });
+    if (!candidates.length || !candidates[0].update || redefine) candidates.push({ src, num, ...statementCode(src, num, reactiveNames(history), echoedNames(history), !this.dialectFlags.includes("--nocontagiousnone")) });
 
     if (this.checking && !candidates[0].update) {
       // .check on: an input with type errors is not run

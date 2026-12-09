@@ -8,7 +8,7 @@ def double(n):
     return n * 2
 
 def show(label, v):
-    print(label, repr(v), ["%s %s %s:%d" % e for e in provenance(v)])
+    print(label, repr(v), ["%s %s %s:%d:%d" % e for e in provenance(v)])
 
 prices = {"apple": 3}
 item : "apple"
