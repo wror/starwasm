@@ -115,11 +115,12 @@ let checkId = 0;
 
 // Mark what the checker found in the input, marks: [{line, from, to,
 // message}], the last line being `typed` (the input field's, or null: all
-// were entered). The lines entered keep their marks if it found nothing,
-// which is also what it says of an input that doesn't parse yet.
+// were entered); or null if it can't tell (the input doesn't parse yet):
+// then the lines entered keep their marks. ([] clears them: a mark made
+// while the input was incomplete goes once it is right.)
 function mark(marks, typed) {
-  const of = (n) => marks.filter((m) => m.line === n);
-  if (marks.length) {
+  const of = (n) => (marks ?? []).filter((m) => m.line === n);
+  if (marks !== null) {
     echoes.forEach(({ span, entry }, n) => {
       const text = entry[1];
       entry[2] = of(n).map((m) => ({ from: m.from + PROMPT, to: m.to + PROMPT, message: m.message }));
@@ -290,7 +291,7 @@ function start(note) {
       if (checking && m.id === checking.id && input.value === checking.text && pending === 0) mark(m.marks, input.value);
     } else if (m.type === "echo") {
       echoes.push(write(m.text, "echo"));
-      mark(m.marks ?? [], null);
+      mark(m.marks ?? null, null);
     }
     else if (m.type === "out") {
       const { span } = write(m.text);

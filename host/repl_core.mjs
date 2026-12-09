@@ -758,10 +758,13 @@ export class Session {
    * the unfinished input, then it), found by the type checker without
    * running anything: [{line, from, to, message}], the characters
    * [from, to) of that line of the input (from 0) and the checker's
-   * message, with its notes. None for an input that doesn't parse (yet).
+   * message, with its notes: none ([]) if it has no type errors; null if
+   * that can't be told (an input that doesn't parse yet, or no checker),
+   * so that marks made before are kept rather than cleared.
    */
   async diagnose(line) {
-    if (!this.checker || (this.buffer.length === 0 && isCommand(line))) return [];
+    if (!this.checker) return null;
+    if (this.buffer.length === 0 && isCommand(line)) return [];
     const lines = [...this.buffer, line];
     const src = lines.join("\n");
     if (src.trim() === "") return [];
@@ -769,9 +772,11 @@ export class Session {
     if (r.ok) return [];
     const found = [];
     let at = null; // the diagnostic that notes belong to, if it is in this input
+    let checked = false; // (else it didn't parse: the checker said only that)
     for (const l of r.error.split("\n")) {
       const m = /^<input ([^>]*)>:(\d+):(\d+): (error|note): (.*)$/.exec(l);
       if (!m) continue;
+      checked = true;
       if (m[4] === "note") {
         if (at) at.message += `\nnote: ${m[5]}` + (m[1] === "?" ? "" : ` (input ${m[1]}, line ${m[2]})`);
         continue;
@@ -782,7 +787,7 @@ export class Session {
       const [from, to] = diagnosticRange(lines[n], Number(m[3]) - 1);
       found.push(at = { line: n, from, to, message: m[5] });
     }
-    return found;
+    return checked ? found : null;
   }
 
   /**
