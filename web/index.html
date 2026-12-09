@@ -74,6 +74,26 @@
     border: 1px solid var(--err); border-radius: 6px; box-shadow: 0 2px 10px rgb(0 0 0 / .18);
     font: 13px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
   }
+  /* earlier inputs, which a click opens for editing (web/repl.js) */
+  #out .typed { cursor: pointer; border-radius: 3px; }
+  #out .typed.hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .editor {
+    white-space: normal; margin: 4px 0 6px; padding: 6px 8px 8px;
+    border: 1px solid var(--accent); border-radius: 6px;
+    background: color-mix(in srgb, var(--accent) 4%, var(--panel));
+  }
+  .editor-head { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .editor textarea {
+    display: block; width: 100%; resize: vertical; min-height: 2.2em; overflow: hidden;
+    font: inherit; color: var(--fg); background: var(--panel); tab-size: 4; white-space: pre;
+    border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; outline: 0;
+  }
+  .editor textarea:focus { border-color: var(--accent); }
+  .editor-bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 6px; }
+  .editor-hint { color: var(--muted); font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .editor-err { white-space: pre-wrap; margin-top: 4px; }
+  .editor-err:empty { display: none; }
+  .editor.running .editor-hint::before { content: "running… "; }
   #status { color: var(--muted); font-size: 13px; min-width: 6em; }
   .schema { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; max-width: calc(100vw - 32px); min-width: 0; }
   #schema-name { font: 13px ui-monospace, Menlo, Consolas, monospace; color: var(--fg); max-width: 22em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -121,6 +141,7 @@
   Pasting from a REPL session (lines with the <code>&gt;&gt;&gt;</code> prompt) enters what was typed there, not what was printed.
   ↑/↓ history, Ctrl-L (or Clear) clears the screen, Tab completes names, and after a <code>.</code> the fields or methods of the value's type.
   Type errors in what you type are marked in red; point at one for the type checker's message.
+  Click an earlier input (or type <code>.edit N</code>) to change it, a definition say: it then runs in place of the old one, followed by the inputs after it.
   The session is saved in this browser and restored when you come back; <code>.reset</code> clears it and the screen.
   <b>Schema…</b> loads a protobuf descriptor set (<code>protoc --include_imports --descriptor_set_out=set.binpb</code>) for <code>proto.file()</code>; it is kept until removed.
   <a href="https://github.com/wror/starwasm">Source</a><!--sha-->
