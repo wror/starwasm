@@ -2,9 +2,9 @@
 
 A self-hosting [Starlark](https://starlark-lang.org/) → WebAssembly (WasmGC) compiler, written in Starlark.
 
-Also: an attempt to make programming much better! There is relatively little human-written documentation, more to come:
+Also: an attempt to make programming better overall! There is relatively little human-written documentation, more to come:
 * [INTRODUCTION](INTRODUCTION.md)
-* [operator PRECEDENCE](PRECEDENCE.md)
+* [Operator PRECEDENCE](PRECEDENCE.md)
 
 **[▶ Try the REPL in your browser](https://wror.github.io/starwasm/)**: the
 compiler, compiled to Wasm by itself, runs in the page and compiles each
