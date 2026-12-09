@@ -460,7 +460,12 @@ standard input.
     its members'. Else the update fails as for a None: `<x>Error` gets a
     member, with the field (`"[1]"` for an element) and, for a wrong type,
     a None that carries the reason (`provenance`), which is printed on
-    stderr too (`<stdin>:3: q: it is a string, not an int`). So the
+    stderr too (`<stdin>:3:5: q should be an int, not a string like
+    "x"`; for a field, `req.qty should be ...`; the column
+    where the part that doesn't fit starts, or the value around it that
+    the line gives, say a value a constructor takes by position: `_r_col`;
+    in the REPL, where it is in what was typed, a struct block's line
+    and column too: `Session.mapPositions`). So the
     types the checker gives reactive variables hold for what standard
     input gives them. Code: reactive.star (`_r_input_bad`,
     `_r_inner_nones`, `_r_mismatch`, `_needed`, `_none_inside`); test:
