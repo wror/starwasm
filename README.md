@@ -43,3 +43,4 @@ Here's the summary of language features on top of starlark:
 The web repl has amenities:
 * local storage for replay-based persistence
 * tab completion
+* editing any line
