@@ -18,12 +18,21 @@
 // text} asks for those of the line being typed, answered with
 // {type: "checked", id, marks};
 // {type: "clear"} instead for .reset (the screen is cleared too),
-// {type: "out" | "err", text}, {type: "prompt", more} after each line,
+// {type: "out" | "err", text}, {type: "prompt", more, accepted} after each
+// line (accepted: the number of the input it completed, if the session
+// kept it, else null),
 // {type: "fatal", text} if the compiler can't be loaded, and
 // {type: "journal", journal} whenever the inputs accepted change, to save:
 // the session's journal() plus `files`, the files in memory (base64), which
 // the restore needs before replaying: the session's load()s are compiled
 // before it runs the write_file()s that make them.
+//
+// Editing an earlier input (Session.edit): {type: "source", num} asks for
+// input num as typed, answered with {type: "source", num, src} (src null
+// if the session has no such input; ".edit N" typed sends that too);
+// {type: "edit", num, src} replaces it and replays the session, answered
+// with {type: "edited", num, ok, error, transcript} (transcript: the
+// session's inputs, each with what it printed, to redraw the screen with).
 //
 // Files live in memory: read_file/write_file and load() see the files
 // written in this session (the session file itself is session.star).
@@ -124,9 +133,36 @@ onmessage = ({ data: m }) => {
       post({ type: "checked", id: m.id, marks });
     });
   }
+  else if (m.type === "source") {
+    busy = busy.then(() => post({ type: "source", num: m.num, src: session?.source(m.num) ?? null }));
+  }
+  else if (m.type === "edit") {
+    busy = busy.then(async () => {
+      let r = { ok: false, error: "the session isn't loaded\n" };
+      try {
+        if (session) r = await session.edit(m.num, m.src);
+      } catch (e) {
+        r = { ok: false, error: `internal error: ${e.stack || e}\n` };
+      }
+      post({ type: "edited", num: m.num, ...r });
+    });
+  }
   else if (m.type === "line") {
     busy = busy.then(async () => {
       let r = null;
+      const edit = /^\s*\.edit(?:\s+(\S*))?\s*$/.exec(m.line);
+      if (session && session.buffer.length === 0 && edit) {
+        // (opened in the page: nothing is echoed or run)
+        const num = Number(edit[1]);
+        const src = Number.isInteger(num) ? session.source(num) : null;
+        if (src === null) {
+          post({ type: "echo", text: ">>> " + m.line + "\n", marks: null });
+          post({ type: "err", text: edit[1] ? `there is no input ${edit[1]} in the session (.history lists them)\n` : "usage: .edit N (the input's number, as .history shows it)\n" });
+        } else post({ type: "source", num, src });
+        post({ type: "prompt", more: false, indent: "", accepted: null });
+        return;
+      }
+      const lastNum = session?.inputNum ?? 0;
       // echoed here, in order with the output of the lines before it
       if (session && session.buffer.length === 0 && m.line.trim() === ".reset") post({ type: "clear" });
       else {
@@ -146,7 +182,9 @@ onmessage = ({ data: m }) => {
         post({ type: "err", text: `internal error: ${stack}\n` });
       }
       if (r === "quit") post({ type: "out", text: "(nothing to quit in a web page: .reset starts over)\n" });
-      post({ type: "prompt", more: r === "more", indent: r === "more" ? session.indent() : "" });
+      const last = session?.history.at(-1);
+      const accepted = r !== "more" && last && last.num > lastNum ? last.num : null;
+      post({ type: "prompt", more: r === "more", indent: r === "more" ? session.indent() : "", accepted });
     });
   }
 };

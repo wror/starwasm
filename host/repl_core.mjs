@@ -36,7 +36,7 @@ export function helpText({ web = false } = {}) {
   .types          all types so far
   .check on|off   types on each line
   .reset          start over
-${web ? "" : "  .quit           exit (or end of input)\n"}  x : 5           new value for reactive x (or a struct block)
+${web ? "  .edit N         change input N (or click it)\n" : "  .quit           exit (or end of input)\n"}  x : 5           new value for reactive x (or a struct block)
 
 ` + prose('Blocks, open brackets and triple-quoted strings continue on "..." lines, ' +
     "which start indented as the block is (backspace to dedent); end a block with an empty line. " +
@@ -456,6 +456,12 @@ function literalsOnly(u, l, c) {
 const nameOf = (line) => /^[A-Za-z_]\w*/.exec(line)[0];
 // standard input's "x is computed from other reactive variables (...): it
 // can't be given a new value" (x's definition reads others: never updated)
+// An accepted input as typed (an update's src is the line sent).
+const src0 = (c) => (c.update ? c.typed ?? c.src : c.src);
+
+// What a split run (Session.run) prints after each input.
+const ENTRY_END = "\u241e starwasm: end of input \u241e";
+
 const isDerived = (err, name) => err.includes(`${name} is computed from other reactive variables (`);
 
 // The code for an expression input: evaluate into `_`, print its repr.
@@ -933,7 +939,24 @@ export class Session {
   // Compile and run chunks; returns {ok, stdout, error}, and prog: the live
   // program if the session has reactive variables (and the host can keep it
   // alive; else the program has run to its end).
-  async run(chunks) {
+  //
+  // split: also outputs, what each entry of chunks printed (Session.edit
+  // shows them input by input): each code entry ends with a print of
+  // ENTRY_END, and the host writes one when the program asks for the line
+  // after an update (the program has handled it then), so the output cut
+  // at ENTRY_END is one piece per entry, in order. That run is a different
+  // program, so if it fails (say, `print` was rebound) the session is run
+  // as it is, without outputs.
+  async run(chunks, split = false) {
+    if (split === true) {
+      const marked = chunks.map((c) => (c.update ? c : { ...c, code: c.code + `\nprint(${JSON.stringify(ENTRY_END)})` }));
+      const r = await this.run(marked, "marked");
+      if (!r.ok) return this.run(chunks);
+      const pieces = r.stdout.split(ENTRY_END + "\n");
+      // (nothing is printed after the last entry's end)
+      if (pieces.length !== chunks.length + 1 || pieces[chunks.length] !== "") return this.run(chunks);
+      return { ...r, stdout: pieces.join(""), outputs: pieces.slice(0, -1) };
+    }
     const code = codeOf(chunks).map((c) => c.code).join("\n") + "\n";
     this.writeFile(this.sessionPath, encoder.encode(code));
     let cerr = "";
@@ -959,7 +982,7 @@ export class Session {
       else lines += c.code.split("\n").length;
     }
     const bytes = this.readFile(this.wasmPath);
-    if (this.startProgram && reactiveNames(chunks).size > 0) {
+    if (this.startProgram && !split && reactiveNames(chunks).size > 0) {
       const prog = this.startProgram(bytes, queue);
       const r = await prog.pending;
       const [rerr, warning] = splitWarnings(r.err);
@@ -969,13 +992,19 @@ export class Session {
     }
     const out = [];
     let err = "";
+    let updating = false; // (split) an update was handed to the program
     const rs = runModule(loadModule(bytes), {
       stdout: (b) => out.push(b.slice()),
       stderr: (t) => (err += t),
       readFile: this.readFile,
       writeFile: this.writeFile,
-      readLine: (before) =>
-        queue.length && (before === 0 || queue[0].after < before) ? encoder.encode(queue.shift().src) : null,
+      readLine: (before) => {
+        if (updating) out.push(encoder.encode(ENTRY_END + "\n"));
+        updating = false;
+        if (!(queue.length && (before === 0 || queue[0].after < before))) return null;
+        updating = split === "marked";
+        return encoder.encode(queue.shift().src);
+      },
     });
     // an update that fails is reported on stderr while the program goes on;
     // an accepted session writes nothing there (but warnings)
@@ -995,12 +1024,7 @@ export class Session {
     if (src.split("\n").every((l) => stripComment(l)?.trim() === "")) return;
     const num = ++this.inputNum;
     const history = this.history;
-    const candidates = [];
-    // `x : value` (or a struct block `x:`), x reactive: if x's definition
-    // reads no other reactive variable, always a new value, sent to the
-    // program as standard input. If it reads others, never: with
-    // --globalreassign it is a redefinition of x, else an error (standard
-    // input's, which says why).
+    // (an update of a reactive variable: see candidates())
     const line = updateLine(src);
     const redefine = this.dialectFlags.includes("--globalreassign");
     let asUpdate = line !== null && reactiveNames(history).has(nameOf(line));
@@ -1022,16 +1046,8 @@ export class Session {
         return;
       }
       asUpdate = false; // (the program ignored the line) a redefinition
-    } else if (asUpdate) {
-      candidates.push({ src: line, typed: src, num, update: true }); // replay, which starts a live program
     }
-    if (asUpdate && !redefine) {
-      // (only the update)
-    } else if (!asUpdate && !looksLikeStatement(src)) {
-      candidates.push({ src, num, ...echoCode(src) });
-      candidates.push({ src, num, ...onceCode(src, num) });
-    }
-    if (!candidates.length || !candidates[0].update || redefine) candidates.push({ src, num, ...statementCode(src, num, reactiveNames(history), echoedNames(history), !this.dialectFlags.includes("--nocontagiousnone")) });
+    const candidates = this.candidates(src, num, history, asUpdate);
 
     if (this.checking && !candidates[0].update) {
       // .check on: an input with type errors is not run
@@ -1039,28 +1055,8 @@ export class Session {
       if (!t.ok) return this.err(t.error);
     }
 
-    let result;
-    for (let i = 0; i < candidates.length; i++) {
-      const c = candidates[i];
-      result = await this.run([...history, c]);
-      // `x : 5` with x reactive but not known as such here (an implicit
-      // relation, which the compiler knows): send it to the program as
-      // standard input (only when that error is in this input: one about an
-      // earlier input means this input is wrong some other way, e.g. `a : 2`
-      // after `a = 1`)
-      if (!result.ok && result.compile && i === candidates.length - 1 && line !== null && !c.update &&
-          result.error.includes(`<input ${num}>:`) && result.error.includes("cannot assign to reactive variable " + nameOf(line) + " ")) {
-        candidates.push({ src: line, typed: src, num, update: true });
-        continue;
-      }
-      // a new value for a variable computed from others: with
-      // --globalreassign, a redefinition (the next candidate)
-      if (!result.ok && c.update && i < candidates.length - 1 && isDerived(result.error, nameOf(line))) continue;
-      // An expression wrapper that doesn't compile: try the next form.
-      if (!result.ok && result.compile && i < candidates.length - 1) continue;
-      if (result.ok) history.push(c);
-      break;
-    }
+    const { result, accepted } = await this.attempt(candidates, history, [], num, line);
+    if (accepted) history.push(accepted);
     const printed = this.printed;
     this.out(result.stdout.startsWith(printed) ? result.stdout.slice(printed.length) : result.stdout);
     if (result.ok) {
@@ -1072,6 +1068,110 @@ export class Session {
       this.live = result.prog ?? null;
       this.onChange?.();
     } else this.err(result.error);
+  }
+
+  // The forms that input src (number num, after the inputs `history`) may
+  // be compiled as, in the order to try them (attempt): `x : value` (or a
+  // struct block `x:`), x reactive (asUpdate): if x's definition reads no
+  // other reactive variable, always a new value, sent to the program as
+  // standard input. If it reads others, never: with --globalreassign it is
+  // a redefinition of x, else an error (standard input's, which says why).
+  // Else an expression (printed), an expression reading reactive variables
+  // (printed once), or statements.
+  candidates(src, num, history, asUpdate) {
+    const line = updateLine(src);
+    const redefine = this.dialectFlags.includes("--globalreassign");
+    const candidates = [];
+    if (asUpdate) candidates.push({ src: line, typed: src, num, update: true });
+    if (asUpdate && !redefine) {
+      // (only the update)
+    } else if (!asUpdate && !looksLikeStatement(src)) {
+      candidates.push({ src, num, ...echoCode(src) });
+      candidates.push({ src, num, ...onceCode(src, num) });
+    }
+    if (!candidates.length || !candidates[0].update || redefine) candidates.push({ src, num, ...statementCode(src, num, reactiveNames(history), echoedNames(history), !this.dialectFlags.includes("--nocontagiousnone")) });
+    return candidates;
+  }
+
+  // Run the session with the first of candidates that works between the
+  // inputs `before` and `after`: {result (run's; split: with per-input
+  // outputs), accepted: the candidate, or null}.
+  async attempt(candidates, before, after, num, line, split = false) {
+    let result, accepted = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      result = await this.run([...before, c, ...after], split);
+      // `x : 5` with x reactive but not known as such here (an implicit
+      // relation, which the compiler knows): send it to the program as
+      // standard input (only when that error is in this input: one about an
+      // earlier input means this input is wrong some other way, e.g. `a : 2`
+      // after `a = 1`)
+      if (!result.ok && result.compile && i === candidates.length - 1 && line !== null && !c.update &&
+          result.error.includes(`<input ${num}>:`) && result.error.includes("cannot assign to reactive variable " + nameOf(line) + " ")) {
+        candidates.push({ src: line, typed: src0(c), num, update: true });
+        continue;
+      }
+      // a new value for a variable computed from others: with
+      // --globalreassign, a redefinition (the next candidate)
+      if (!result.ok && c.update && i < candidates.length - 1 && isDerived(result.error, nameOf(line))) continue;
+      // An expression wrapper that doesn't compile: try the next form.
+      if (!result.ok && result.compile && i < candidates.length - 1) continue;
+      if (result.ok) accepted = c;
+      break;
+    }
+    return { result, accepted };
+  }
+
+  /**
+   * Edit an accepted input: replace input `num` with src (lines joined by
+   * "\n"; nothing but blanks and comments removes the input), and replay
+   * the session with it. Any input may be changed this way, a definition
+   * included, since it replaces the old one rather than rebinding names.
+   * The inputs after it stay as they are, so they must still run.
+   * Returns {ok: true, transcript} (see transcript()), or {ok: false,
+   * error}: the session is left as it was.
+   */
+  async edit(num, src) {
+    const at = this.history.findIndex((c) => c.num === num);
+    if (at < 0) return { ok: false, error: `there is no input ${num} in the session (.history lists them)\n` };
+    if (this.buffer.length) return { ok: false, error: "an input is being typed: finish it first\n" };
+    const before = this.history.slice(0, at), after = this.history.slice(at + 1);
+    src = src.replace(/\s+$/, "");
+    let result, accepted = null;
+    if (src.split("\n").every((l) => stripComment(l)?.trim() === "")) {
+      result = await this.run([...before, ...after], true);
+    } else {
+      const line = updateLine(src);
+      const asUpdate = line !== null && reactiveNames(before).has(nameOf(line));
+      ({ result, accepted } = await this.attempt(this.candidates(src, num, before, asUpdate), before, after, num, line, true));
+      if (!accepted) return { ok: false, error: result.error || "the session failed\n" };
+    }
+    if (!result.ok) return { ok: false, error: result.error || "the session failed\n" };
+    this.history = accepted ? [...before, accepted, ...after] : [...before, ...after];
+    this.printed = result.stdout;
+    this.dropLive(); // (a split run leaves none: the next update replays)
+    this.onChange?.();
+    return { ok: true, transcript: this.transcript(result.outputs) };
+  }
+
+  /**
+   * The session as it would have looked typed in from the start: for each
+   * accepted input {num, src: as typed, out: what it printed}. outputs:
+   * what each input printed (run's, split); without them, all the output
+   * goes with the last input.
+   */
+  transcript(outputs) {
+    return this.history.map((c, i) => ({
+      num: c.num,
+      src: src0(c),
+      out: outputs?.[i] ?? (i === this.history.length - 1 ? this.printed : ""),
+    }));
+  }
+
+  /** The text of accepted input num as typed, or null. */
+  source(num) {
+    const c = this.history.find((c) => c.num === num);
+    return c ? src0(c) : null;
   }
 
   /**

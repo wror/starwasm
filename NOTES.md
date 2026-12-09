@@ -336,7 +336,7 @@ has warmed up the compiler.
 - Cost of replay: slow computations entered earlier rerun on every input.
   The incremental alternative (one small module per input, importing the
   runtime and earlier globals) would need separate compilation support.
-- Commands: .help .history .reset .quit.
+- Commands: .help .history .reset .quit (.edit N in the browser).
 
 ### In a browser
 
@@ -379,6 +379,23 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   #marks shows it over the field, whose own text is then transparent; any
   edit removes the marks until the next check. Nothing is blocked: the
   input runs as before unless .check is on. tests/repl/diagnose.mjs.
+- Earlier inputs can be edited (a definition, say, which retyping can't
+  change in the default dialect): clicking an input's lines, or `.edit N`,
+  opens it in a text box in its place (Enter indents as "..." lines do,
+  Ctrl/Shift-Enter runs, Esc cancels). Session.edit(num, src) in
+  host/repl_core.mjs replaces input num with src (an empty src removes
+  it), trying the same forms as a new input (Session.candidates/attempt,
+  shared with submit), and replays the session with the inputs after it
+  unchanged; if it fails (the input, or a later one that used the old
+  version) nothing changes and the box shows the error. The inputs keep
+  their numbers. The page then redraws the screen from Session.transcript:
+  each input as typed and what it prints now. For that, run(chunks, true)
+  splits the output per input: each code chunk ends with a print of a
+  marker, and the host writes one when the program asks for the line after
+  an update; if that run fails or the pieces don't add up, the plain run
+  is used and the output goes with the last input. The page keeps each
+  echoed line's input number (data-num, and in the screen saved); the
+  worker reports it with the prompt (`accepted`). tests/repl/edit.mjs.
 - Stop terminates the worker (a long computation) and restores the session
   without that input; Stop during a restore drops the saved session. A
   change of dialect (--globalreassign with --globalredefine, one toggle;

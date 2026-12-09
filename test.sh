@@ -210,6 +210,12 @@ if node tests/repl/paste.mjs > /dev/null; then
 else
   echo "repl paste: FAILED"; fail=1
 fi
+# Editing an earlier input (Session.edit).
+if node tests/repl/edit.mjs out/stage2.wasm > /dev/null; then
+  echo "repl edit: ok"
+else
+  echo "repl edit: FAILED"; fail=1
+fi
 # The type errors that the browser REPL marks (Session.diagnose).
 if node tests/repl/diagnose.mjs out/stage2.wasm > /dev/null; then
   echo "repl diagnose: ok"

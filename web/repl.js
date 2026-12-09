@@ -9,7 +9,12 @@
 // A protobuf schema (a FileDescriptorSet, "Schema…") is saved apart from
 // the session: .reset keeps it; loading or removing one replays the
 // session with it.
-import { pastedInput } from "./host/repl_core.mjs";
+// An earlier input can be edited: clicking it (or .edit N) opens it in a
+// text box in its place; running that replaces the input and replays the
+// session (Session.edit in host/repl_core.mjs), and the screen is redrawn
+// as the session would look typed in from the start: each input, then what
+// it prints now.
+import { nextIndent, pastedInput } from "./host/repl_core.mjs";
 
 const $ = (id) => document.getElementById(id);
 const out = $("out"), input = $("input"), promptEl = $("prompt"), status = $("status");
@@ -41,6 +46,7 @@ function saveScreen() {
 }
 // Ctrl-L, .reset: also the screen saved
 function clearScreen() {
+  editor = null;
   out.textContent = "";
   screen.length = 0;
   clearTimeout(saveTimer);
@@ -62,7 +68,10 @@ let pending = 0; // lines sent, not yet answered with a prompt
 let loading = false; // the worker is loading the compiler, restoring the session
 const history = Array.isArray(load("lines")) ? load("lines") : [];
 let histAt = history.length;
-const screen = []; // what is on it: [class, text, marks] (marks: of an echoed line with type errors)
+// what is on the screen: [class, text, marks, num] (marks: of an echoed
+// line with type errors, or null; num: of an echoed line, the input it is
+// part of, once the session has kept it)
+const screen = [];
 
 // Show text in el, the characters [from, to) of each of marks ([{from,
 // to, message}]) as a type error, which says its message when pointed at.
@@ -87,14 +96,17 @@ function render(el, text, marks) {
   el.append(text.slice(at));
 }
 
-function write(text, cls = "", keep = true, marks = null) {
+function write(text, cls = "", keep = true, marks = null, num = null) {
   const span = document.createElement("span");
   if (cls) span.className = cls;
   if (marks?.length) render(span, text, marks);
   else span.textContent = text;
-  out.append(span);
+  // (a text box opened at the end, by .edit, stays last)
+  if (editor?.dataset.at === "end") out.insertBefore(span, editor);
+  else out.append(span);
   term.scrollTop = term.scrollHeight;
   const entry = marks?.length ? [cls, text, marks] : [cls, text];
+  if (num !== null) setNum(span, entry, num);
   if (keep) {
     screen.push(entry);
     saveScreenSoon();
@@ -124,7 +136,7 @@ function mark(marks, typed) {
     echoes.forEach(({ span, entry }, n) => {
       const text = entry[1];
       entry[2] = of(n).map((m) => ({ from: m.from + PROMPT, to: m.to + PROMPT, message: m.message }));
-      if (!entry[2].length) entry.length = 2;
+      if (!entry[2].length) entry[2] = null;
       render(span, text, entry[2] ?? []);
     });
     saveScreenSoon();
@@ -257,6 +269,7 @@ function flags() {
 
 function start(note) {
   if (worker) worker.terminate();
+  closeEditor();
   pending = 0;
   echoes = [];
   promptEl.textContent = ">>> ";
@@ -302,13 +315,27 @@ function start(note) {
       }
     }
     else if (m.type === "err") write(m.text, "err");
-    else if (m.type === "fatal") {
+    else if (m.type === "source") {
+      if (m.src === null) write(`(input ${m.num} is no longer in the session)\n`, "err", false);
+      else openEditor(m.num, m.src);
+    } else if (m.type === "edited") {
+      pending--;
+      setBusy();
+      editDone(m);
+    } else if (m.type === "fatal") {
       write(m.text, "err");
       loading = false;
       setBusy();
     } else if (m.type === "prompt") {
       pending--;
-      if (!m.more) echoes = []; // the next line starts another input
+      if (!m.more) {
+        // (the lines of an input the session kept can be edited)
+        if (m.accepted) {
+          for (const { span, entry } of echoes) setNum(span, entry, m.accepted);
+          saveScreenSoon();
+        }
+        echoes = []; // the next line starts another input
+      }
       if (pending === 0) {
         promptEl.textContent = m.more ? "... " : ">>> ";
         // a "..." line starts at the block's indent (Session.indent()),
@@ -440,8 +467,15 @@ input.addEventListener("paste", (e) => {
 let pointer = { type: "mouse", at: 0 };
 term.addEventListener("pointerdown", (e) => (pointer = { type: e.pointerType, at: e.timeStamp }));
 term.addEventListener("click", (e) => {
+  if (e.target.closest?.(".editor")) return;
   if (getSelection().toString()) return;
   if (pointer.type !== "mouse" && e.timeStamp - pointer.at > 400) return;
+  // an earlier input: edit it
+  const typed = e.target.closest?.("#out [data-num]");
+  if (typed && worker && !loading) {
+    worker.postMessage({ type: "source", num: Number(typed.dataset.num) });
+    return;
+  }
   input.focus();
 });
 
@@ -512,6 +546,140 @@ for (const b of document.querySelectorAll("[data-example]")) {
   });
 }
 
+// ---- editing an earlier input (Session.edit): the lines of an input the
+// session kept carry its number (data-num, and in the screen saved);
+// clicking one, or .edit N, opens it in a text box in its place (or at the
+// end, if it is no longer on the screen). Running it replaces the input
+// and replays the session; if the session then fails (the input, or one
+// after it that depended on the old version), the box says why and
+// nothing changes.
+
+let editor = null; // the text box open, if any (a div.editor in #out)
+
+function setNum(span, entry, num) {
+  span.dataset.num = num;
+  span.classList.add("typed");
+  entry[2] ??= null;
+  entry[3] = num;
+}
+
+// (pointing at one line of an input shows all of its lines as one)
+out.addEventListener("pointerover", (e) => {
+  const typed = e.target.closest?.("#out [data-num]");
+  for (const el of out.querySelectorAll(".typed.hover")) if (el.dataset.num !== typed?.dataset.num) el.classList.remove("hover");
+  if (typed) for (const el of out.querySelectorAll(`[data-num="${typed.dataset.num}"]`)) el.classList.add("hover");
+});
+out.addEventListener("pointerleave", () => {
+  for (const el of out.querySelectorAll(".typed.hover")) el.classList.remove("hover");
+});
+
+function closeEditor() {
+  if (!editor) return;
+  for (const el of out.querySelectorAll(`[data-num="${editor.dataset.num}"]`)) el.hidden = false;
+  editor.remove();
+  editor = null;
+}
+
+function openEditor(num, src) {
+  closeEditor();
+  const box = document.createElement("div");
+  box.className = "editor";
+  box.dataset.num = num;
+  box.innerHTML = `<div class="editor-head"></div><textarea spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>` +
+    `<div class="editor-bar"><button class="run">Run</button><button class="cancel">Cancel</button><span class="editor-hint"></span></div><div class="editor-err err"></div>`;
+  box.querySelector(".editor-head").textContent = `editing input ${num}`;
+  box.querySelector(".editor-hint").textContent =
+    "Ctrl-Enter runs it in place of the old one, then the inputs after it; Esc cancels; empty, it removes the input";
+  const ta = box.querySelector("textarea");
+  ta.value = src;
+  ta.setAttribute("aria-label", `input ${num}`);
+  const lines = [...out.querySelectorAll(`[data-num="${num}"]`)];
+  if (lines.length) {
+    out.insertBefore(box, lines[0]);
+    for (const el of lines) el.hidden = true;
+  } else {
+    box.dataset.at = "end";
+    out.append(box);
+  }
+  editor = box;
+  const fit = () => {
+    ta.style.height = "auto";
+    ta.style.height = `${ta.scrollHeight + 2}px`;
+  };
+  ta.addEventListener("input", fit);
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+      e.preventDefault();
+      runEdit();
+    } else if (e.key === "Enter" && !e.altKey) {
+      // a new line, indented as the block is there (as "..." lines are)
+      e.preventDefault();
+      const at = ta.selectionStart;
+      ta.setRangeText("\n" + nextIndent(ta.value.slice(0, at)), at, ta.selectionEnd, "end");
+      fit();
+    } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // indent the line, or with Shift dedent it
+      e.preventDefault();
+      const at = ta.selectionStart, start = ta.value.lastIndexOf("\n", at - 1) + 1;
+      if (!e.shiftKey) ta.setRangeText("\t", at, ta.selectionEnd, "end");
+      else {
+        const lead = /^(\t| {1,4})/.exec(ta.value.slice(start));
+        if (lead) ta.setRangeText("", start, start + lead[0].length, "end");
+      }
+      fit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeEditor();
+      input.focus();
+    }
+  });
+  box.querySelector(".run").addEventListener("click", runEdit);
+  box.querySelector(".cancel").addEventListener("click", () => closeEditor());
+  requestAnimationFrame(() => {
+    fit();
+    box.scrollIntoView({ block: "nearest" });
+    ta.focus();
+  });
+}
+
+function runEdit() {
+  if (!editor || !worker || loading || editor.classList.contains("running")) return;
+  editor.classList.add("running");
+  editor.querySelector(".run").disabled = true;
+  editor.querySelector(".editor-err").textContent = "";
+  pending++;
+  setBusy();
+  worker.postMessage({ type: "edit", num: Number(editor.dataset.num), src: editor.querySelector("textarea").value });
+}
+
+// The answer to runEdit: the session as it is now, input by input
+// (Session.transcript), replaces the screen; or why not, in the text box.
+function editDone(m) {
+  if (!m.ok) {
+    if (editor && Number(editor.dataset.num) === m.num) {
+      editor.classList.remove("running");
+      editor.querySelector(".run").disabled = false;
+      editor.querySelector(".editor-err").textContent = m.error;
+      editor.querySelector("textarea").focus();
+    } else write(m.error, "err");
+    return;
+  }
+  closeEditor();
+  clearScreen();
+  for (const { num, src, out: printed } of m.transcript) {
+    const lines = src.split("\n");
+    // (a block ended with an empty line when it was typed)
+    const block = /^[ \t]/.test(lines[lines.length - 1]) || (lines.length === 1 && lines[0].replace(/#.*$/, "").trimEnd().endsWith(":"));
+    const text = lines.map((l, i) => (i ? "... " : ">>> ") + l + "\n").join("") + (block ? "... \n" : "");
+    write(text, "echo", true, null, num);
+    if (printed) write(printed);
+  }
+  const gone = !m.transcript.some((t) => t.num === m.num);
+  write(`(input ${m.num} ${gone ? "removed" : "changed"}; the session was replayed, and is shown as it runs now)\n`, "note");
+  if (!gone) out.querySelector(`[data-num="${m.num}"]`)?.scrollIntoView({ block: "nearest" });
+  if (!matchMedia("(pointer: coarse)").matches) input.focus();
+}
+
 // the previous visit: its dialect and screen
 const saved = load("journal");
 let dropped = [];
@@ -527,5 +695,7 @@ if (saved && Array.isArray(saved.flags)) {
   else if (JSON.stringify(saved.flags) !== JSON.stringify(flags())) save("journal", { ...saved, flags: flags() });
 }
 const shown = load("screen");
-if (Array.isArray(shown)) for (const [cls, text, marks] of shown) if (typeof text === "string") write(text, cls, true, Array.isArray(marks) ? marks : null);
+if (Array.isArray(shown)) {
+  for (const [cls, text, marks, num] of shown) if (typeof text === "string") write(text, cls, true, Array.isArray(marks) ? marks : null, Number.isInteger(num) ? num : null);
+}
 start(dropped.length ? `\n(the saved session used ${dropped.join(" ")}, which this REPL no longer offers; the session starts over)\n` : undefined);
