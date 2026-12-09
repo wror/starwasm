@@ -155,3 +155,7 @@ replace:
 
 replace : struct(clordid = 4)
 replace : 7
+replace:
+	clordid: "9"
+	acked: True if replace.clordid == clordid
+
