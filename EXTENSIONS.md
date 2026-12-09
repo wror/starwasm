@@ -498,14 +498,20 @@ standard input.
     can assign it. Its own members hold a None by design, and always
     apply; it has no relation of errors of its own. Defining `xError`
     yourself is a compile error ("defined twice"). In the REPL, a new
-    member is echoed as `orderError = struct(...)`.
+    member is echoed as `orderError = struct(...)`, with a comment that
+    says where its None started (with contagious None): `# order.quantity
+    was None: replace.acked was None (replace has no matching member),
+    at <input 4>:2:32` (the source text at the provenance's first entry,
+    for a relation read; else what it was: an error and its message, a
+    None written, a function that returned None...; `whyComment` in
+    host/repl_core.mjs).
     When nothing in the program reads xError (no definition or
     observer), the rejected update is also reported on stderr, one line
     per None, so that a line that changed nothing doesn't pass
     unnoticed: `<stdin>:3: update not applied: sale would be None
     (after a change of phase): it reads its own previous value, and has
     none yet`, or, for a None that started elsewhere, where it did
-    (`None at prog.star:21`, `relation bite at prog.star:16`). Not
+    (`None at prog.star:21:8`, `relation bite at prog.star:16:32`). Not
     when the None is an error's (its traceback was printed when it
     happened), nor for an input that doesn't fit (reported as such, see
     above). In the REPL the positions are `<input N>`'s; there, a
