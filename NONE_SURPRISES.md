@@ -99,8 +99,8 @@ On standard input, `xs : []` is accepted (a list), and then so is `xs :
 ["a"]`: the empty list it replaces says nothing of the elements. `xs`, a
 `list[int]`, now holds a string, and `inc` (`-> int` here) gives None:
 the observer prints `[None]`. And the string is what the next value is
-checked against: `xs : [2]` is then rejected ("it is an int ([0]), not a
-string").
+checked against: `xs : [2]` is then rejected ("xs[0] should be a
+string, not an int like 2").
 
 ### 2.2 Fields that only observers read (update)
 

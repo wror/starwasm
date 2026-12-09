@@ -145,7 +145,7 @@ order = struct(id = 1, qty = [1, 2], size = 4)
 [struct(id = 1, qty = [1, 2], size = 4)]
 [struct(id = 1, qty = [1, 2], size = struct(w = 4))]
 session cleared
-<input 2>:3:11: replace: it is an int (clordid), not a string
+<input 2>:3:11: replace.clordid should be a string, not an int like 123
 <input 3>:3:11: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "nope"
-<input 4>:1:28: replace: it is an int (clordid), not a string
-<input 5>:1:11: replace: it is an int (clordid), not a string
+<input 4>:1:28: replace.clordid should be a string, not an int like 4
+<input 5>:1:11: replace.clordid should be a string, not an int like 7

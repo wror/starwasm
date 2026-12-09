@@ -1705,18 +1705,19 @@ def _r_input_bad(values, state, name, v):
         members = values[name + "[]"]
         old = members[0] if members else None
         if type(v) != "struct":
-            why = "it is " + _r_a(type(v)) + ", not a struct (a member of relation " + name + ")"
+            why = name + " should be a struct (a member of relation " + name + "), not " + _r_a(type(v)) + " like " + _r_like(v)
         for f in state["need"].get(name, ()):
             if not why and not hasattr(v, f):
-                why = "it has no field " + f + ", which the program reads"
+                why = name + " should have a field " + f + ", which the program reads"
     else:
         old = values[name]
     if not why and old != None and not _is_unset(old) and not _is_id(old):
         m = _r_mismatch(old, v, "")
         if m:
             why, wpath = m
+            why = name + ("" if not wpath or wpath.startswith("[") else ".") + wpath + " " + why
     if why:
-        _eprint("<stdin>:" + str(state["lineno"]) + _r_col(state, wpath) + ": " + name + ": " + why)
+        _eprint("<stdin>:" + str(state["lineno"]) + _r_col(state, wpath) + ": " + why)
         state["reported"][name] = True  # (not again by _r_report)
         found.append(("", _n_tag(None, "error", why, "<stdin>", state["lineno"])))
     if not found:
@@ -1762,22 +1763,26 @@ def _r_col(state, path):
         path = path[:i] if i > 0 else ""
     return ":" + str(at[path] + 1) if path in at else ""
 
+def _r_like(v):
+    """v as a message shows it: its repr, cut short if long."""
+    r = repr(v)
+    return r if len(r) <= 40 else r[:37] + "..."
+
 def _r_a(word):
     return ("an " if word[0] in "aeiou" else "a ") + word
 
 def _r_mismatch(old, new, path):
     """Why new, a value from standard input, isn't of the type of old, the
     value it replaces, and where in it (the path of the part that isn't):
-    (why, path); None if it is, as far as old shows: an int may be
+    ("should be a string, not an int like 123", path); None if it is, as far as old shows: an int may be
     given for a float, an empty list or dict says nothing of its elements;
     of a struct, the fields both have)."""
     if _n_none(old) or _n_none(new) or _is_id(old):
         return None
     to = type(old)
     tn = type(new)
-    where = " (" + path + ")" if path else ""
     if to != tn and not (to == "float" and tn == "int"):
-        return ("it is " + _r_a(tn) + where + ", not " + _r_a(to), path)
+        return ("should be " + _r_a(to) + ", not " + _r_a(tn) + " like " + _r_like(new), path)
     if to == "list" and old:
         for i, x in enumerate(new):
             m = _r_mismatch(old[0], x, path + "[" + str(i) + "]")
@@ -1785,7 +1790,7 @@ def _r_mismatch(old, new, path):
                 return m
     elif to == "tuple":
         if len(old) != len(new):
-            return ("it is a tuple of " + str(len(new)) + where + ", not of " + str(len(old)), path)
+            return ("should be a tuple of " + str(len(old)) + ", not of " + str(len(new)) + " like " + _r_like(new), path)
         for i, x in enumerate(new):
             m = _r_mismatch(old[i], x, path + "[" + str(i) + "]")
             if m:
