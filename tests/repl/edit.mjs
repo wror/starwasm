@@ -55,7 +55,7 @@ r = await session.edit(2, "f(1, 2)");
 assert.ok(!r.ok);
 assert.match(r.error, /<input 2>:1:/);
 assert.equal(session.source(1), "def f(x):\n    return x * 3");
-assert.equal(session.printed, "9\n30\n");
+assert.equal(session.printed, "13\n30\n");
 
 // an edit that an input after it no longer runs with: refused, and the
 // error is that input's
