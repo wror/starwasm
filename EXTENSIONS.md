@@ -115,8 +115,9 @@ standard input.
   attributes, elements, slices and method results are the identity too;
   it is false (`not`, `if`, conditional expressions); iterating over it
   gives nothing; `str`, `repr`, `int`, `float`, `bool`, `len`, `list`,
-  `tuple`, `dict` of it give that type's empty value; two identities
-  combine to the identity. So the example's `a` starts as
+  `tuple`, `dict` of it give that type's empty value; `x ?? y` gives y,
+  as for a None (`pos ?? start`: the start, until there is a position);
+  two identities combine to the identity. So the example's `a` starts as
   `struct(x = 11, y = "foo")`, and becomes `struct(x = 122, y = "foobar")`
   after `b = "bar"`. A value can still end up holding the identity itself
   (`a : [a]`); it prints as `<built-in function _identity>`.
@@ -856,6 +857,20 @@ standard input.
     variable. Names bound inside the component (a comprehension's, a
     lambda's) aren't replaced, and a name that is neither a parameter nor
     the component's is the program's (a reactive variable or a global).
+  - `return:` + a struct block: a component whose outputs are its state
+    can say so once. Each field is one of its definitions (a field with
+    triggers, `pos on tick: ...`, is one with triggers; the others read it
+    by name), and the component returns them all as a struct:
+
+        def new_zombie(start, tick, humans, others):
+            return:
+                pos on tick: step(pos ?? start, humans, others)
+                del: (pos ?? start) in HOLES
+
+    is `pos on tick: ...`, `del : ...` and `return struct(pos = pos, del
+    = del)`. A field with triggers is None in what it returns until one
+    fires (`z.pos ?? 0` outside; its type is `T | None`). Test:
+    tests/extensions/reactive_component_return.star.
   - A component may instantiate components (`sp : spinner(plus, minus)`
     inside `labeled`: `l1.sp.value`), but not itself.
   - The body is reactive definitions (lone ones, with or without
