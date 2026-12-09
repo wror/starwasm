@@ -82,7 +82,7 @@ How the primitives map:
 | `map` on a stream | `y on x: f(x)` |
 | `merge` / `orElse` | `x : a ?? b` (the leftmost that changed), or `x on a, b: ...` (all that fired: merge with a combining function) |
 | `snapshot` | a read in a definition with triggers (not a trigger) |
-| `filter` | `x on t: v if ok else None` (a None written is "no event") |
+| `filter` | `x on t: v if ok` (no else: "no event"); `x : v if ok` keeps the value |
 | accumulator (`accum`, `CellLoop`) | a self-reference: `count on click: count + 1` |
 | `CellLoop` / `StreamLoop` between variables | a forward reference: a definition with triggers reads a later variable as it was before the update |
 | `constant` | a plain global |
@@ -168,7 +168,7 @@ How the primitives map:
   before the update, as Sodium's snapshot does. The order of definitions
   chooses.
 - **hold, filter, accumulators** are a definition with triggers keeping
-  its value between events, `... else None` (a None written is "no
+  its value between events, `v if ok` (a filter: without else, "no
   event"), and a self-reference (the previous value; the first time,
   the identity, so `count + 1` counts from 0 with no initial value).
 - **Referential transparency** is enforced rather than asked for:
@@ -454,7 +454,9 @@ message".
   and resume only, reading the clock as a snapshot; the game clock is a
   lift.
 - **The junction**: a relation triggered by registrations
-  (`a client on register:`, deleted by `del on leave: ...`), a member per
+  (`a client on register, notify if notify.id == client.id:`: a
+  condition selects the client a notification updates; deleted by `del
+  on leave: ...`), a member per
   application, updated by notify events for its id, removed when it
   leaves; the notification area is a definition over all members
   (`for c in client`), as CellJunction's combination is.

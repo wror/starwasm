@@ -1323,8 +1323,17 @@ def _on_optional(s, a):
     trigger fires for the member it makes)?"""
     if a.get("on") == None or s.get("on") == None:
         return False
+    if a["value"].get("filter") != None:
+        return True  # (a filter: maybe no event when the member is made)
     heads = [tr["id"] for tr in s["on"]]
     return len([tr for tr in a["on"] if tr["id"] in heads]) == 0
+
+def _id_type(st, fc, s, at):
+    """The type of the ids of relation s's members: int, unless its block
+    gives them (a field id: any value, a string say)."""
+    if [a for a in s["value"]["args"] if a["name"] == "id"]:
+        return _fresh(st, fc)
+    return con("int", [], at)
 
 def _on_shape(st, fc, s, hidden = False):
     """The members' type of relation s, as far as its block says before
@@ -1333,7 +1342,7 @@ def _on_shape(st, fc, s, hidden = False):
     the hidden fields of a relation of instances ("%name"), as the
     member's own fields read it."""
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
-    items = [field(lit("id"), con("int", [], at), at)]
+    items = [field(lit("id"), _id_type(st, fc, s, at), at)]
     for a in s["value"]["args"]:
         if a["name"] != None and a["name"] != "id" and a["name"] != "del" and (hidden or not a["name"].startswith("%")):
             v = _fresh(st, fc)
@@ -1352,7 +1361,7 @@ def _infer_on_relation(st, fc, s, b):
     rfc["observer"] = False
     at0 = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     ftypes = {}  # each field's type, as the member's fields read it
-    fitems = [field(lit("id"), con("int", [], at0), at0)]
+    fitems = [field(lit("id"), _id_type(st, fc, s, at0), at0)]
     for a in s["value"]["args"]:
         if a["name"] != None and a["name"] != "id" and a["name"] != "del":
             v = _fresh(st, fc)
@@ -1368,7 +1377,16 @@ def _infer_on_relation(st, fc, s, b):
         if b2["kind"] == "var":
             lone[tr["id"]] = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
-    items = [field(lit("id"), con("int", [], at), at)]
+    items = [field(lit("id"), _id_type(st, fc, s, at), at)]
+    for c in s.get("match", []):
+        # (a condition: a trigger's has fired; a relation it reads is its
+        # member)
+        cfc = dict(rfc)
+        cfc["narrow"] = dict(fc["narrow"])
+        for t0, tt in lone.items():
+            stripped = _strip_opt(tt)
+            cfc["narrow"][t0] = stripped if stripped != None else tt
+        infer_expr(st, cfc, c)
     for a in s["value"]["args"]:
         if a["name"] == None:
             continue

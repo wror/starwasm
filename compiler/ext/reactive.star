@@ -981,6 +981,48 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             {"kind": "tuple", "pos": p, "elems": [_str(tr["id"], p) for tr in trig]} if trig != None else _none(p),
             {"kind": "tuple", "pos": p, "elems": [_str(g, p) for g in sdeps]} if sdeps != None else _none(p),
         ]})
+    # conditions (`a name on t if c1, c2:`): one that mentions a trigger
+    # selects the members its event updates (_r_rel); one that mentions
+    # another relation chooses which of its members is read (_r_join)
+    sels = []
+    joins = []
+    heads = [tr["id"] for tr in head] if head != None else []
+    for i, c in enumerate(s.get("match", [])):
+        uses = []
+        free_names(c, {}, uses)
+        mentioned = []
+        for u in uses:
+            if u["id"] != name and cx["reactive"].get(u["id"]) != None and u["id"] not in mentioned:
+                mentioned.append(u["id"])
+        trs = [n for n in mentioned if n in heads]
+        rels = [n for n in mentioned if n not in heads and relations.get(n, False)]
+        cpos = c["pos"]
+        if len(trs) > 1:
+            _err(main, cpos, "a condition of relation " + name + " is about one trigger, not " + " and ".join(trs))
+        elif trs:
+            target = trs[0]
+            if target in [t for t, _ in sels]:
+                _err(main, cpos, "trigger " + target + " of relation " + name + " has two conditions: join them with `and`")
+        elif len(rels) == 1:
+            target = rels[0]
+            if target in [t for t, _ in joins]:
+                _err(main, cpos, "relation " + target + " has two conditions in relation " + name + ": join them with `and`")
+        else:
+            _err(main, cpos, "a condition of relation " + name + " is about one of its triggers (which members its event updates) " +
+                             "or one other relation (which of its members is read), mentioning it")
+        for n in mentioned:
+            if not defined.get(n, False):
+                _err(main, cpos, "reactive variable " + n + " used before its definition")
+        cdeps, cself = _top_uses(cx, defined, c, name, reader = name, forward = False)
+        if cself:
+            _in_context(c)
+        for d in cdeps:
+            if d != name and d not in heads and d not in others:
+                others.append(d)
+        fn = fname + ".if" + str(i)
+        out.append({"kind": "def", "name": fn, "params": [], "pos": cpos, "display": "<toplevel>",
+                    "body": [{"kind": "return", "value": c, "pos": cpos}]})
+        (sels if trs else joins).append((target, _name(fn, cpos)))
     triggers = [tr["id"] for tr in head] if head != None else reads
     others = [d for d in reads + others if d not in triggers and d != name]
     deps = []
@@ -1008,9 +1050,10 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_ctor", cargs, posn)})
         return None, deps
     tup = lambda xs: {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in xs]}
+    pairs = lambda xs: {"kind": "tuple", "pos": posn, "elems": [{"kind": "tuple", "pos": posn, "elems": [_str(t, posn), f]} for t, f in xs]}
     call = _prelude_call("_r_rel_fn", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(triggers), tup(others),
                                        {"kind": "tuple", "pos": posn, "elems": fields},
-                                       _name("True" if head != None else "False", posn), tup(deps)], posn)
+                                       _name("True" if head != None else "False", posn), tup(deps), pairs(sels), pairs(joins)], posn)
     return call, deps
 
 # ---- partial updates: in an update, a struct block's field that reads
@@ -1211,6 +1254,8 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("hid", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("over", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("joins", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("removed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
         (_str("split", posn), {"kind": "list", "elems": [], "pos": posn}),
@@ -1419,6 +1464,7 @@ def _r_transact(values, nodes, state, assigns, depth):
     state["tid"] = None
     state["wself"] = None
     state["trigger"] = None
+    state["over"] = {}
     if not ok or aborted or _n_failed(errors):
         values.clear()
         values.update(saved)
@@ -1896,11 +1942,60 @@ def _r_key(values, state, name, t, v, triggers):
             return x.id, d == t
     return None, False
 
-def _r_rel_fn(values, state, name, triggers, others, fields, explicit, deps):
-    """Relation name's node function (_r_rel)."""
-    return lambda: _r_rel(values, state, name, triggers, others, fields, explicit, deps)
+def _r_rel_fn(values, state, name, triggers, others, fields, explicit, deps, sels, joins):
+    """Relation name's node function (_r_rel). sels: ((trigger, its
+    condition), ...), the members a trigger's event updates; joins:
+    ((relation, its condition), ...), which of its members name's
+    definition reads (_r_read, _r_join)."""
+    if joins:
+        state["joins"][name] = {r: f for r, f in joins}
+    sel = {t: f for t, f in sels}
+    return lambda: _r_rel(values, state, name, triggers, others, fields, explicit, deps, sel)
 
-def _r_rel(values, state, name, triggers, others, fields, explicit, deps):
+def _r_full(values, name, m):
+    """Member m of relation name as its own fields read it (with the hidden
+    fields of a relation of instances)."""
+    fields = {f: getattr(m, f) for f in dir(m)}
+    fields.update(values.get(name + "{}", {}).get(m.id, {}))
+    return struct(**fields)
+
+def _r_select(values, state, name, t, v, cond, old):
+    """The ids of the members of relation name that v, an event of trigger
+    t, updates: those cond holds for, read as they were (the trigger, if
+    a relation, reading as v)."""
+    out = []
+    rel = t in state["relations"]
+    for m in old:
+        state["wself"] = _r_full(values, name, m)
+        state["tid"] = m.id
+        state["over"] = {t: v} if rel else {}
+        c = _n_try(cond)
+        if not _n_none(c) and _r_truth(c):
+            out.append(m.id)
+    state["wself"] = None
+    state["tid"] = None
+    state["over"] = {}
+    return out
+
+def _r_join(values, state, name, cond, file, line):
+    """Relation name read in a definition that has a condition for it (a
+    join): its last member the condition holds for (name reading as that
+    member, the relation defined reading as its member so far), or a None
+    that says there is none."""
+    found = None
+    over = state["over"]
+    for m in values[name + "[]"]:
+        state["over"] = dict(over)
+        state["over"][name] = m
+        c = _n_try(cond)
+        if not _n_none(c) and _r_truth(c):
+            found = m
+    state["over"] = over
+    if found == None:
+        return _n_tag(None, "relation", name, file, line)
+    return found
+
+def _r_rel(values, state, name, triggers, others, fields, explicit, deps, sel):
     """An update of relation name: triggers fired (for a relation, its
     members added or changed in it), each making or recomputing the
     member with its key (_r_key; a new member, its id one more than the
@@ -1921,6 +2016,8 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps):
     state["hid"] = {}  # the hidden fields of the members computed (_r_rel_member)
     work = {}       # key -> the triggers that fired for it
     order = []      # the keys, in the order they came
+    events = {}     # key -> {trigger (a relation): its member that fired for it} (a selection)
+    own_id = len([f for f, _, _, _, _ in fields if f == "id"]) > 0
     gone = {}
     for t in triggers:
         if not changed.get(t, False):
@@ -1936,12 +2033,34 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps):
             v = values[t]
             items = [] if _n_none(v) or _is_unset(v) else [v]
         for v in items:
-            k, _ = _r_key(values, state, name, t, v, triggers)
-            if k not in work:
-                work[k] = []
-                order.append(k)
-            if t not in work[k]:
-                work[k].append(t)
+            if t in sel:
+                # (a condition selects the members the event updates: if
+                # none, nothing)
+                keys = _r_select(values, state, name, t, v, sel[t], old)
+                for k in keys:
+                    events.setdefault(k, {})
+                    if t in rels:
+                        events[k][t] = v
+            elif own_id:
+                # (a block with a field id of its own: that is the key)
+                state["over"] = {t: v} if t in rels else {}
+                k = _r_own_id(values, state, name, fields, [t], triggers)
+                state["over"] = {}
+                keys = [k]
+            else:
+                keys = [_r_key(values, state, name, t, v, triggers)[0]]
+            if t in rels and t not in sel:
+                # (in the member it makes, a relation trigger reads as its
+                # member that fired)
+                for k in keys:
+                    if k != None:
+                        events.setdefault(k, {})[t] = v
+            for k in keys:
+                if k not in work:
+                    work[k] = []
+                    order.append(k)
+                if t not in work[k]:
+                    work[k].append(t)
     any_other = len([d for d in others if changed.get(d, False)]) > 0
     top = 0
     for m in old:
@@ -1986,7 +2105,9 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps):
             mid = top
         else:
             mid = k
+        state["over"] = events.get(k, {})
         r = _r_rel_member(values, state, name, fields, mid, k, prev, work[k], triggers, explicit)
+        state["over"] = {}
         if r == None:
             return None
         m, keep = r
@@ -2310,6 +2431,12 @@ def _r_read(values, state, name, reader, file, line):
     member matches), a None that says so (provenance: ("relation", name,
     file, line)); without, _unset (the update skips such a definition:
     _r_unmatched)."""
+    if name in state["over"]:
+        return state["over"][name]  # (the event of a trigger with a condition, or a join's candidate)
+    if reader != None:
+        join = state["joins"].get(reader, {}).get(name)
+        if join != None:
+            return _r_join(values, state, name, join, file, line)
     v = values[name]
     tid = state["tid"]
     if reader != None and tid != None and not _is_unset(v):

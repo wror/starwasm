@@ -40,7 +40,9 @@
 #                              keyword argument (`struct(del = ...)`). A
 #                              relation with triggers may be defined by a
 #                              call, `a name on t: component(args)` (value:
-#                              the call).
+#                              the call), and conditions: match, the
+#                              tests of `a name on t if c1, c2:` (ifpos:
+#                              the if's position).
 #                              In a struct block, a field `f on t1, t2: v`
 #                              has on: its triggers (as {id, pos});
 #                              spread: the position of the "*" of
@@ -192,6 +194,8 @@ def parse_stmt(p, out):
         # `a name :` / `an name :` + a struct block: a relation, a reactive
         # list of structs (extension: reactive variables); or
         # `a name on t1, t2 :`, its triggers
+        if p["toks"][p["i"] + 2]["kind"] == "if":
+            error_at(p, p["toks"][p["i"] + 2], "a relation's conditions (if) come after its triggers: `a name on t if cond:`")
         if p["toks"][p["i"] + 2]["kind"] != "name" and not starts_struct_block(p, 1):
             error_here(p, "a relation (" + peek(p)["val"] + " " + p["toks"][p["i"] + 1]["val"] +
                           ") must be defined by a struct block")
@@ -225,6 +229,18 @@ def parse_struct_def(p, relation, article = None):
     if relation and tok(p) == "name" and peek(p)["val"] == "on":
         advance(p)
         n["on"] = _parse_triggers(p)
+        if tok(p) == "if":
+            # `a name on t if cond, cond:`: which members a trigger's event
+            # updates, and which member of another relation is read
+            n["ifpos"] = pos(advance(p))
+            n["match"] = [parse_test(p)]
+            for _ in range(len(p["toks"])):
+                if tok(p) != ",":
+                    break
+                advance(p)
+                n["match"].append(parse_test(p))
+    if relation and tok(p) == "if":
+        error_here(p, "a relation's conditions (if) come after its triggers: `a name on t if cond:`")
     if relation and tok(p) == "name" and peek(p)["val"] == "when":
         error_here(p, "a relation's member is deleted by a field of its block, `del: cond`, not by `when`")
     n["colon"] = pos(peek(p))
@@ -253,7 +269,7 @@ def starts_relation(p):
     i = p["i"]
     toks = p["toks"]
     return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and
-            (toks[i + 2]["kind"] == ":" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] in ("when", "on"))))
+            (toks[i + 2]["kind"] == ":" or toks[i + 2]["kind"] == "if" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] in ("when", "on"))))
 
 def starts_on_def(p):
     """At `name on name` (a reactive definition with triggers)?"""
@@ -285,6 +301,7 @@ def parse_on_def(p):
         return n
     consume(p, ":")
     _parse_spread(p, n)
+    p["filter_ok"] = True
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -352,6 +369,7 @@ def parse_struct_block(p, t):
                         break
                     advance(p)
             consume(p, ":")
+            p["filter_ok"] = True
             value = parse_expr(p, False)
             if tok(p) != "eof":
                 consume(p, "newline")
@@ -502,6 +520,7 @@ def parse_small_stmt(p):
         n["name"] = x["id"]
         n["colon"] = pos(colon)
         _parse_spread(p, n)
+        p["filter_ok"] = True
         n["value"] = parse_expr(p, False)
         return n
     n = node("expr", t)
@@ -584,12 +603,23 @@ def parse_exprs(p, elems, allow_trailing_comma):
 
 def parse_test(p):
     t = peek(p)
+    # (the whole value of a reactive definition, or of a struct block's
+    # field, may be `value if cond` without else: a filter, extension:
+    # reactive variables; only this call, not the expressions inside it)
+    filter_ok = p.pop("filter_ok", False)
     if t["kind"] == "lambda":
         return parse_lambda(p, True)
     x = parse_test_prec(p, 0)
     if tok(p) == "if":
         iftok = advance(p)
         test = parse_test_prec(p, 0)
+        if tok(p) != "else" and filter_ok:
+            n = node("cond", t)
+            n["then"] = x
+            n["test"] = test
+            n["else_"] = None
+            n["filter"] = pos(iftok)  # (ext/component.star, _fill_filters, gives it its else)
+            return n
         if tok(p) != "else":
             error_at(p, iftok, "conditional expression without else clause")
         advance(p)

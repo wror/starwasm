@@ -210,17 +210,55 @@ standard input.
     the end of the list, and the last one made is the relation's *current
     member*; the relation counts as changed (even if the member is the
     same as before), so what reads it is recomputed. Any other change that
-    the relation reads (what its fields with triggers, or its condition,
-    read: see below) recomputes every member, each keeping its place.
-  - Keys: a member's key, its `id`, is the trigger's: the trigger's field
-    named after the relation + `_id`, or a shared field ending in `id`
-    (references, below), or its `id`; failing those, the same from the
-    current value of the first other trigger that has one; failing that,
-    the member is new: its `id` is the largest + 1. So this carries
-    through chains of relations, and an event without an id (an int)
-    makes a new member each time. A block with a field `id` of its own
-    gives it: the member is exactly as written (and is replaced by the
-    next one with that id).
+    the relation reads (what its fields with triggers, its field `del`, or
+    its conditions read: see below) recomputes every member, each keeping
+    its place.
+  - Keys: a member's key, its `id`, is, for a block with a field `id` of
+    its own, that field (computed for the event: the member is exactly as
+    written, and is replaced by the next one with that id); else the
+    trigger's: the trigger's field named after the relation + `_id`, or a
+    shared field ending in `id` (references, below), or its `id`; failing
+    those, the same from the current value of the first other trigger that
+    has one; failing that, the member is new: its `id` is the largest + 1.
+    So this carries through chains of relations, and an event without an
+    id (an int) makes a new member each time. An id can be any value (a
+    string: `id: item.name` keeps a member per name, made by the first
+    item with that name and updated by the next ones); a new member's
+    "largest + 1" counts only the int ids. In the member a trigger makes
+    or recomputes, a relation trigger reads as its member that fired.
+  - Conditions: `a name on t1, t2 if c1, c2:` (after the triggers,
+    separated by commas). A condition that mentions a trigger selects the
+    members that trigger's events update, instead of keys: for each event,
+    every member the condition holds of (read as it was, with the trigger,
+    a relation, reading as its member that fired) is recomputed, and if it
+    holds of none, the event does nothing: it never makes a member (the
+    triggers without a condition do, by keys). So each trigger has one
+    role: one that makes members (by key, or new), or one that updates
+    those it selects. A condition that mentions no trigger but one other
+    relation chooses which of its members the definition reads, instead
+    of keys (a join): the last one the condition holds of, that relation
+    reading as each of its members in turn and the relation defined as
+    its member so far (so put the fields a join reads first). A
+    selection's condition can read a joined relation (`sale.minprice <
+    price.amount`, with `price.sku == stock.sku`): it is matched to the
+    candidate member. A condition about nothing, or about two triggers, is
+    an error, as is a second one for the same trigger or relation (join
+    them with `and`). A condition is evaluated for each member (and, for a
+    join, each member of the other relation): keys find the member at
+    once, so prefer them where they say it.
+
+        a stock on item, sale if sale.name == stock.name and sale.minprice < price.amount, price.sku == stock.sku:
+            id: item.name ?? stock.name
+            name: item.name ?? stock.name
+            sku: item.sku ?? stock.sku
+            total: stock.total + (item.qty ?? 0) - (sale.qty ?? 0)
+            value: stock.total * (price.amount ?? 0)
+
+    An item makes or updates the stock with its name (its id), a sale
+    updates the stock with its name if the price is high enough (else
+    nothing happens, even for a name with no stock), and every stock
+    reads the price with its sku. Test:
+    tests/extensions/reactive_relation_if.star.
   - References: when x is defined from y and y has a field named x +
     `_id` (for any names x and y), that field is y's id here instead of
     `id`, both for the implicit `id` and for which member is replaced
@@ -676,6 +714,15 @@ standard input.
     keeps its value. That is a filter: `big on reading: reading.v if
     reading.v > 100 else None`. (A None from an error is not: the update
     fails, as for any None.)
+  - Filters: the whole value of a reactive definition, or of a struct
+    block's field, can be `value if cond` without else (anywhere else, a
+    conditional needs its else). With triggers (a definition, or a field
+    of a relation), the else is None, "no event": `big on reading:
+    reading.v if reading.v > 100`. Without, it is the variable's (or the
+    field's) own previous value: `value : n if n >= 0` keeps the value
+    when n is negative (on the first run, a false cond leaves it unset,
+    as a self-reference with no previous value does). Test:
+    tests/extensions/reactive_filter.star.
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
   - x isn't computed on the first run (nothing has fired). Until a

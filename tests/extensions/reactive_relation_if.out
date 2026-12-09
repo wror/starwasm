@@ -1,0 +1,6 @@
+stock []
+stock [("nut", 3, 15)]
+stock [("nut", 3, 15), ("bolt", 10, 20)]
+stock [("bolt", 10, 20), ("nut", 5, 25)]
+stock [("bolt", 10, 20), ("nut", 4, 20)]
+stock [("bolt", 10, 20), ("nut", 4, 28)]

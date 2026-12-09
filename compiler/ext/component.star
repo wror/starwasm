@@ -30,7 +30,9 @@
 
 def expand_components(stmts):
     """stmts with the components' defs removed and their instances
-    expanded; and the errors, as [(pos, message)]."""
+    expanded; and the errors, as [(pos, message)]. (First, filters get
+    their else: _fill_filters.)"""
+    _fill_filters(stmts)
     comps = {}
     for s in stmts:
         if s["kind"] == "def" and _is_component(s):
@@ -63,6 +65,30 @@ def expand_components(stmts):
         _no_calls(s, comps, errors)
         out.append(s)
     return out, errors
+
+def _fill_filters(stmts):
+    """A filter, `value if cond` without else (the whole value of a
+    reactive definition or of a struct block's field), gets its else: in
+    a definition (or field) with triggers, None, "no event" (it keeps its
+    value); else its own previous value (a self-reference: x, or the field
+    x.f). In the reactive definitions of stmts and of components' bodies."""
+    for s in stmts:
+        if s["kind"] == "def":
+            _fill_filters(s["body"])
+        elif s["kind"] == "reactive":
+            _fill(s["value"], s.get("on") != None and not s.get("relation", False), {"kind": "name", "id": s["name"], "pos": s["pos"]})
+
+def _fill(v, on, self):
+    """Fill the filter of value v (on: it has triggers; self: what reads its
+    previous value), and of a struct block's fields."""
+    if v.get("block", False):
+        for a in v["args"]:
+            if a["name"] != None:
+                _fill(a["value"], on or a.get("on") != None, {"kind": "dot", "x": self, "name": a["name"], "pos": a["pos"]})
+        return
+    if v.get("kind") == "cond" and v.get("filter") != None and v["else_"] == None:
+        p = v["filter"]
+        v["else_"] = {"kind": "name", "id": "None", "pos": p} if on else _copy(self)
 
 def _is_component(d):
     """A def holding reactive definitions and ending with a return. (Without
