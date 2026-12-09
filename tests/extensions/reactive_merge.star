@@ -15,7 +15,7 @@ print("foo:", foo)
 a : 1 ?? None                 # (may be None)
 b : 10
 n : a ?? b                    # a merge
-plain : a ?? b + 0            # not a merge: b + 0 isn't a bare name
+plain : a ?? (b + 0)          # not a merge: b + 0 isn't a bare name
 print("n:", n)
 print("plain:", plain)
 

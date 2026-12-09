@@ -93,12 +93,10 @@ CHAINS = [
     # (1 << n - 1 needs parentheses) or to comparisons: C and Python
     # disagree on a & b == c.
     [["bitor", "bitxor"], ["bitand", "shift"]],
-    # ?? (EXTENSIONS.md): below arithmetic and bitwise operators, as in
-    # every language that has it (C#, Swift, Kotlin's ?:, JavaScript), so
-    # a + b ?? 0 is (a + b) ?? 0 and x ?? 0 + 1 is x ?? (0 + 1). Those
-    # languages disagree on ?? and comparisons, and on ?? and logic
-    # (JavaScript makes a ?? b || c an error): unrelated.
-    [["coalesce"], ARITHMETIC + BITWISE],
+    # ?? (EXTENSIONS.md) is related to nothing: a + b ?? 0 and x ?? 0 + 1
+    # need parentheses. C#, Swift and JavaScript put it below arithmetic,
+    # but `or`, which it resembles, already needs parentheses there, and
+    # they disagree on ?? and comparisons and on ?? and logic.
 ]
 
 def _relation():

@@ -36,7 +36,7 @@ The ambiguous cases are:
 * Different operators on different lines, in these cases:
   * `not` with comparisons, arithmetic, bitwise operators or `??`, e.g. `not x == y`
   * `and` or `or` with arithmetic, bitwise operators or `??`, e.g. `a and x + y`
-  * `??` with comparisons, e.g. `n ?? 0 == 1`
+  * `??` with comparisons, arithmetic or bitwise operators, e.g. `n ?? 0 == 1`, `n ?? 0 + 1`
   * bitwise operators (`&` `<<` `>>` `^` `|`) with arithmetic (`*` `/` `//` `%` `+` `-`) or comparisons, e.g. `1 << n - 1`, `a & b == c`
   * except that prefix `-` `+` `~` are never ambiguous, nor is `not` directly after another operator, e.g. `-a and b`, `a ?? not b`.
 * These operators do not even chain with themselves:  `/` `//` `%` `<<` `>>` `==` `!=` `<` `>` `<=` `>=` `in` `not in`

@@ -24,10 +24,10 @@ n : 4
 key : "a"
 items : [1, 2, 3]
 half : ratio(100, n) ?? None
-entry : table[key] + 1 ?? None
+entry : (table[key] + 1) ?? None
 pair : pick(items, n - 4) ?? None
 ok : checked(n) ?? None
-both : half + entry ?? None
+both : (half + entry) ?? None
 safe : half ?? -1
 a row:
     n: n
