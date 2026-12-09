@@ -30,7 +30,7 @@
 
 load("../compiler/parser.star", "parse_file")
 load("../compiler/ext/component.star", "expand_components")
-load("../compiler/resolve.star", "called_names", "dotted_names", "free_names", "read_fields")
+load("../compiler/resolve.star", "called_names", "dotted_names", "free_names", "read_fields", "resolve_fields")
 load("../compiler/spell.star", "nearest")
 load("mutation.star", "analyze_module")
 load("nones.star", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
@@ -160,6 +160,10 @@ def check_module(st, path, from_ctx = None):
     # components (compiler/ext/component.star): instances expanded
     stmts, errors = expand_components(stmts)
     for at, msg in errors:
+        report(st, {"file": path, "pos": at, "role": None}, msg)
+    # a block's own fields, read without its name: x.field, as the
+    # compiler reads them (compiler/resolve.star)
+    for at, msg in resolve_fields(stmts, lambda n: st["builtins"]["vars"].get(n) != None):
         report(st, {"file": path, "pos": at, "role": None}, msg)
     if st.get("contagious") == None:
         # (the main file decides: contagious None is on in a program with

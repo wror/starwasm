@@ -172,6 +172,25 @@ standard input.
   redefinition and an assignment on standard input compute every field.)
   Code: reactive.star (`_field_deps`, `_partial`; at run time `_r_fresh`,
   `_r_sub`); test: tests/extensions/reactive_partial.star.
+  Fields by name: in a block, a field of the block can be read without
+  the variable's name: `bar: bar + other.bar` in `a foo:` is
+  `bar: foo.bar + other.bar`, the self-reference (so the field computed
+  earlier in this update, or as it was). In a nested block its own
+  fields come first, then the enclosing block's (`w` in `size:` is
+  `foo.size.w`). Only a name that means nothing else is a field, so a
+  program means what it did without this: not a name the expression
+  binds itself (a comprehension's variable, a lambda's parameter), nor a
+  top-level name (a global, a def, a load, a reactive variable: `item:
+  item` copies reactive variable item into the field, and any other
+  field's `item` is that variable too: write `order.item` for the
+  field), nor a builtin's (`len: len(xs)` calls len, on the field xs),
+  nor `del`. In a relation's block, `f.attr` with f a field that isn't a
+  nested block still reads relation f (an implicit one, which standard
+  input fills: `item: item.name` in `an order on item:`); a nested
+  block's (`size.w`) is the field. The type checker reads them the same
+  way. Code: resolve.star (`resolve_fields`, run by reactive.star's
+  `transform` and typecheck/infer.star); test:
+  tests/extensions/reactive_fields.star.
   Code: parser.star (`parse_struct_block`; it sets `implicit_id`) and
   reactive.star (`_next_id` adds the field). Tests:
   tests/extensions/reactive_struct.star, reactive_struct_id.star,
