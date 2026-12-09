@@ -1331,7 +1331,7 @@ def _on_shape(st, fc, s):
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     items = [field(lit("id"), con("int", [], at), at)]
     for a in s["value"]["args"]:
-        if a["name"] != None and a["name"] != "id":
+        if a["name"] != None and a["name"] != "id" and a["name"] != "del":
             v = _fresh(st, fc)
             items.append(field(lit(a["name"]), mk_opt(v) if _on_optional(s, a) else v, at))
     return rec(row(items), at)
@@ -1371,6 +1371,9 @@ def _infer_on_relation(st, fc, s, b):
             only = len(s["on"]) == 1 and (a.get("on") == None or trig == [t0])
             ffc["narrow"][t0] = sure if only else mk_opt(tt)
         t = infer_expr(st, ffc, a["value"])
+        if a["name"] == "del":
+            _check_del(st, fc, a, t)
+            continue
         if st["contagious"]:
             t = _committed(st, a["value"], t)
         if _on_optional(s, a):
@@ -1390,12 +1393,30 @@ def _infer_on_relation(st, fc, s, b):
         st.setdefault("committed", []).append(t)  # (_pin_committed)
     flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
 
+def _check_del(st, fc, a, t):
+    """A relation's field del (True deletes the member) is a bool (or,
+    with contagious None, maybe None: not computed, or not fired)."""
+    if st["contagious"] and maybe_none(st, t) != None:
+        t = maybe_none(st, t)
+    ctx = _ctx(fc, a["pos"], "field 'del' (True deletes the member)")
+    flow_report(st, t, con("bool", [], ctx), ctx)
+
 def _infer_reactive(st, fc, s):
     """`name : expr` and struct blocks (the reactive extension)."""
     b = fc["scope"]["vars"].get(s["name"])
     if s.get("relation", False) and s.get("on") != None:
         _infer_on_relation(st, fc, s, b)
         return
+    if s.get("relation", False) and s["value"].get("block", False) and [a for a in s["value"]["args"] if a["name"] == "del"]:
+        # del isn't a field of the members: checked, then left out
+        dfc = dict(fc)
+        dfc["reactive"] = True
+        dfc["observer"] = False
+        for a in s["value"]["args"]:
+            if a["name"] == "del":
+                _check_del(st, fc, a, infer_expr(st, dfc, a["value"]))
+        s = dict(s)
+        s["value"] = dict(s["value"], args = [a for a in s["value"]["args"] if a["name"] != "del"])
     rfc = dict(fc)
     rfc["reactive"] = True
     rfc["observer"] = False

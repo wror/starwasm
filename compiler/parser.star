@@ -36,9 +36,9 @@
 #                              on: the triggers ({id, pos}) of
 #                              `name on t1, t2: ...` or `a name on t1, t2:`;
 #                              when (and whenpos): the condition of
-#                              `name when cond: component(args)` or
-#                              `a name [on ...] when cond:` (how long it
-#                              exists).
+#                              `name when cond: component(args)` (how long
+#                              it exists). A struct block's field may be
+#                              named `del` (a reserved word elsewhere).
 #                              In a struct block, a field `f on t1, t2: v`
 #                              has on: its triggers (as {id, pos});
 #                              spread: the position of the "*" of
@@ -189,8 +189,7 @@ def parse_stmt(p, out):
     elif k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and starts_relation(p):
         # `a name :` / `an name :` + a struct block: a relation, a reactive
         # list of structs (extension: reactive variables); or
-        # `a name on t1, t2 :`, its triggers; `... when cond :`, how long a
-        # member exists
+        # `a name on t1, t2 :`, its triggers
         if p["toks"][p["i"] + 2]["kind"] != "name" and not starts_struct_block(p, 1):
             error_here(p, "a relation (" + peek(p)["val"] + " " + p["toks"][p["i"] + 1]["val"] +
                           ") must be defined by a struct block")
@@ -224,9 +223,8 @@ def parse_struct_def(p, relation, article = None):
         advance(p)
         n["on"] = _parse_triggers(p)
     if relation and tok(p) == "name" and peek(p)["val"] == "when":
-        n["whenpos"] = pos(advance(p))
-        n["when"] = parse_test(p)
-    if relation and (n.get("on") != None or n.get("when") != None) and not starts_struct_block(p, -1):
+        error_here(p, "a relation's member is deleted by a field of its block, `del: cond`, not by `when`")
+    if relation and n.get("on") != None and not starts_struct_block(p, -1):
         error_here(p, "a relation (" + article + " " + n["name"] + " ...) must be defined by a struct block")
     n["colon"] = pos(peek(p))
     n["value"] = parse_struct_block(p, t)
@@ -336,6 +334,11 @@ def parse_struct_block(p, t):
         if tok(p) == "dedent" or tok(p) == "eof":
             break
         ft = peek(p)
+        if ft["kind"] == "del":
+            # `del: cond`: in a relation's block, whether to delete the
+            # member (extension: reactive variables)
+            ft = dict(ft, kind = "name", val = "del")
+            p["toks"][p["i"]] = ft
         if ft["kind"] != "name":
             error_here(p, "got " + token_name(ft["kind"]) + ", want field name")
         triggers = None

@@ -55,16 +55,16 @@ per update and in source order (a topological order), when something it
 reads changes. A **definition with triggers** (`x on t1, t2: expr`) is
 a stream: it is computed only when a trigger fires, its other reads are
 snapshots, a trigger that didn't fire reads as None, and it counts as
-changed each time it fires. A **relation** (`a x on t when cond:`) is a
+changed each time it fires. A **relation** (`a x on t:`) is a
 reactive keyed collection of structs: each firing of a trigger (without
 `on`, of anything its block reads) makes a member or recomputes the one
 with its key, each member has fields of its own (which may have
-triggers of their own), and `when` says how long a member exists, so
-members are created and removed as the program runs. **Components** (a
+triggers of their own), and a field `del` deletes a member when it is
+True, so members are created and removed as the program runs. **Components** (a
 `def` of reactive definitions, instantiated as `s1 : spinner(...)`)
 package logic; **conditional instances** (`d when cond: drag(...)`)
-exist only when a condition holds. Two words drive it all: `on` (what
-drives a definition) and `when` (how long something exists). **Splits** (`n :
+exist only when a condition holds. `on` says what drives a definition,
+`when` how long an instance exists, and `del` when a member goes. **Splits** (`n :
 *list`) make each element an event in an update of its own. A program
 with a `time` source and an `alarm` variable has its alarms fired at
 their exact time. An input line (or a form, or a gRPC message, through
@@ -88,7 +88,7 @@ How the primitives map:
 | `never` | not needed (n/a) |
 | `sample` | an observer |
 | `switch` (one of a known set) | a conditional instance |
-| `switch` (many, created at run time) | a relation with triggers and a condition |
+| `switch` (many, created at run time) | a relation with triggers, deleting members with `del` |
 | `send` / `listen` | an input line / an observer |
 | `updates` / `value` | `x on y` / an observer |
 | `split` / `defer` | `n : *list` / `n on t: *[v]` |
@@ -285,7 +285,8 @@ with two constructs:
   needs no "am I dragging?" check, flatMapLatest's "removing invalid
   states").
 - **Many of a kind, created at run time** (the zombies): a relation with
-  a trigger and a condition, `a char on arrival when not char.fell:`. A member per
+  a trigger, `a char on arrival:`, and a field `del` (a zombie in a
+  hole). A member per
   arrival, each with its own fields stepped on each tick
   (`body on arrival, tick: ...`), reading all the others as they were
   before the tick (`[c for c in char]`, Sodium's snapshot of the scene),
@@ -444,7 +445,7 @@ message".
   and resume only, reading the clock as a snapshot; the game clock is a
   lift.
 - **The junction**: a relation triggered by registrations
-  (`a client on register when not client.gone:`), a member per
+  (`a client on register:`, deleted by `del on leave: ...`), a member per
   application, updated by notify events for its id, removed when it
   leaves; the notification area is a definition over all members
   (`for c in client`), as CellJunction's combination is.

@@ -655,6 +655,8 @@ def transform(cg, mc):
                     _err(main, s["pos"], "reactive variable " + s["name"] + " would depend on itself: " + " -> ".join(cyc) +
                                          " (a redefinition replaces the earlier definition everywhere)")
         elif k == "reactive":
+            if s["value"].get("block", False):
+                _no_del(s["value"], main, "a lone variable's block")
             for a in s["value"].get("args", []) if s["value"].get("block", False) else []:
                 if a.get("on") != None:
                     _err(main, a["pos"], "only a field of a relation with triggers (a name on t:) can have triggers (on)")
@@ -880,12 +882,20 @@ def transform(cg, mc):
     out.append(_input_call(0, p))
     main["stmts"] = out
 
-# ---- relations: `a name [on t1, t2] [when cond]:` + a struct block. Each
-# firing of a trigger (all that the block reads, without `on`) adds a
-# member, or recomputes the member with its key (_r_key: a field name +
-# "_id", a shared field ending in "id", or its id); any other change
-# (what fields with triggers, or cond, read) recomputes every member;
-# cond, if any, removes the members it is false of (_r_rel).
+# ---- relations: `a name [on t1, t2]:` + a struct block. Each firing of a
+# trigger (all that the block reads, without `on`) adds a member, or
+# recomputes the member with its key (_r_key: a field name + "_id", a
+# shared field ending in "id", or its id); any other change (what fields
+# with triggers, or the field del, read) recomputes every member; a member
+# whose field del is True is deleted (_r_rel).
+
+def _no_del(block, main, where):
+    """A struct block's field del is only a relation's (top level)."""
+    for a in block.get("args", []):
+        if a["name"] == "del":
+            _err(main, a["pos"], "del (whether to delete the member) is a field of a relation's block only, not of " + where)
+        if a["value"].get("block", False):
+            _no_del(a["value"], main, "a nested block")
 
 def _self_fields(e, name):
     """The fields of name that e reads as name.field; None if it reads
@@ -968,8 +978,10 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             _partial(v, name, True, prev)
         fdeps = [d for d in fdeps if d != name]
         own = [tr["id"] for tr in trig] if trig != None else fdeps
+        if v.get("block", False):
+            _no_del(v, main, "a nested block")
         for d in own:
-            if trig != None:
+            if trig != None or f == "del":  # (what del reads doesn't make members)
                 if d not in others:
                     others.append(d)
             elif d not in reads:
@@ -984,19 +996,6 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             {"kind": "tuple", "pos": p, "elems": [_str(tr["id"], p) for tr in trig]} if trig != None else _none(p),
             {"kind": "tuple", "pos": p, "elems": [_str(g, p) for g in sdeps]} if sdeps != None else _none(p),
         ]})
-    cond = s.get("when")
-    condf = _none(posn)
-    if cond != None:
-        cp = s["whenpos"]
-        cdeps, cself = _top_uses(cx, defined, cond, name, reader = name, triggers = dict(lone_head) if lone_head else None, forward = False)
-        if cself:
-            _in_context(cond)
-        for d in cdeps:
-            if d != name and d not in others:
-                others.append(d)
-        out.append({"kind": "def", "name": fname + ".when", "params": [], "pos": cp, "display": "<toplevel>",
-                    "body": [{"kind": "return", "value": cond, "pos": cp}]})
-        condf = _name(fname + ".when", cp)
     triggers = [tr["id"] for tr in head] if head != None else reads
     others = [d for d in reads + others if d not in triggers and d != name]
     deps = []
@@ -1019,13 +1018,13 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     if not deps:
         # a block that reads no reactive variable: the constructor of the
         # members standard input gives it (_r_ctor)
-        if not any_self and cond == None:
+        if not any_self:
             cargs = [_name(STATE, posn), _str(name, posn), _shape(s["value"], posn), _copy(s["value"])]
             out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_ctor", cargs, posn)})
         return None, deps
     tup = lambda xs: {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in xs]}
     call = _prelude_call("_r_rel_fn", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(triggers), tup(others),
-                                       {"kind": "tuple", "pos": posn, "elems": fields}, condf,
+                                       {"kind": "tuple", "pos": posn, "elems": fields},
                                        _name("True" if head != None else "False", posn), tup(deps)], posn)
     return call, deps
 
@@ -1940,11 +1939,11 @@ def _r_key(values, state, name, t, v, triggers):
             return x.id, d == t
     return None, False
 
-def _r_rel_fn(values, state, name, triggers, others, fields, cond, explicit, deps):
+def _r_rel_fn(values, state, name, triggers, others, fields, explicit, deps):
     """Relation name's node function (_r_rel)."""
-    return lambda: _r_rel(values, state, name, triggers, others, fields, cond, explicit, deps)
+    return lambda: _r_rel(values, state, name, triggers, others, fields, explicit, deps)
 
-def _r_rel(values, state, name, triggers, others, fields, cond, explicit, deps):
+def _r_rel(values, state, name, triggers, others, fields, explicit, deps):
     """An update of relation name: triggers fired (for a relation, its
     members added or changed in it), each making or recomputing the
     member with its key (_r_key; a new member, its id one more than the
@@ -1952,8 +1951,8 @@ def _r_rel(values, state, name, triggers, others, fields, cond, explicit, deps):
     the member keyed by its id. A change of others recomputes every
     member. fields: ((field, function, what it reads (its triggers, if it
     has some), its triggers or None, the fields of name it reads or None
-    for any), ...); cond (a function, or None) removes the members it is
-    false of. explicit: the triggers were given (`on`), so a lone one
+    for any), ...); a member whose field del is True is deleted
+    (_r_rel_member). explicit: the triggers were given (`on`), so a lone one
     reads as a trigger (None in a member it didn't make). A member
     recomputed by a trigger goes to the end of the list; the current
     member is the last one made. Returns whether name changed, or None
@@ -2002,7 +2001,7 @@ def _r_rel(values, state, name, triggers, others, fields, cond, explicit, deps):
         if not any_other:
             new.append(m)
             continue
-        r = _r_rel_member(values, state, name, fields, cond, m.id, m.id, m, [], triggers, explicit)
+        r = _r_rel_member(values, state, name, fields, m.id, m.id, m, [], triggers, explicit)
         if r == None:
             return None
         if not r[1]:
@@ -2029,7 +2028,7 @@ def _r_rel(values, state, name, triggers, others, fields, cond, explicit, deps):
             mid = top
         else:
             mid = k
-        r = _r_rel_member(values, state, name, fields, cond, mid, k, prev, work[k], triggers, explicit)
+        r = _r_rel_member(values, state, name, fields, mid, k, prev, work[k], triggers, explicit)
         if r == None:
             return None
         m, keep = r
@@ -2067,7 +2066,7 @@ def _r_own_id(values, state, name, fields, fired, triggers):
             return None if _n_none(v) else v
     return None
 
-def _r_rel_member(values, state, name, fields, cond, mid, tid, prev, fired, triggers, explicit):
+def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, explicit):
     """Member mid of relation name, computed: prev, its previous value
     (None for a new one); tid: the key its reads of other relations
     follow (_r_read), None for a new member made without one; fired: the
@@ -2079,8 +2078,9 @@ def _r_rel_member(values, state, name, fields, cond, mid, tid, prev, fired, trig
     new member's: unfired); any other field, if it is new, if something it
     reads changed (one of the member's fields computed before it, too), or
     if it reads nothing that says (a constant, its own previous value).
-    Returns (the member, whether cond holds of it), or None if it has a
-    None it may not (noted in state["abort"])."""
+    Returns (the member, whether it is kept: its field del, a bool, isn't
+    True; it isn't one of its fields), or None if it has a None it may
+    not, or a del that isn't a bool (noted in state["abort"])."""
     saved = state["changed"]
     view = dict(saved)
     for t in triggers:
@@ -2116,16 +2116,25 @@ def _r_rel_member(values, state, name, fields, cond, mid, tid, prev, fired, trig
         cur[f] = v
         state["wself"] = _r_member_of(mid, cur)
     m = _r_member_of(mid, cur)
-    keep = True
-    if cond != None:
-        state["wself"] = m
-        c = _n_try(cond)
-        keep = _n_none(c) or _r_truth(c)
     state["changed"] = saved
     state["wself"] = None
     state["tid"] = None
-    if not keep:
-        return (m, False)
+    if "del" in cur:
+        # `del: cond`: True deletes the member (not computed, or a field
+        # with triggers that hasn't fired: False)
+        d = cur["del"]
+        if _is_id(d) or _r_unfired_none(d):
+            d = False
+        if type(d) != "bool":
+            if _n_none(d):
+                state["abort"].append((name, mid, state["trigger"], "del", d))
+                return None
+            why = name + ".del is " + _r_a(type(d)) + ", not a bool (True deletes the member)"
+            _eprint("<stdin>:" + str(state["lineno"]) + ": update not applied: " + why)
+            state["abort"].append((name, mid, state["trigger"], "del", _n_tag(None, "error", why, "", 0)))
+            return None
+        if d:
+            return (m, False)
     nones = []
     _r_nones(m, state["relations"][name], "", state["nullable"].get(name, ()), nones)
     nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
@@ -2135,8 +2144,10 @@ def _r_rel_member(values, state, name, fields, cond, mid, tid, prev, fired, trig
     return (m, True)
 
 def _r_member_of(mid, cur):
-    """A member from its fields (cur), with id mid unless a field gives it."""
+    """A member from its fields (cur), with id mid unless a field gives it
+    (del, whether to delete it, isn't one)."""
     fields = dict(cur)
+    fields.pop("del", None)
     if "id" not in fields:
         fields["id"] = mid
     return struct(**fields)

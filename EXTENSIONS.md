@@ -241,15 +241,27 @@ standard input.
     whenever its member is; another, when something it reads changed (a
     field of the member computed before it included); a new member's,
     always. (A nested block's fields each so.)
-  - Conditions: `a name when cond:` says how long a member exists. After
-    each computation of a member, cond is evaluated reading it (the
-    self-reference), and a member it is false of is removed (a None keeps
-    it); so are the members of relations triggered by this one that have
-    its `id` (a cascade). A member removed at creation is never seen; one
-    removed and made again (its trigger fires again) comes back, fresh.
-    The condition is checked after the fields are computed, so they must
-    make sense either way (a division by a field that may be 0 needs a
-    guard). Test: tests/extensions/reactive_relation_when.star.
+  - Deleting members: a field named `del` (a reserved word anywhere
+    else) says whether to delete the member. It is computed as the other
+    fields are, in order (so after those above it, which it may read as
+    `name.field`), and must be a bool: True deletes the member, False
+    keeps it, and anything else fails the update ("x.del is an int, not a
+    bool"); one that isn't computed (a field with triggers that haven't
+    fired) keeps it. A deleted member takes with it the members of
+    relations triggered by this one that have its `id` (a cascade). A
+    member deleted at creation is never seen; one deleted and made again
+    (its trigger fires again) comes back, fresh. `del` isn't a field of
+    the member (it can't be read as `name.del`), and what it reads
+    doesn't make members (it isn't a trigger: a change of it recomputes
+    the members). Only a relation's block has it (in a lone variable's,
+    or a nested block, it is an error). The fields are all computed
+    before the member is deleted, so they must make sense either way (a
+    division by a field that may be 0 needs a guard); a member deleted
+    is deleted before its None fields count, so `del` can say "no member
+    while there is nothing to make it from" (`del: (fill.qty ?? 0) <=
+    0`). The type checker requires a bool. Tests:
+    tests/extensions/reactive_relation_del*.star,
+    reactive_relation_err_del_lone.star.
   - Fields with triggers (in a relation with `on`): `field on t1, t2:
     value` is computed only when one fires, and reads them as `x on t:`
     does (one that didn't fire is None; a value that is "no event" keeps
@@ -261,10 +273,10 @@ standard input.
     whose triggers don't include the relation's is None (unfired) until
     one fires (`zombie.moves ?? 0`):
 
-        a zombie on spawn when not zombie.fallen:
+        a zombie on spawn:
             pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
-            fallen: zombie.pos in HOLES
             moves on tick: (zombie.moves ?? 0) + 1
+            del: zombie.pos in HOLES    # fallen into a hole
 
         a scene on zombie:          # a member per zombie, same id, gone with it
             label: "z" + str(zombie.id) + "@" + str(zombie.pos)
@@ -341,8 +353,8 @@ standard input.
     field `id`.
   - Only struct blocks can be relations: `an x : expr` is an error, "a
     relation (an x) must be defined by a struct block".
-  - Implicit relations: a name that a relation's definition (its block or
-    its `when` condition) reads and that nothing defines is a relation
+  - Implicit relations: a name that a relation's definition (its block)
+    reads and that nothing defines is a relation
     too, one without a definition:
 
         an order:
@@ -393,8 +405,8 @@ standard input.
     `?? None`, makes the whole update fail (see "Atomic updates"): every
     reactive variable stays exactly as it was. The same goes for a member
     assigned on standard input, for one whose definition fails
-    altogether, and, with a condition (`when`), for any of the members it
-    would replace or add. Lone struct blocks and plain reactive variables
+    altogether, and for any of the members an update would recompute or
+    add. Lone struct blocks and plain reactive variables
     are held to the same rule. This needs contagious None (the default in
     a reactive program: only there is a None something that went wrong;
     with `--nocontagiousnone` a None field is a value like any other).
@@ -433,7 +445,7 @@ standard input.
     first variable the definition (or condition) reads that changed in
     this update, or x itself when the member was assigned on standard
     input; `field` is `"cost.total"` for a field of a nested block, and
-    `""` when the definition (or a `when` condition) failed as a whole, so
+    `""` when the definition failed as a whole, so
     that there is no member; `value` is the None, with its provenance
     (`provenance(orderError.value)`: where it came from, the error it
     carries). xError is a relation like any other: an observer reads its
@@ -497,8 +509,8 @@ standard input.
     would depend on itself: x -> y -> x".
   - A relation stays a relation, and a lone variable lone ("can't be
     redefined as a relation", or "as a lone variable"). A redefined
-    relation keeps its members (only new updates use the new block), may
-    gain or lose a `when` condition, and its `xError` is unchanged.
+    relation keeps its members (only new updates use the new block), and
+    its `xError` is unchanged.
   - The type checker types the variable by its last definition.
   - In the REPL, `x : value` (one line, or a struct block) for a reactive
     x whose definition reads no other reactive variable always gives it a
@@ -535,7 +547,7 @@ standard input.
   values, except the runtime's `%` variables. Test:
   tests/extensions/reactive_frozen.star.
 - Mutation: the type checker (`node host/typecheck.mjs`) requires that a
-  reactive definition (its value, and a relation's `when`) never mutate
+  reactive definition (its value) never mutate
   a collection that existed before it was computed. That covers:
   - a global, or a loaded module's value;
   - another reactive variable's value (`e : pair.append(n)`), which
@@ -602,7 +614,7 @@ standard input.
   the next free one (a new member), for a lone variable whose value has
   an `id`, that + 1. Only a reactive variable whose (active)
   definition reads no other one can be set; one computed from others
-  (relations, including those with `when`, too) is never updated:
+  (relations too) is never updated:
   "x is computed from other reactive variables (a, b): it can't be given
   a new value". A line that isn't valid (not a reactive variable,
   syntax, not a value) is reported on stderr as
@@ -825,9 +837,9 @@ standard input.
     otherwise). cond is held in a variable of its own, `name.(when)`
     (`bool(cond) ?? False`); a conditional instance inside a component
     exists when both conditions hold. (The condition goes before the
-    colon, as `on` does. `when` says how long something exists, here as
-    for a relation's members: it is a lifetime, checked all along, not a
-    filter at creation.) To keep an instance's state while it isn't shown
+    colon, as `on` does. `when` says how long the instance exists: it is a
+    lifetime, checked all along, not a filter at creation. A relation's
+    members are deleted by their field `del` instead.) To keep an instance's state while it isn't shown
     (a paused game), keep it alive (`when screen in ("game", "pause")`)
     and give it what it needs to know (`active = screen == "game"`). Of
     lone definitions, only an instance can have a condition. The types
@@ -1064,9 +1076,9 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
   - `x ?? None` is x itself, its None and where it comes from included:
     it only says that x may be None.
   - A relation that must wait for another (no shipment until there is a
-    fill) does so with a condition (`a shipment when (fill.qty ?? 0) >
-    0:`), which adds no member while it is false, rather than with a
-    None, which would reject what triggers it.
+    fill) does so by deleting its member until then (`del: (fill.qty ??
+    0) <= 0`), which adds no member, rather than with a None, which
+    would reject what triggers it.
 
   Code: ext/reactive.star (`_r_transact`, `_r_bad`, `_r_reject`,
   `_r_init`, `_nullable`), ext/none.star (`??`). Tests:
@@ -1258,8 +1270,7 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
   something.
 - With reactive variables: a None doesn't fail an update, and nor does
   an error (above); the None flows
-  through the definitions and observers that read it. (A relation's
-  `when` condition that is None holds of no member, as before.)
+  through the definitions and observers that read it.
   On standard input a value is a literal (no expressions), so `qty :
   None` gives qty a None (provenance: `("literal", "None", "<stdin>",
   line)`), which fails the update unless qty's definition allows it, and
