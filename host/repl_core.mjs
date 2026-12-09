@@ -990,7 +990,9 @@ export class Session {
 
   /** Run one complete input (src: its lines joined by "\n"). */
   async submit(src) {
-    if (src.trim() === "") return;
+    // (nothing but blank lines and comments: as an empty line, nothing
+    // to run; as an expression it would be `()`)
+    if (src.split("\n").every((l) => stripComment(l)?.trim() === "")) return;
     const num = ++this.inputNum;
     const history = this.history;
     const candidates = [];

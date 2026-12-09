@@ -156,3 +156,6 @@ orderError = struct(field = "quantity", id = 1, order_id = 2, trigger = "new", v
 [("relation", "replace", "<input 4>", 2, 32), ("reactive", "order.quantity", "<input 4>", 2, 12)]
 <input 8>:1: update not applied: r would be None: None at <input 8>:1:5
 []
+session cleared
+# <input 1>
+a=1 #foo
