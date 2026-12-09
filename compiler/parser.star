@@ -179,6 +179,15 @@ def parse_stmt(p, out):
     k = tok(p)
     if k == "def":
         out.append(parse_def(p))
+    elif k == "return" and starts_struct_block(p):
+        # `return:` + a struct block, in a component: its fields are the
+        # component's definitions, and what it returns (extension:
+        # reactive variables; compiler/ext/component.star)
+        t = advance(p)
+        n = node("return", t)
+        n["value"] = parse_struct_block(p, t)
+        n["block_return"] = True
+        out.append(n)
     elif k == "if":
         out.append(parse_if(p))
     elif k == "for":

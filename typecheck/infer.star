@@ -1335,6 +1335,18 @@ def _id_type(st, fc, s, at):
         return _fresh(st, fc)
     return con("int", [], at)
 
+def _copies_unfired(s, v):
+    """Is v, a field's value in relation s, a read of another of its fields
+    that has triggers and may not have fired (s.f)? Then it may be None:
+    an unfired value passes through (a returned field of a component's
+    `return:` block, say)."""
+    if v.get("kind") != "dot" or v["x"].get("kind") != "name" or v["x"]["id"] != s["name"]:
+        return False
+    for a in s["value"]["args"]:
+        if a["name"] == v["name"]:
+            return _on_optional(s, a)
+    return False
+
 def _on_shape(st, fc, s, hidden = False):
     """The members' type of relation s, as far as its block says before
     inferring it: its fields (and id), those with triggers maybe None
@@ -1346,7 +1358,7 @@ def _on_shape(st, fc, s, hidden = False):
     for a in s["value"]["args"]:
         if a["name"] != None and a["name"] != "id" and a["name"] != "del" and (hidden or not a["name"].startswith("%")):
             v = _fresh(st, fc)
-            items.append(field(lit(a["name"]), mk_opt(v) if _on_optional(s, a) else v, at))
+            items.append(field(lit(a["name"]), mk_opt(v) if _on_optional(s, a) or _copies_unfired(s, a["value"]) else v, at))
     return rec(row(items), at)
 
 def _infer_on_relation(st, fc, s, b):
@@ -1365,7 +1377,7 @@ def _infer_on_relation(st, fc, s, b):
     for a in s["value"]["args"]:
         if a["name"] != None and a["name"] != "id" and a["name"] != "del":
             v = _fresh(st, fc)
-            ftypes[a["name"]] = mk_opt(v) if _on_optional(s, a) else v
+            ftypes[a["name"]] = mk_opt(v) if _on_optional(s, a) or _copies_unfired(s, a["value"]) else v
             fitems.append(field(lit(a["name"]), ftypes[a["name"]], at0))
     full = rec(row(fitems), at0)
     if b != None and b["kind"] == "relation":
@@ -1407,7 +1419,7 @@ def _infer_on_relation(st, fc, s, b):
         if a["name"] == "del":
             _check_del(st, fc, a, t)
             continue
-        if st["contagious"]:
+        if st["contagious"] and not _copies_unfired(s, a["value"]):
             t = _committed(st, a["value"], t)
         if _on_optional(s, a):
             t = mk_opt(t)  # None until a trigger fires

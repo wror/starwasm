@@ -31,7 +31,9 @@
 def expand_components(stmts):
     """stmts with the components' defs removed and their instances
     expanded; and the errors, as [(pos, message)]. (First, filters get
-    their else: _fill_filters.)"""
+    their else: _fill_filters; and `return:` blocks become definitions:
+    _block_returns.)"""
+    _block_returns(stmts)
     _fill_filters(stmts)
     comps = {}
     for s in stmts:
@@ -65,6 +67,29 @@ def expand_components(stmts):
         _no_calls(s, comps, errors)
         out.append(s)
     return out, errors
+
+def _block_returns(stmts):
+    """A def ending in `return:` + a struct block: each field becomes one of
+    its reactive definitions (`f: v` is `f : v`, `f on t: v` is
+    `f on t: v`, a nested block a struct block), and it returns
+    struct(f = f, ...) of them all (so it is a component)."""
+    for d in stmts:
+        if d["kind"] != "def" or not d["body"] or not d["body"][-1].get("block_return", False):
+            continue
+        ret = d["body"][-1]
+        block = ret["value"]
+        defs = []
+        args = []
+        for a in block["args"]:
+            n = {"kind": "reactive", "name": a["name"], "pos": a["pos"], "colon": a["pos"], "value": a["value"]}
+            if a.get("on") != None:
+                n["on"] = a["on"]
+            if a["value"].get("block", False):
+                n["implicit_id"] = len([x for x in a["value"]["args"] if x["name"] == "id"]) == 0
+            defs.append(n)
+            args.append({"name": a["name"], "star": "", "pos": a["pos"], "value": {"kind": "name", "id": a["name"], "pos": a["pos"]}})
+        value = {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": block["pos"]}, "args": args, "pos": block["pos"], "lparen": block["pos"]}
+        d["body"] = d["body"][:-1] + defs + [{"kind": "return", "value": value, "pos": ret["pos"]}]
 
 def _fill_filters(stmts):
     """A filter, `value if cond` without else (the whole value of a

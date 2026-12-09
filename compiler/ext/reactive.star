@@ -337,6 +337,19 @@ def _in_context(e):
         return e
     if k == "binop" and e["op"] != "and" and e["op"] != "or" and e["op"] != "??":
         new = _prelude_call("_r_binop", [_str(e["op"], posn), _in_context(e["x"]), _in_context(e["y"])], posn)
+    elif k == "binop" and e["op"] == "??":
+        # x ?? y, where x may be the identity (no previous value): y then,
+        # as for a None: [y if _is_id(%c) else %c ?? y for %c in [x]][0]
+        # (x evaluated once, y only if needed)
+        x = _in_context(e["x"])
+        y = _in_context(e["y"])
+        c = _name("%c", posn)
+        test = _prelude_call("_is_id", [_name("%c", posn)], posn)
+        keep = {"kind": "binop", "op": "??", "x": c, "y": _copy(y), "pos": posn}
+        body = {"kind": "cond", "test": test, "then": y, "else_": keep, "pos": posn}
+        clause = {"kind": "for", "target": _name("%c", posn), "iter": {"kind": "list", "elems": [x], "pos": posn}, "pos": posn}
+        comp = {"kind": "comp", "comp": "list", "body": body, "clauses": [clause], "pos": posn}
+        new = {"kind": "index", "x": comp, "i": {"kind": "int", "val": 0, "pos": posn}, "pos": posn, "gen": True}
     elif k == "binop":
         _in_context(e["x"])
         _in_context(e["y"])
