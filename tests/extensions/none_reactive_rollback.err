@@ -10,7 +10,7 @@ Traceback (most recent call last):
   tests/extensions/none_reactive_rollback.star:34:12: in <toplevel>
 Error: floored division by zero
 Traceback (most recent call last):
-  tests/extensions/none_reactive_rollback.star:27:14: in <toplevel>
+  tests/extensions/none_reactive_rollback.star:27:15: in <toplevel>
 Error: key "zz" not in dict
 Traceback (most recent call last):
   tests/extensions/none_reactive_rollback.star:28:12: in <toplevel>

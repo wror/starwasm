@@ -16,7 +16,7 @@ def comp(n, base):
 c : comp(a ?? 0, a ?? 0)
 
 def comp2(n):
-    v : n + 1 ?? 0 == 1
+    v : n ?? 0 == 1
     return v
 
 d1 : comp2(a)
