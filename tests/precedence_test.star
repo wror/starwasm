@@ -40,7 +40,7 @@ def test_check():
     for src in [
         "a + b * c", "a - b - c", "a or b and c", "not a and b", "a or not b",
         "a ?? not b", "not not a", "-a and b", "~a == b", "a and -b", "a ?? b ?? c",
-        "a + b ?? c", "a ?? b * c", "a | b & c", "a ^ b & c", "a | b << c", "a ^ b >> c", "(a & b) == c", "x + 1 if a & b else y",
+        "(a + b) ?? c", "a ?? (b * c)", "a ?? -b", "a | b & c", "a ^ b & c", "a | b << c", "a ^ b >> c", "(a & b) == c", "x + 1 if a & b else y",
         "f((a & b) == c)",
         "a + b*c", "a+b+c", "a*b + c", "a+1 < b", "a+1 not in b", "a+1  not  in b", "not a or b", "a+(b * c)", "a * -b",
         "a or not  b", "(a +\n    b * c)",
@@ -48,7 +48,7 @@ def test_check():
         check_eq("accepted: " + src, _errors(src), 0)
     for src in [
         "a & b == c", "not a == b", "a and b + c", "a / b * c", "a / b / c", "a << b >> c",
-        "a ?? b or c", "a ?? b == c", "not a ?? b", "a | b ^ c", "a ^ b | c", "a & b << c", "a << b & c", "1 << n - 1",
+        "a ?? b or c", "a ?? b == c", "a + b ?? c", "a ?? b * c", "a ?? b | c", "a << b ?? c", "not a ?? b", "a | b ^ c", "a ^ b | c", "a & b << c", "a << b & c", "1 << n - 1",
         "[a & b == c]", "f(x = a & b == c)", "lambda: a and b + c",
         "a+b * c", "a * b+c", "a - b-c", "a + b==c", "not  a or b", "a or b  and  c", "- a+b",
         "a  +  1 not in b",

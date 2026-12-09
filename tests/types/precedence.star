@@ -32,9 +32,10 @@ def checks(a, b, c, x, y, z, n, m, flags, mask, xs):
         flags ^ n >> 2,            # flags ^ (n >> 2)
         flags ^ mask & 1,          # flags ^ (mask & 1)
         flags & mask ^ 1,          # (flags & mask) ^ 1
-        n ?? m ?? 0,               # ?? is below arithmetic
-        n + 1 ?? 0,                # (n + 1) ?? 0
-        n ?? m * 2,                # n ?? (m * 2)
+        n ?? m ?? 0,
+        (n + 1) ?? 0,              # ?? is not related to arithmetic
+        n ?? (m * 2),
+        n ?? -1,
         (n ?? 0) == 1,
         "%d items" % x + "!",
         (x * y) % z,

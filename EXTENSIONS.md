@@ -716,12 +716,12 @@ standard input.
     changed even with the same value (the same event again), a computed
     one only if its value differs.
   - Any other `??` is the plain one: with an operand that isn't a bare
-    name of a lone reactive variable (`a ?? b + 0`, `a ?? None`,
+    name of a lone reactive variable (`a ?? (b + 0)`, `a ?? None`,
     `a ?? (b ?? c)`), in a struct block's field, or in a relation. So a
     fallback between two reactive variables, `display : nickname ??
     real_name`, is a merge: a change of real_name shows it even while
     nickname is set. For the fallback, write one operand as something
-    other than a bare name, e.g. `nickname ?? real_name + ""`.
+    other than a bare name, e.g. `nickname ?? (real_name + "")`.
   - Code: reactive.star (`_merge_operands`; at run time `_r_merge`).
     Test: tests/extensions/reactive_merge.star.
 - Triggers: `x on t1, t2: expr` (or `x on t1, t2:` and a struct block)
@@ -1519,8 +1519,9 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
 - In a reactive definition of only `??` between lone reactive variables,
   `x : a ?? b`, it is a merge of events: see "Merges" under "Reactive
   variables".
-- The type checker requires parentheses where `??` is mixed with a
-  comparison, `and`, `or` or `not` (`x ?? 0 or 5`, `x ?? 1 == 1`): see
+- The type checker requires parentheses where `??` is mixed with any
+  other binary operator, or `not` (`x ?? 0 or 5`, `x ?? 1 == 1`,
+  `x ?? 0 + 1`; write `(x ?? 0) + 1` or `x ?? (0 + 1)`): see
   [PRECEDENCE.md](PRECEDENCE.md).
 - Code: the lexer's token `??`, the parser's lowest precedence level
   (`PREC` in parser.star: a `binop` node with op `"??"`), and the expr
