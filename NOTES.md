@@ -311,7 +311,9 @@ has warmed up the compiler.
   input (`.check on`; `--nocheck` turns that off); an unknown option
   prints the comment at the top of host/repl.mjs.
 - A failing input (compile or runtime error) is dropped, so state stays as
-  before it; errors and tracebacks are mapped to `<input N>:line:col`.
+  before it; errors and tracebacks are mapped to `<input N>:line:col`,
+  and the positions printed values hold (`provenance(x)`'s `"file",
+  line`) to `"<input N>", line` (Session.mapValues).
 - Blocks (first line ends with ":") end with an empty line; open brackets,
   triple-quoted strings and trailing backslashes continue on "..." lines.
   A "..." line starts indented (Session.indent() in host/repl_core.mjs):

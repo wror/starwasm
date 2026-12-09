@@ -959,7 +959,11 @@ standard input.
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
   as a line of standard input. (`x = 5` is an error, "cannot assign to
-  reactive variable x".)
+  reactive variable x".) Its values must be literals: one that isn't
+  (`acked: True if ...`) is reported as such, with its place in what
+  was typed ("sending as a reactive update to `x`, so only literals
+  allowed, not `if execution_report.clordid` etc": `notLiteral`,
+  `literalsOnly` in host/repl_core.mjs).
   Replay keeps it in the session as an update and delivers it right after
   the inputs it followed (see sync points below), so later inputs see the
   new value. A failing update is not kept (with
