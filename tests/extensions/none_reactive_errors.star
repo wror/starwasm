@@ -38,10 +38,11 @@ ok : checked(n)
 both : half + entry
 count : size(lists.get(key))
 safe : half ?? -1
-a row when row.n > 0:          # one member, while n > 0
+a row:                        # one member, while n > 0
     id: 1
     n: n
     r: 100 // n if n > 0 else 0
+    del: row.n <= 0
 show("half", half)
 show("entry", entry)
 show("pair", pair)

@@ -94,9 +94,10 @@ request : struct(id = 1, name = "foo", qty = 4)
 order
 product_request
 response
-a big_order when big_order.size > 3:
+a big_order:
     product: order.product
     size: order.size
+    del: big_order.size <= 3
 
 request : struct(id = 3, name = "baz", qty = 2)
 request : struct(id = 3, name = "baz", qty = 5)

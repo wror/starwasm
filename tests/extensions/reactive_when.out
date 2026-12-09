@@ -1,7 +1,0 @@
-drag: (not dragging)
-drag: struct(by = (0, 0), moves = 0)
-drag: struct(by = (5, 2), moves = 1)
-drag: struct(by = (10, 10), moves = 2)
-drag: (not dragging)
-drag: struct(by = (0, 0), moves = 0)
-drag: struct(by = (1, 0), moves = 1)

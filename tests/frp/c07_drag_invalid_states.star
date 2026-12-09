@@ -6,12 +6,14 @@
 # logic is created on mouse-down over a shape and destroyed on mouse-up
 # (takeUntil): it exists only while dragging, so it can assume it is.
 #
-# Here the drag logic is a component, instantiated while a shape is
-# held (`dr when held ?? False: drag(...)`): it exists only while
-# dragging, begins fresh on each mouse-down over a shape, and needs no
-# "am I dragging?" check, as with flatMapLatest. Released, it ends; the
-# document takes what it was just before the release (a forward
-# reference, as Sodium's hold of the dragged document).
+# Here the drag logic is a component, and each drag an instance of it,
+# a member of a relation of instances made by a press on a shape
+# (`a dr on grab: drag(...)`): it exists only while dragging, begins
+# fresh on each press, deletes itself on the release (`del` in what it
+# returns: flatMapLatest's takeUntil), and needs no "am I dragging?"
+# check. The document takes what the drag made of it just before the
+# release (a forward reference, as Sodium's hold of the dragged
+# document).
 mouse:                        # kind: "down", "move" or "up"
     kind: "move"
     x: 0
@@ -30,22 +32,21 @@ DOC = [struct(id = "cat", x = 50, y = 50, w = 70, h = 80), struct(id = "dog", x 
 
 # the document: on a release, what the drag made of it (dr: below, as it
 # was before the release)
-NO_DRAG = struct(id = "", doc = [])
-released on mouse: (dr ?? NO_DRAG).doc if mouse.kind == "up" and (dr ?? NO_DRAG).id else None
+NO_DRAG = struct(id = 0, shape = "", doc = [])
+released on mouse: (dr ?? NO_DRAG).doc if mouse.kind == "up" and (dr ?? NO_DRAG).shape else None
 doc : released ?? DOC
 
-# a press on a shape grabs it; a release lets it go
-grab on mouse: struct(id = find(doc, mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y) if mouse.kind == "down" else None
-held on mouse: (mouse.kind == "down" and find(doc, mouse.x, mouse.y) != "") if mouse.kind in ("down", "up") else None
+# a press on a shape grabs it (a press elsewhere is no event)
+grab on mouse: struct(shape = find(doc, mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y) if mouse.kind == "down" and find(doc, mouse.x, mouse.y) != "" else None
 
-def drag(mouse, base, id, x0, y0):
-    """The drag of shape id, grabbed at (x0, y0): it exists only while
-    dragging, so it can assume it is."""
-    moved on mouse: shift(base, id, mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else None
-    return struct(id = id ?? "", doc = moved ?? base)
+def drag(mouse, base, shape, x0, y0):
+    """The drag of shape, grabbed at (x0, y0): it exists only while
+    dragging, so it can assume it is; the release ends it."""
+    moved on mouse: shift(base, shape, mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else None
+    return struct(shape = shape, doc = moved ?? base, del = mouse.kind == "up")
 
-dr when held ?? False: drag(mouse, doc, grab.id, grab.x0, grab.y0)
+a dr on grab: drag(mouse, doc, grab.shape, grab.x0, grab.y0)
 d : dr ?? NO_DRAG
-shown : d.doc if d.id else doc
-dragging : d.id
+shown : d.doc if d.shape else doc
+dragging : d.shape
 print("doc:", ["%s@%d,%d" % (s.id, s.x, s.y) for s in shown], "| dragging:", repr(dragging))

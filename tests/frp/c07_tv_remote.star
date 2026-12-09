@@ -6,8 +6,10 @@
 # screen = Cell.switchC(selected).
 #
 # Each channel is a component (a decoder of its feed, counting the
-# frames it decodes), instantiated when it is selected (`ch1 when
-# button.channel == 1: channel(one)`): only the selected channel's
+# frames it decodes), instantiated when it is selected: a member of a
+# relation of instances made by a press of its button (`a tuned on pick:
+# channel(...)`, keyed by the channel), which deletes itself when another
+# is selected (`del` in what it returns). Only the selected channel's
 # logic exists and runs, as with switchC, so the frames of a channel not
 # shown cost nothing (below, two's frames while one is shown aren't
 # decoded), and a channel begins afresh when selected. The screen shows
@@ -18,13 +20,22 @@ two : "cartoon, frame 0"
 button:                       # 0 fuzz (default), 1 or 2
     channel: 0
 
-def channel(feed):
-    """A channel's decoder: the image, and how many frames it decoded."""
-    decoded on feed: (decoded if decoded else 0) + 1
-    return struct(image = feed, frames = decoded ?? 0)
+pick on button: struct(id = button.channel, ch = button.channel) if button.channel in (1, 2) else None
 
-ch1 when button.channel == 1: channel(one)
-ch2 when button.channel == 2: channel(two)
-screen : (ch1.image if ch1 ?? False else ch2.image if ch2 ?? False else fuzz)
-frames : [str(ch1.frames) if ch1 ?? False else "-", str(ch2.frames) if ch2 ?? False else "-"]
+def channel(ch, button, one, two):
+    """Channel ch's decoder: the image, and how many frames it decoded;
+    it ends when another channel is selected."""
+    decoded on one, two: (decoded ?? 0) + 1 if (one if ch == 1 else two) ?? False else None   # (its own feed fired)
+    return struct(ch = ch, image = one if ch == 1 else two, frames = decoded ?? 0, del = button.channel != ch)
+
+a tuned on pick: channel(pick.ch, button, one, two)
+
+def frames_of(chans, n):
+    for c in chans:
+        if c.ch == n:
+            return str(c.frames)
+    return "-"
+
+screen : tuned.image ?? fuzz
+frames : [frames_of(list(tuned), n) for n in (1, 2)]
 print("screen:", screen, "| frames decoded by channel 1, 2:", frames)

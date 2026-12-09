@@ -210,7 +210,7 @@ def check_module(st, path, from_ctx = None):
             if b != None and b["kind"] == "relation":
                 unify(st, b["type"], _on_shape(st, fc, s), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
             continue
-        if s["kind"] == "reactive" and (s.get("on") != None or s.get("guard") != None or s.get("spread") != None):
+        if s["kind"] == "reactive" and (s.get("on") != None or s.get("spread") != None):
             b = scope["vars"].get(s["name"])
             if b != None and b["kind"] == "var":
                 unify(st, b["type"], mk_opt(_fresh(st, fc)), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
@@ -748,6 +748,9 @@ def lookup(st, fc, e):
     t = fc["narrow"].get(name)
     if t != None:
         return t
+    sf = fc.get("self_full")
+    if sf != None and sf[0] == name and not e.get("iter", False):
+        return sf[1]  # (a relation of instances, in its block: hidden fields too)
     b = _find(fc["scope"], name)
     if b == None:
         h = nearest(name, _all_names(fc["scope"]))
@@ -1320,18 +1323,28 @@ def _on_optional(s, a):
     trigger fires for the member it makes)?"""
     if a.get("on") == None or s.get("on") == None:
         return False
+    if a["value"].get("filter") != None:
+        return True  # (a filter: maybe no event when the member is made)
     heads = [tr["id"] for tr in s["on"]]
     return len([tr for tr in a["on"] if tr["id"] in heads]) == 0
 
-def _on_shape(st, fc, s):
-    """The members' type of relation s, which has triggers, as far as its
-    block says before inferring it: its fields (and id), those with
-    triggers maybe None (_on_optional): so it is that before anything
-    reads it."""
+def _id_type(st, fc, s, at):
+    """The type of the ids of relation s's members: int, unless its block
+    gives them (a field id: any value, a string say)."""
+    if [a for a in s["value"]["args"] if a["name"] == "id"]:
+        return _fresh(st, fc)
+    return con("int", [], at)
+
+def _on_shape(st, fc, s, hidden = False):
+    """The members' type of relation s, as far as its block says before
+    inferring it: its fields (and id), those with triggers maybe None
+    (_on_optional): so it is that before anything reads it. hidden: with
+    the hidden fields of a relation of instances ("%name"), as the
+    member's own fields read it."""
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
-    items = [field(lit("id"), con("int", [], at), at)]
+    items = [field(lit("id"), _id_type(st, fc, s, at), at)]
     for a in s["value"]["args"]:
-        if a["name"] != None and a["name"] != "id":
+        if a["name"] != None and a["name"] != "id" and a["name"] != "del" and (hidden or not a["name"].startswith("%")):
             v = _fresh(st, fc)
             items.append(field(lit(a["name"]), mk_opt(v) if _on_optional(s, a) else v, at))
     return rec(row(items), at)
@@ -1346,6 +1359,17 @@ def _infer_on_relation(st, fc, s, b):
     rfc = dict(fc)
     rfc["reactive"] = True
     rfc["observer"] = False
+    at0 = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
+    ftypes = {}  # each field's type, as the member's fields read it
+    fitems = [field(lit("id"), _id_type(st, fc, s, at0), at0)]
+    for a in s["value"]["args"]:
+        if a["name"] != None and a["name"] != "id" and a["name"] != "del":
+            v = _fresh(st, fc)
+            ftypes[a["name"]] = mk_opt(v) if _on_optional(s, a) else v
+            fitems.append(field(lit(a["name"]), ftypes[a["name"]], at0))
+    full = rec(row(fitems), at0)
+    if b != None and b["kind"] == "relation":
+        rfc["self_full"] = (s["name"], full)  # (in its block, the member with its hidden fields)
     heads = [tr for tr in s["on"] if _find(fc["scope"], tr["id"]) != None]
     lone = {}
     for tr in heads:
@@ -1353,7 +1377,16 @@ def _infer_on_relation(st, fc, s, b):
         if b2["kind"] == "var":
             lone[tr["id"]] = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
-    items = [field(lit("id"), con("int", [], at), at)]
+    items = [field(lit("id"), _id_type(st, fc, s, at), at)]
+    for c in s.get("match", []):
+        # (a condition: a trigger's has fired; a relation it reads is its
+        # member)
+        cfc = dict(rfc)
+        cfc["narrow"] = dict(fc["narrow"])
+        for t0, tt in lone.items():
+            stripped = _strip_opt(tt)
+            cfc["narrow"][t0] = stripped if stripped != None else tt
+        infer_expr(st, cfc, c)
     for a in s["value"]["args"]:
         if a["name"] == None:
             continue
@@ -1371,6 +1404,9 @@ def _infer_on_relation(st, fc, s, b):
             only = len(s["on"]) == 1 and (a.get("on") == None or trig == [t0])
             ffc["narrow"][t0] = sure if only else mk_opt(tt)
         t = infer_expr(st, ffc, a["value"])
+        if a["name"] == "del":
+            _check_del(st, fc, a, t)
+            continue
         if st["contagious"]:
             t = _committed(st, a["value"], t)
         if _on_optional(s, a):
@@ -1378,7 +1414,10 @@ def _infer_on_relation(st, fc, s, b):
         if a["name"] == "id":
             items[0] = field(lit("id"), t, at)
             continue
-        items.append(field(lit(a["name"]), t, _ctx(fc, a["pos"], "field '" + a["name"] + "' of relation '" + s["name"] + "'")))
+        fctx = _ctx(fc, a["pos"], "field '" + a["name"] + "' of relation '" + s["name"] + "'")
+        if ftypes.get(a["name"]) != None:
+            flow_report(st, t, ftypes[a["name"]], fctx)  # (so the fields after it read its type)
+        items.append(field(lit(a["name"]), t, fctx))
     if s.get("when") != None:
         cfc = dict(rfc)
         cfc["narrow"] = dict(fc["narrow"])
@@ -1388,7 +1427,17 @@ def _infer_on_relation(st, fc, s, b):
         return
     if st["contagious"]:
         st.setdefault("committed", []).append(t)  # (_pin_committed)
-    flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+    flow_report(st, t, full, _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+    seen = [it for it in items if resolve_label(it["label"])["k"] != "lit" or not resolve_label(it["label"])["name"].startswith("%")]
+    flow_report(st, rec(row(seen), at), b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+
+def _check_del(st, fc, a, t):
+    """A relation's field del (True deletes the member) is a bool (or,
+    with contagious None, maybe None: not computed, or not fired)."""
+    if st["contagious"] and maybe_none(st, t) != None:
+        t = maybe_none(st, t)
+    ctx = _ctx(fc, a["pos"], "field 'del' (True deletes the member)")
+    flow_report(st, t, con("bool", [], ctx), ctx)
 
 def _infer_reactive(st, fc, s):
     """`name : expr` and struct blocks (the reactive extension)."""
@@ -1396,6 +1445,16 @@ def _infer_reactive(st, fc, s):
     if s.get("relation", False) and s.get("on") != None:
         _infer_on_relation(st, fc, s, b)
         return
+    if s.get("relation", False) and s["value"].get("block", False) and [a for a in s["value"]["args"] if a["name"] == "del"]:
+        # del isn't a field of the members: checked, then left out
+        dfc = dict(fc)
+        dfc["reactive"] = True
+        dfc["observer"] = False
+        for a in s["value"]["args"]:
+            if a["name"] == "del":
+                _check_del(st, fc, a, infer_expr(st, dfc, a["value"]))
+        s = dict(s)
+        s["value"] = dict(s["value"], args = [a for a in s["value"]["args"] if a["name"] != "del"])
     rfc = dict(fc)
     rfc["reactive"] = True
     rfc["observer"] = False
@@ -1446,8 +1505,6 @@ def _infer_reactive(st, fc, s):
         # (a None as its value is "no event": it keeps its value)
         flow_report(st, t, mk_opt(own), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
         t = mk_opt(own)  # None until a trigger fires
-    if s.get("guard") != None:
-        t = mk_opt(t)  # part of an instance with a condition: None while it doesn't exist
     flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
 
 def _marked_none(e):

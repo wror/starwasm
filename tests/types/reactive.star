@@ -17,9 +17,10 @@ an order:
     product: request.name
     size: request.qty
 
-a line when line.count > 0:
+a line:
     product: order.product
     count: line.count + order.size
+    del: line.count <= 0
 
 summary:
     last: order.product

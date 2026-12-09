@@ -1,4 +1,4 @@
-# Relations with triggers: `a name on t [when cond]:` (EXTENSIONS.md,
+# Relations with triggers: `a name on t:` (EXTENSIONS.md,
 # "Relations"). A zombie per spawn (an event), moved on each
 # tick toward the human, avoiding the others, and removed once it falls in
 # a hole; a scene entry per zombie (a relation: same id, removed with it).
@@ -14,9 +14,9 @@ human : 10
 spawn : 0     # an event: a new zombie here
 tick : 0      # an event: everyone moves
 
-a zombie on spawn when not zombie.fallen:
+a zombie on spawn:
     pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
-    fallen: zombie.pos in HOLES
+    del: zombie.pos in HOLES  # (fallen into a hole: deleted)
     moves on tick: (zombie.moves ?? 0) + 1
 
 a scene on zombie:

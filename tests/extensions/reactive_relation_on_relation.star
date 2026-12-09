@@ -10,9 +10,10 @@ def total(xs):
 
 tick : 0
 
-a job on request when job.left > 0:
+a job on request:
     name: request.name
     left on request, tick: request.qty ?? (job.left - 1)
+    del: job.left <= 0
 
 busy : total([j.left for j in job])
 

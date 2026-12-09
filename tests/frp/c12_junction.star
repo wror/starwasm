@@ -10,7 +10,9 @@
 # The applications themselves come from outside (standard input), but
 # the registry is a relation triggered by registrations (`a client on register`):
 # a member per application, with the id it is given, which notify events
-# for that id update, and which a leave event for it removes (`when`).
+# for that id update (`notify if notify.id == client.id`: a condition
+# selects the members an event updates), and which a leave event for it
+# deletes (`del`).
 # The notification area is a definition over all the members
 # (`for c in client`), as CellJunction's combination is.
 register:                     # an application registers
@@ -21,10 +23,10 @@ notify:                       # client id's notification changes
     text: ""
 leave : 0                     # client id deregisters
 
-a client on register when not client.gone:
-    name: register.name
-    notification on register, notify: register.notification ?? (notify.text if notify.id == client.id else None)
-    gone on leave: leave == client.id
+a client on register, notify if notify.id == client.id:
+    name: register.name ?? client.name
+    notification: register.notification ?? notify.text
+    del on leave: leave == client.id
 
 area : ["%s: %s" % (c.name, c.notification) for c in client if c.notification]
 
