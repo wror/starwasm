@@ -152,6 +152,6 @@ session cleared
 <input 6>:3:14: sending as a reactive update to `replace`, so only literals allowed, not `if replace.clordid` etc
 session cleared
 orderError = struct(field = "quantity", id = 1, order_id = 2, trigger = "new", value = None)
-[("relation", "replace", "<input 4>", 2), ("reactive", "order.quantity", "<input 4>", 2)]
-<input 8>:1: update not applied: r would be None: None at <input 8>:1
+[("relation", "replace", "<input 4>", 2, 32), ("reactive", "order.quantity", "<input 4>", 2, 12)]
+<input 8>:1: update not applied: r would be None: None at <input 8>:1:5
 []

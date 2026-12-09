@@ -1,2 +1,2 @@
 tests/extensions/reactive_unset.star:12: latin is unset: latin.text would be None: it reads its own previous value, and there is none on the first run
-tests/extensions/reactive_unset.star:18: view is unset: view would be None: None at tests/extensions/reactive_unset.star:18
+tests/extensions/reactive_unset.star:18: view is unset: view would be None: None at tests/extensions/reactive_unset.star:18:8

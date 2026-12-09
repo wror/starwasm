@@ -333,8 +333,10 @@ def _declare(m, test = False):
     # caught (see catch_depth): the line of the innermost Starlark frame (0
     # if none); if report, the traceback is printed as fail would.
     # caught_file() -> size: that frame's file name, to fetch with file_chunk.
+    # caught_col() -> col: that frame's column (from 1; 0 if none).
     import_func(m, "host", "caught", [I32, I32, I32, I32], [I32], as_name = "host_caught")
     import_func(m, "host", "caught_file", [], [I32], as_name = "host_caught_file")
+    import_func(m, "host", "caught_col", [], [I32], as_name = "host_caught_col")
     # Files and arguments (used by builtins.star). Strings cross the
     # boundary through the same linear-memory staging buffer:
     #   file_size(ptr, len) -> size or -1   loads the file named by the bytes
@@ -386,7 +388,7 @@ def _declare(m, test = False):
     # message mentions NoneType, or if catch_all is set (as it is while a
     # reactive program is updated): rt_fail_ex throws it with tag $caught,
     # for the `try` that counted itself in catch_depth, as the tuple
-    # ("error", message, file, line). Nothing else raises catch_depth, so
+    # ("error", message, file, line, col). Nothing else raises catch_depth, so
     # otherwise failures are as ever.
     add_tag(m, "caught", [V])
     add_global(m, "catch_depth", I32, True, [i32(0)])
@@ -519,6 +521,7 @@ def _buffers(m):
         ("n", I32),
         ("i", I32),
         ("line", I32),
+        ("col", I32),
         ("f", ref("U8", True)),
     ], body = [
         set("a", field("Str", "b", get("msg"))),
@@ -528,13 +531,15 @@ def _buffers(m):
         if_(gget("catch_depth"), if_(or_(gget("catch_all"), call("rt_mentions_none", get("a"))), [
             if_(gget("catch_all"), gset("catch_count", op("i32.add", gget("catch_count"), i32(1)))),
             set("line", call("host_caught", i32(0), get("n"), get("plain"), gget("catch_all"))),
+            set("col", call("host_caught_col")),
             set("n", call("host_caught_file")),
             if_(op("i32.gt_s", get("n"), i32(65536)), set("n", i32(65536))),
             call("host_file_chunk", i32(0), i32(0), get("n")),
             set("f", arr_new_default("U8", get("n"))),
             for_i32("i", i32(0), get("n"), arr_set("U8", non_null(get("f")), get("i"), [get("i"), ("i32.load8_u", 0)]), label = "copy"),
             new("Tuple", arr_fixed("Vals", S(m, "error"), get("msg"), new("Str", i32(0), non_null(get("f"))),
-                                 call("rt_int", op("i64.extend_i32_s", get("line"))))),
+                                 call("rt_int", op("i64.extend_i32_s", get("line"))),
+                                 call("rt_int", op("i64.extend_i32_s", get("col"))))),
             ("throw", "caught"),
         ])),
         call("host_fail", i32(0), get("n"), get("plain")),

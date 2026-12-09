@@ -6,7 +6,7 @@
 # stderr as they happen (.err).
 
 def show(label, v):
-    print(label, repr(v), ["%s | %s | %s:%d" % e for e in provenance(v)])
+    print(label, repr(v), ["%s | %s | %s:%d:%d" % e for e in provenance(v)])
 
 def ratio(a, b):
     return a // b

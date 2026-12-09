@@ -6,8 +6,8 @@ load("modules/none_mod.star", "first", "lookup")
 
 def show(label, v):
     print(label + ":", v)
-    for kind, name, file, line in provenance(v):
-        print("    %s %s (%s:%d)" % (kind, name, file, line))
+    for kind, name, file, line, col in provenance(v):
+        print("    %s %s (%s:%d:%d)" % (kind, name, file, line, col))
 
 def ident(v):
     return v

@@ -4,7 +4,7 @@ big True []
 order 12 []
 order.sub 3 []
 struct(cost = 12, id = 1, item = "apple", note = "apple", sub = struct(price = 3)) int
-sale None ["builtin get tests/extensions/none_reactive.star:17", "reactive sale tests/extensions/none_reactive.star:17"]
+sale None ["builtin get tests/extensions/none_reactive.star:17:8", "reactive sale tests/extensions/none_reactive.star:17:8"]
 priceError []
 totalError []
 priceError [("item", "", ("builtin", "get"))]

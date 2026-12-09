@@ -52,7 +52,7 @@ load("../../lib/runtime.star", "S")
 load("../../lib/wasm.star", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.star", "parse_file")
 load("component.star", "expand_components")
-load("../resolve.star", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "target_names")
+load("../resolve.star", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "start_of", "target_names")
 
 V = EQREF
 U8A = ref("U8")
@@ -301,14 +301,14 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
         u.clear()
         if cx["relations"].get(n, False) and not observer:
             args = [_name(VALUES, posn), _name(STATE, posn), _str(n, posn), _str(reader, posn) if reader != None else _none(posn),
-                    _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}]
+                    _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}]
             read = _prelude_call("_r_read", args, posn)
         else:
             read = _value_ref(n + "[]" if observer and cx["relations"].get(n, False) else n, posn)
         if triggers != None and triggers.get(n, False):
             # a trigger of `x on t: ...`: None unless it changed in this update
             read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
-                                              _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+                                              _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
         u.update(read)
     return deps, has_self
 
@@ -427,7 +427,8 @@ def _defines(e, name):
     """Note that expression e is the value of reactive variable `name`
     (for a struct block, of its fields too: "name.field"), for extensions
     that track where values come from (ext/none.star)."""
-    e["defines"] = (name, e["pos"][0])
+    at = start_of(e)
+    e["defines"] = (name, at[0], at[1])
     if e.get("block", False):
         for a in e["args"]:
             if a["name"] != None:
@@ -778,7 +779,7 @@ def transform(cg, mc):
                     # a None that says so, until a trigger fires (_r_on)
                     trig = {"kind": "tuple", "pos": posn, "elems": [_str(tr["id"], posn) for tr in on]}
                     out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_on_def", [_name(STATE, posn), _str(name, posn), trig], posn)})
-                    unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+                    unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
                     out.append(_assign(_value_ref(name, posn), unfired, s["colon"]))
             if relation or on != None:
                 pass
@@ -1423,8 +1424,8 @@ def _reactive_input(values, nodes, state, before):
         # passed through the variable, at this line)
         state["at"] = p["ats"]  # (where each value is on the line: _r_col)
         _r_transact(values, nodes, state, [
-            (n, _n_tag(v, "reactive", n, "<stdin>", state["lineno"]))
-            for n, v in assigns
+            (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], p["ats"][i][""] + 1))
+            for i in range(len(assigns))
         ], 0)
 
 def _r_alarms(values, nodes, state, assigns):
@@ -1569,13 +1570,13 @@ def _r_report(nodes, state, aborted):
         if origin and origin[0] == "error":
             continue
         if origin:
-            kind, id, file, line = origin
+            kind, id, file, line, col = origin
             if kind == "self":
                 msg += ": it reads its own previous value, and has none yet"
             elif kind == "absent" or kind == "unfired":
                 msg += ": " + _r_why_event(origin)
             else:
-                msg += ": " + ("None" if kind == "literal" else kind + " " + str(id)) + " at " + file + ":" + str(line)
+                msg += ": " + ("None" if kind == "literal" else kind + " " + str(id)) + " at " + _r_at(file, line, col)
         _eprint(msg)
 
 def _r_freeze():
@@ -1719,7 +1720,7 @@ def _r_input_bad(values, state, name, v):
     if why:
         _eprint("<stdin>:" + str(state["lineno"]) + _r_col(state, wpath) + ": " + why)
         state["reported"][name] = True  # (not again by _r_report)
-        found.append(("", _n_tag(None, "error", why, "<stdin>", state["lineno"])))
+        found.append(("", _n_tag(None, "error", why, "<stdin>", state["lineno"], _r_colnum(state, wpath))))
     if not found:
         return False
     mid = getattr(v, "id", None) if type(v) == "struct" else None
@@ -1753,15 +1754,20 @@ def _r_col(state, path):
     or of the nearest value around it that the line writes (a field the
     constructor gave, a value given by position: the one it is in); ""
     if not known (not an update read from standard input)."""
+    col = _r_colnum(state, path)
+    return ":" + str(col) if col else ""
+
+def _r_colnum(state, path):
+    """_r_col's column as an int (0: not known)."""
     at = state.get("inat")
     if not at:
-        return ""
+        return 0
     for _ in range(len(path) + 1):
         if path in at:
             break
         i = max(path.rfind("."), path.rfind("["))
         path = path[:i] if i > 0 else ""
-    return ":" + str(at[path] + 1) if path in at else ""
+    return at[path] + 1 if path in at else 0
 
 def _r_like(v):
     """v as a message shows it: its repr, cut short if long."""
@@ -1827,10 +1833,14 @@ def _r_init(state, name, v, file, line):
     return v
 
 def _r_why_event(origin):
-    kind, id, file, line = origin
+    kind, id, file, line, col = origin
     if kind == "absent":
-        return id + " didn't fire in this update (at " + file + ":" + str(line) + ")"
-    return id + " hasn't fired yet (defined at " + file + ":" + str(line) + "; ?? gives a value till then)"
+        return id + " didn't fire in this update (at " + _r_at(file, line, col) + ")"
+    return id + " hasn't fired yet (defined at " + _r_at(file, line, col) + "; ?? gives a value till then)"
+
+def _r_at(file, line, col):
+    """file:line:col, or file:line if the column isn't known (0)."""
+    return file + ":" + str(line) + (":" + str(col) if col else "")
 
 def _r_report_init(nodes, state):
     """At the end of the first run: report on stderr each variable that a
@@ -1852,7 +1862,7 @@ def _r_report_init(nodes, state):
         if origin and origin[0] == "self":
             msg += ": it reads its own previous value, and there is none on the first run"
         elif origin:
-            msg += ": " + ("None" if origin[0] == "literal" else origin[0] + " " + str(origin[1])) + " at " + origin[2] + ":" + str(origin[3])
+            msg += ": " + ("None" if origin[0] == "literal" else origin[0] + " " + str(origin[1])) + " at " + _r_at(origin[2], origin[3], origin[4])
         _eprint(msg)
     state["init_nones"] = []
 
@@ -1881,19 +1891,19 @@ def _r_prev(values, state, name):
 def _r_on_def(state, name, triggers):
     state["on"][name] = triggers
 
-def _r_unfired(name, file, line):
+def _r_unfired(name, file, line, col = 0):
     """x's value before a trigger has fired: a None that says so."""
-    return _n_tag(None, "unfired", name, file, line)
+    return _n_tag(None, "unfired", name, file, line, col)
 
 def _r_is_unfired(v, name):
     return _n_none(v) and _n_origin(v)[:2] == ("unfired", name)
 
-def _r_fired(state, t, v, file, line):
+def _r_fired(state, t, v, file, line, col):
     """v, the value of trigger t, if t changed in this update, else a None
     that says it didn't fire."""
     if state["changed"].get(t, False):
         return v
-    return _n_tag(None, "absent", t, file, line)
+    return _n_tag(None, "absent", t, file, line, col)
 
 def _r_unfired_none(v):
     """Is v a None that says a trigger hasn't fired yet? In a field of
@@ -1940,7 +1950,7 @@ def _r_on(values, state, name, v):
             fields[f] = getattr(prev, f)
         elif _r_absent(x):    # no previous value: its trigger hasn't fired yet
             o = _n_origin(x)
-            fields[f] = _r_unfired(o[1], o[2], o[3])
+            fields[f] = _r_unfired(o[1], o[2], o[3], o[4])
         else:
             fields[f] = x
             if f != "id" and not _r_absent(x):
@@ -2020,7 +2030,7 @@ def _r_select(values, state, name, t, v, cond, old):
     state["over"] = {}
     return out
 
-def _r_join(values, state, name, cond, file, line):
+def _r_join(values, state, name, cond, file, line, col):
     """Relation name read in a definition that has a condition for it (a
     join): its last member the condition holds for (name reading as that
     member, the relation defined reading as its member so far), or a None
@@ -2035,7 +2045,7 @@ def _r_join(values, state, name, cond, file, line):
             found = m
     state["over"] = over
     if found == None:
-        return _n_tag(None, "relation", name, file, line)
+        return _n_tag(None, "relation", name, file, line, col)
     return found
 
 def _r_rel(values, state, name, triggers, others, fields, explicit, deps, sel):
@@ -2466,26 +2476,26 @@ def _r_member(values, state, name, reader, tid):
             found = m
     return found
 
-def _r_read(values, state, name, reader, file, line):
-    """Relation name, read in a definition (at file:line): in that of
+def _r_read(values, state, name, reader, file, line, col):
+    """Relation name, read in a definition (at file:line:col): in that of
     relation reader (without a condition), its member for the update's
     key (_r_member); else, or if the update has no key, its current
     member. With contagious None, if there is none (it is empty, or no
     member matches), a None that says so (provenance: ("relation", name,
-    file, line)); without, _unset (the update skips such a definition:
+    file, line, col)); without, _unset (the update skips such a definition:
     _r_unmatched)."""
     if name in state["over"]:
         return state["over"][name]  # (the event of a trigger with a condition, or a join's candidate)
     if reader != None:
         join = state["joins"].get(reader, {}).get(name)
         if join != None:
-            return _r_join(values, state, name, join, file, line)
+            return _r_join(values, state, name, join, file, line, col)
     v = values[name]
     tid = state["tid"]
     if reader != None and tid != None and not _is_unset(v):
         v = _r_member(values, state, name, reader, tid)
     if _is_unset(v) and _n_on():
-        return _n_tag(None, "relation", name, file, line)
+        return _n_tag(None, "relation", name, file, line, col)
     return v
 
 def _r_unmatched(values, state, name, deps, tid):
@@ -3029,7 +3039,7 @@ def _r_value(p, path):
     if t["k"] == "kw" and t["v"] in ("None", "True", "False"):
         _r_next(p)
         if t["v"] == "None":
-            return _n_tag(None, "literal", "None", "<stdin>", p["lineno"])
+            return _n_tag(None, "literal", "None", "<stdin>", p["lineno"], t["pos"] + 1)
         return t["v"] == "True"
     if t["k"] == "op" and t["v"] == "[" or t["k"] == "name" and t["v"] == "struct" and p["toks"][p["t"] + 1]["v"] == "(":
         if p["depth"] >= _R_MAX_DEPTH:

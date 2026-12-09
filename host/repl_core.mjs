@@ -871,13 +871,15 @@ export class Session {
   }
 
   // mapPositions for what the session prints: also the positions values
-  // hold, as their repr shows them (provenance(x)'s `"file", line`): in
-  // the session file, or a line of standard input, as `"<input N>", line`.
+  // hold, as their repr shows them (provenance(x)'s `"file", line, col`):
+  // in the session file, or a line of standard input, as `"<input N>",
+  // line, col` (col 0: not known).
   mapValues(text, entries, path = this.sessionPath) {
     const file = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    text = text.replace(new RegExp(`"(<stdin>|${file})", (\\d+)`, "g"), (all, f, n) => {
-      const m = /^(<input [^>]*>):(\d+)$/.exec(this.mapPositions(`${f}:${n}`, entries, path));
-      return m ? `"${m[1]}", ${m[2]}` : all;
+    text = text.replace(new RegExp(`"(<stdin>|${file})", (\\d+), (\\d+)`, "g"), (all, f, n, col) => {
+      const known = col !== "0";
+      const m = /^(<input [^>]*>):(\d+)(?::(\d+))?$/.exec(this.mapPositions(`${f}:${n}` + (known ? `:${col}` : ""), entries, path));
+      return m ? `"${m[1]}", ${m[2]}, ${known ? m[3] : 0}` : all;
     });
     return this.mapPositions(text, entries, path);
   }

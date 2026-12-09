@@ -4,7 +4,7 @@
 # of it gives a None that starts there.
 
 def show(label, v):
-    print(label + ":", repr(v), ["%s %s:%d" % (k, n, line) for k, n, _, line in provenance(v)])
+    print(label + ":", repr(v), ["%s %s:%d:%d" % (k, n, line, col) for k, n, _, line, col in provenance(v)])
 
 n = None
 l = [3, n, 1]
