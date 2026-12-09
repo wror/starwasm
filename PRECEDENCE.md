@@ -29,17 +29,16 @@ Statement separation `;` binds least tightly of all.
 
 `*` `=` and `:` are also used in other contexts.
 
-The ambiguous cases are:
+The ambiguous cases are any two different operators, except these, which bind as listed above:
 
-* Different operators within the same line in the list above generally, e.g. `a * b / c`, except:
-  * mixing `+` with `-`, mixing `()` `[]` `{}` and `.` with each other, and mixing prefix operators. Those three cases are not considered ambiguous.
-* Different operators on different lines, in these cases:
-  * `not` with comparisons, arithmetic, bitwise operators or `??`, e.g. `not x == y`
-  * `and` or `or` with arithmetic, bitwise operators or `??`, e.g. `a and x + y`
-  * `??` with comparisons, arithmetic or bitwise operators, e.g. `n ?? 0 == 1`, `n ?? 0 + 1`
-  * bitwise operators (`&` `<<` `>>` `^` `|`) with arithmetic (`*` `/` `//` `%` `+` `-`) or comparisons, e.g. `1 << n - 1`, `a & b == c`
-  * except that prefix `-` `+` `~` are never ambiguous, nor is `not` directly after another operator, e.g. `-a and b`, `a ?? not b`.
-* These operators do not even chain with themselves:  `/` `//` `%` `<<` `>>` `==` `!=` `<` `>` `<=` `>=` `in` `not in`
+* `and` `or` `not` with each other, e.g. `not a and b or c`
+* `and` `or` with comparisons, e.g. `a == b and c`
+* comparisons with arithmetic, e.g. `x + 1 < y`
+* `+` `-` with each other and with `*` `/` `//` `%`, e.g. `a - b + c * d`
+* `|` `^` with `&` `<<` `>>`, e.g. `a | b << 4`
+* `()` `[]` `{}` `.` and prefix `-` `+` `~`, with anything; `not` directly after another operator, e.g. `a ?? not b`
+
+These operators do not even chain with themselves: `/` `//` `%` `<<` `>>` `==` `!=` `<` `>` `<=` `>=` `in` `not in`
 
 ## Spacing
 
