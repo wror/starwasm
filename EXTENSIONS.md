@@ -704,8 +704,8 @@ standard input.
     x), and it isn't redefined; this needs contagious None (the default
     in a reactive program). Standard input can't assign x (it is
     computed), nor can bin/starserve's forms. A relation's triggers
-    (`a name on t:`) make members: see "Relations". `on` and `when` are
-    keywords only in a definition's head: a relation named `on` (`a on:`)
+    (`a name on t:`) make members: see "Relations". `on` is a keyword
+    only in a definition's head: a relation named `on` (`a on:`)
     is as before.
   - Code: parser.star (`parse_on_def`), reactive.star (`transform`: the
     `on` checks, `_top_uses` wraps the triggers' reads in `_r_fired`; at
@@ -817,40 +817,50 @@ standard input.
     parameters are named (no `*args`). A component isn't a function: it
     can only be instantiated, not called (else "component c can only be
     instantiated by a top-level reactive definition").
-  - Conditional instances: `name when cond: component(args)` is an
-    instance that exists only when cond holds (Sodium's switch over a
-    known set of logic: flatMapLatest's "removing invalid states", a
+  - Relations of instances: `a name on t: component(args)` is a relation
+    whose members are instances of a component, each with its own state,
+    made and deleted as the program runs (Sodium's switch: the zombies of
+    chapter 7, flatMapLatest's drag that exists only while dragging, a
     game's screens, a TV's channels):
 
-        d when pressed ?? False: dragging(mouse, down_at[0], down_at[1])
-        print("drag:", d ?? "(not dragging)")
+        def dragging(mouse, x0, y0):
+            moves on mouse: (moves ?? 0) + 1 if mouse.kind == "move" else None
+            pos : ((mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (0, 0))
+            return struct(moves = moves ?? 0, by = pos, del = mouse.kind == "up")
 
-    When cond becomes true, the instance begins with fresh state: its
-    definitions are computed anew (a self-reference reads the identity
-    again), and its definitions with triggers are unfired (the event in
-    which it begins isn't one of its own). While cond is false, nothing in
-    it is computed, and each of its variables, the instance's own
-    included, reads as None (`("dead", name, ...)`), so outside it reads
-    as `d ?? default`; a plain definition reading it must say so, as for
-    a variable with triggers that hasn't fired. Its arguments are only
-    evaluated while it exists (`down_at[0]` above needn't make sense
-    otherwise). cond is held in a variable of its own, `name.(when)`
-    (`bool(cond) ?? False`); a conditional instance inside a component
-    exists when both conditions hold. (The condition goes before the
-    colon, as `on` does. `when` says how long the instance exists: it is a
-    lifetime, checked all along, not a filter at creation. A relation's
-    members are deleted by their field `del` instead.) To keep an instance's state while it isn't shown
-    (a paused game), keep it alive (`when screen in ("game", "pause")`)
-    and give it what it needs to know (`active = screen == "game"`). Of
-    lone definitions, only an instance can have a condition. The types
-    of its variables are `T | None`. Code: component.star (the guard),
-    reactive.star (`_r_guard_def`, `_r_dead`, and in `_reactive_update`
-    what begins and ends). Tests: tests/extensions/reactive_when.star,
-    reactive_when_err_plain.star.
-  - For now components are defined in the main file only, and the
-    program's graph is fixed when it compiles (conditional instances are
-    switched on and off, not created; for logic created as the program
-    runs, see relations with triggers, above).
+        a d on press: dragging(mouse, press.x, press.y)
+
+    As for any relation with triggers, each firing of a trigger (here a
+    press) makes a member, or recomputes the one with its key. The member
+    is the struct the component returns, which must be written
+    `return struct(field = value, ...)`: its fields are the member's, and
+    `del = cond` (a keyword argument there, though a reserved word) deletes
+    it, as a relation's field `del` does, with the members of relations
+    triggered by this one that have its id. So an instance can end itself
+    (a drag on mouse-up), or be told to end through an argument (a game
+    given the screen). The component's own definitions (`moves`, `pos`)
+    are the instance's state: they aren't fields of the member (nothing
+    outside can read them), and a new member begins with fresh state.
+  - Arguments: one that reads a trigger of the relation (`press.x`) is
+    computed when the member is made (or remade, by a trigger firing for
+    it), and kept: an instance keeps the event it was made by. Every other
+    argument is read live, as by a plain instance (`mouse`, and a list of
+    the other members, `[z.pos for z in zombie]`, as they were before the
+    update).
+  - Logic that exists only for a while, one of a known set, is a relation
+    of zero or one instances: an event makes it, keyed so that there is
+    at most one (`pick on button: struct(id = button.channel, ...)`), and
+    `del` ends it (`del = button.channel != ch`).
+  - It is compiled as a relation's struct block (component.star,
+    `_member_block`): the arguments that read a trigger, then the
+    component's definitions (nested instances' too) as hidden fields
+    (`%name`, which the runtime keeps apart from the member:
+    reactive.star, `values[name + "{}"]`), then the returned fields. The
+    type checker types the member as the returned struct (the hidden
+    fields only in the relation's own block). The component's definitions
+    can't be triggered by one another (a trigger is a reactive variable)
+    nor be splits. Tests: tests/extensions/reactive_relation_instances*.star.
+  - For now components are defined in the main file only.
   - Code: compiler/ext/component.star (`expand_components`, run first by
     reactive.star's `transform`, and by the type checker's
     `check_module`). Tests: tests/extensions/reactive_component.star,

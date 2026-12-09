@@ -222,13 +222,6 @@ def _stmts(cx, stmts, bound, fn):
         elif k == "return":
             _expr(cx, s["value"], bound, fn)
 
-def _r_alive_test(guard, posn):
-    """%reactive[guard] == True: is a guarded instance alive?"""
-    return {"kind": "binop", "op": "==", "x": _value_ref(guard, posn), "y": _name("True", posn), "pos": posn}
-
-def _r_dead_value(name, posn):
-    return _prelude_call("_r_dead", [_str(name, posn)], posn)
-
 def _merge_operands(e, self, reactive, relations):
     """If e, the definition of lone variable self, is `a ?? b ?? ...` with
     every operand the bare name of another lone reactive variable (at
@@ -668,9 +661,6 @@ def transform(cg, mc):
             cond = None
             cdeps = []
             reader = None
-            guard = s.get("guard")  # an instance's definition, while its condition holds
-            if guard != None:
-                out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_guard_def", [_name(STATE, posn), _str(name, posn), _str(guard, posn)], posn)})
             on = s.get("on")  # `name on t1, t2: ...`: its triggers
             if on != None:
                 if not strict:
@@ -776,8 +766,6 @@ def transform(cg, mc):
                     trig = {"kind": "tuple", "pos": posn, "elems": [_str(tr["id"], posn) for tr in on]}
                     out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_on_def", [_name(STATE, posn), _str(name, posn), trig], posn)})
                     unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
-                    if guard != None:
-                        unfired = {"kind": "cond", "test": _r_alive_test(guard, posn), "then": unfired, "else_": _r_dead_value(name, posn), "pos": posn}
                     out.append(_assign(_value_ref(name, posn), unfired, s["colon"]))
             if relation or on != None:
                 pass
@@ -785,9 +773,6 @@ def transform(cg, mc):
                 if keyed:
                     out.append(_tid_stmt(name, deps, False, posn))
                 value = s["value"]
-                if guard != None:
-                    # (not computed while dead: _r_dead_value, a None)
-                    value = {"kind": "cond", "test": _r_alive_test(guard, posn), "then": value, "else_": _r_dead_value(name, posn), "pos": posn}
                 if required:
                     value = _if_ready(value, required, _name("%prelude._unset", posn))
                 if strict:
@@ -1224,8 +1209,8 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
-        (_str("guard", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("hid", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("removed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
         (_str("split", posn), {"kind": "list", "elems": [], "pos": posn}),
@@ -1527,7 +1512,7 @@ def _r_report(nodes, state, aborted):
             kind, id, file, line = origin
             if kind == "self":
                 msg += ": it reads its own previous value, and has none yet"
-            elif kind == "absent" or kind == "unfired" or kind == "dead":
+            elif kind == "absent" or kind == "unfired":
                 msg += ": " + _r_why_event(origin)
             else:
                 msg += ": " + ("None" if kind == "literal" else kind + " " + str(id)) + " at " + file + ":" + str(line)
@@ -1582,20 +1567,6 @@ def _reactive_update(values, nodes, state, assigns, observers):
             if changed.get(d, False):
                 hit = True
                 break
-        g = state["guard"].get(name) if name != None else None
-        if g != None:
-            # part of an instance that exists only while g holds
-            if values[g] != True:
-                if changed.get(g, False):   # it ends: name reads as None
-                    values[name] = _r_dead(name)
-                    changed[name] = True
-                continue
-            if changed.get(g, False):       # it begins, with fresh state
-                values[name] = _r_unfired(name, "", 0)  # (a self-reference reads the identity)
-                changed[name] = True
-                if name in state["on"]:
-                    continue        # (an event before it existed isn't its)
-                hit = True
         if not hit or not _r_ready(values, required):
             continue
         # (_n_try: with contagious None, an error in f is printed and gives
@@ -1634,9 +1605,6 @@ def _r_bad(values, state, name, v):
     if name in state["on"]:
         # (`name on ...`: a field whose trigger hasn't fired yet is None)
         nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
-    if name in state["guard"]:
-        # (part of an instance: None while it doesn't exist)
-        nones = [(f, x) for f, x in nones if _n_origin(x)[:2] != ("dead", name)]
     if not nones:
         return False
     mid = getattr(v, "id", None) if type(v) == "struct" else None
@@ -1764,8 +1732,6 @@ def _r_init(state, name, v, file, line):
         return v              # not computed: it reads an unset variable (_r_skip)
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones)
-    if name in state["guard"]:
-        nones = [(f, x) for f, x in nones if _n_origin(x)[:2] != ("dead", name)]
     if nones:
         state["unset"][name] = True
         state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
@@ -1775,8 +1741,6 @@ def _r_why_event(origin):
     kind, id, file, line = origin
     if kind == "absent":
         return id + " didn't fire in this update (at " + file + ":" + str(line) + ")"
-    if kind == "dead":
-        return id + " doesn't exist now (its instance's condition is false; ?? gives a value then)"
     return id + " hasn't fired yet (defined at " + file + ":" + str(line) + "; ?? gives a value till then)"
 
 def _r_report_init(nodes, state):
@@ -1792,7 +1756,7 @@ def _r_report_init(nodes, state):
             read[d] = True
     for name, f, x, file, line in state["init_nones"]:
         origin = _n_origin(x)  # (ext/none.star)
-        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error", "unfired", "dead")):
+        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error", "unfired")):
             continue
         what = name + "." + f if f else name
         msg = file + ":" + str(line) + ": " + name + " is unset: " + what + " would be None"
@@ -1820,17 +1784,10 @@ def _r_prev(values, state, name):
     """A forward reference's value: name's value from before this update
     (in an update; otherwise, its current one)."""
     before = state["before"]
-    if name in before:
-        return before[name]
-    return values[name]
-
-def _r_guard_def(state, name, guard):
-    """name is part of an instance that exists only while guard is True."""
-    state["guard"][name] = guard
-
-def _r_dead(name):
-    """The value of a guarded instance's variable while it doesn't exist."""
-    return _n_tag(None, "dead", name, "", 0)
+    v = before[name] if name in before else values[name]
+    if _is_unset(v) and _n_on():
+        return _n_tag(None, "relation", name, "", 0)  # (a relation with no member)
+    return v
 
 def _r_on_def(state, name, triggers):
     state["on"][name] = triggers
@@ -1840,7 +1797,7 @@ def _r_unfired(name, file, line):
     return _n_tag(None, "unfired", name, file, line)
 
 def _r_is_unfired(v, name):
-    return _n_none(v) and (_n_origin(v)[:2] == ("unfired", name) or _n_origin(v)[:2] == ("dead", name))
+    return _n_none(v) and _n_origin(v)[:2] == ("unfired", name)
 
 def _r_fired(state, t, v, file, line):
     """v, the value of trigger t, if t changed in this update, else a None
@@ -1961,6 +1918,7 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps):
     rels = state["relations"]
     old = values[name + "[]"]
     have = {m.id: m for m in old}
+    state["hid"] = {}  # the hidden fields of the members computed (_r_rel_member)
     work = {}       # key -> the triggers that fired for it
     order = []      # the keys, in the order they came
     gone = {}
@@ -2044,6 +2002,9 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps):
         return False
     values[name + "[]"] = new  # a new list: an update that fails restores the old one
     values[name] = last if last != None else (new[-1] if new else _unset)
+    hold = values.get(name + "{}", {})
+    hid = state["hid"]
+    values[name + "{}"] = {m.id: hid[m.id] if m.id in hid else hold.get(m.id, {}) for m in new}
     _r_touch(state, name, touched, removed)
     return True
 
@@ -2087,22 +2048,36 @@ def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, 
         if t not in fired:
             view.pop(t, None)
     cur = {}
+    hidden = values.get(name + "{}", {}).get(mid, {}) if prev != None else {}
     for f, _, _, _, _ in fields:
-        cur[f] = getattr(prev, f) if prev != None and hasattr(prev, f) else _identity
+        if f in hidden:
+            cur[f] = hidden[f]
+        else:
+            cur[f] = getattr(prev, f) if prev != None and hasattr(prev, f) else _identity
     redone = {}
     state["changed"] = view
     state["tid"] = tid
-    state["wself"] = prev if prev != None else _identity
+    state["wself"] = _r_member_of(mid, cur, True) if prev != None else _identity
     for f, fn, deps, trig, sdeps in fields:
+        if prev != None or not _is_id(state["wself"]):
+            # the member so far (in its own definition, a field that hasn't
+            # fired yet reads as the identity, as a variable with triggers
+            # does)
+            view_self = dict(cur)
+            if _r_unfired_none(cur[f]):
+                view_self[f] = _identity
+            state["wself"] = _r_member_of(mid, view_self, True)
         if trig != None:
             if not [t for t in trig if view.get(t, False)]:
                 if prev == None:
                     cur[f] = _r_unfired(name + "." + f, "", 0)
+                    state["wself"] = _r_member_of(mid, cur, True)
                 continue
             v = _n_try(fn)
             if _r_no_event(v):
                 if prev == None:
                     cur[f] = _r_unfired(name + "." + f, "", 0)
+                    state["wself"] = _r_member_of(mid, cur, True)
                 continue
         else:
             again = prev == None or sdeps == None or (not deps and not sdeps)
@@ -2114,8 +2089,10 @@ def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, 
         if prev == None or v != cur[f] or _n_changed(cur[f], v):
             redone[f] = True
         cur[f] = v
-        state["wself"] = _r_member_of(mid, cur)
+        state["wself"] = _r_member_of(mid, cur, True)
     m = _r_member_of(mid, cur)
+    full = _r_member_of(mid, cur, True)
+    state["hid"][mid] = {f: v for f, v in cur.items() if f.startswith("%")}
     state["changed"] = saved
     state["wself"] = None
     state["tid"] = None
@@ -2136,17 +2113,19 @@ def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, 
         if d:
             return (m, False)
     nones = []
-    _r_nones(m, state["relations"][name], "", state["nullable"].get(name, ()), nones)
+    _r_nones(full, state["relations"][name], "", state["nullable"].get(name, ()), nones)
     nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
     if nones:
         state["abort"] += [(name, mid, state["trigger"], f, x) for f, x in nones]
         return None
     return (m, True)
 
-def _r_member_of(mid, cur):
+def _r_member_of(mid, cur, full = False):
     """A member from its fields (cur), with id mid unless a field gives it
-    (del, whether to delete it, isn't one)."""
-    fields = dict(cur)
+    (del, whether to delete it, isn't one, nor are the hidden fields of a
+    relation of instances, "%...", unless full: the member as its own
+    fields read it)."""
+    fields = {f: v for f, v in cur.items() if full or not f.startswith("%")}
     fields.pop("del", None)
     if "id" not in fields:
         fields["id"] = mid

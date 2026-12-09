@@ -8,12 +8,13 @@
 # stream, held and switched by the main loop; keeping a screen's state
 # means holding on to its scene cell.
 #
-# The game is a component, instantiated while its screen or the pause
-# screen shows (`game when ...: game_screen(...)`): leaving it for the
-# title ends it, and Play begins a new one, with fresh state (Sodium's
-# switch to new logic); pausing keeps it (it is held, as the book's pause
-# screen holds the game's scene) but stops its clock (it is given whether
-# it's active). The screen is a definition with the input as trigger,
+# The game is a component, each game an instance of it: a member of a
+# relation of instances made by Play (`a game on start: game_screen(...)`),
+# which deletes itself when neither its screen nor the pause screen shows
+# (`del` in what it returns): leaving it for the title ends it, and Play
+# begins a new one, with fresh state (Sodium's switch to new logic);
+# pausing keeps it (it is held, as the book's pause screen holds the
+# game's scene) but stops its clock (it is given the screen). The screen is a definition with the input as trigger,
 # reading whether the game is over as it was before the input (a forward
 # reference: the game is below). Preferences are the program's, kept
 # across visits.
@@ -21,10 +22,12 @@ input:                        # a button press, or a clock tick
     kind: "tick"              # "tick", or a button: "play", "prefs", "back", "toggle", "pause", "resume", "quit"
     option: ""                # for prefs: the option toggled
 
-def game_screen(input, active):
-    """The game: a score that counts ticks while active; over at 3."""
-    score on input: (score if score else 0) + 1 if input.kind == "tick" and active and (score if score else 0) < 3 else None
-    return struct(score = score ?? 0, over = (score ?? 0) >= 3)
+def game_screen(input, sc):
+    """The game: a score that counts ticks while its screen shows (not
+    paused); over at 3; it ends when neither its screen nor the pause
+    screen shows."""
+    score on input: (score if score else 0) + 1 if input.kind == "tick" and sc == "game" and (score if score else 0) < 3 else None
+    return struct(score = score ?? 0, over = (score ?? 0) >= 3, del = sc not in ("game", "pause"))
 
 def nav(s, k, over):
     if s == "title":
@@ -37,10 +40,11 @@ def nav(s, k, over):
         return "game" if k == "resume" else None
     return None               # input for another screen: ignored (gated)
 
-NO_GAME = struct(score = 0, over = False)
+NO_GAME = struct(id = 0, score = 0, over = False)
 screen on input: nav(screen if screen else "title", input.kind, (game ?? NO_GAME).over)   # (game: below)
 sc : screen ?? "title"
-game when sc in ("game", "pause"): game_screen(input, sc == "game")
+start on input: True if input.kind == "play" and sc == "game" else None
+a game on start: game_screen(input, sc)
 prefs on input: sorted(set(prefs if prefs else []) ^ set([input.option])) if sc == "prefs" and input.kind == "toggle" else None
 
 g : game ?? NO_GAME

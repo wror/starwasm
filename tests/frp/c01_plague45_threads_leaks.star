@@ -9,18 +9,21 @@
 # Leaks: Sodium keeps a listener alive only while what it listens to is
 # referenced, and dropping the reference (or the unlisten() returned by
 # listen) ends it. Here nothing is registered, so nothing leaks; and a
-# part of the program that should stop (a dialog closed) is a component
-# instantiated when it is wanted (`dialog when not closed:
-# view(price)`): closed, it ends, and nothing in it is computed any more (its
-# count of recomputations stops).
+# part of the program that should stop (a dialog closed) is an instance
+# of a component, a member of a relation of instances made when it is
+# opened (`a dialog on opened: view(price, closed)`) and deleted when it is
+# closed (`del` in what it returns): then nothing in it is computed any
+# more (its count of recomputations stops).
+opened : False                # an event: the dialog opens
 closed : False
 price : 10
 
-def view(price):
+def view(price, closed):
     """The dialog's view of the price, counting its recomputations."""
     text : "price: %d" % price
     computed on price: (computed if computed else 0) + 1
-    return struct(text = text, computed = computed ?? 0)
+    return struct(text = text, computed = computed ?? 0, del = closed)
 
-dialog when not closed: view(price)
-print(dialog.text if dialog ?? False else "(closed)", "- computed", str(dialog.computed) if dialog ?? False else "no more", "times")
+a dialog on opened: view(price, closed)
+d : [(x.text, x.computed) for x in dialog]
+print(d[0][0] if d else "(closed)", "- computed", str(d[0][1]) if d else "no more", "times")

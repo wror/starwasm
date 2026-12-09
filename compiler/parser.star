@@ -35,10 +35,12 @@
 #                              relation: True for `a name:` / `an name:`;
 #                              on: the triggers ({id, pos}) of
 #                              `name on t1, t2: ...` or `a name on t1, t2:`;
-#                              when (and whenpos): the condition of
-#                              `name when cond: component(args)` (how long
-#                              it exists). A struct block's field may be
-#                              named `del` (a reserved word elsewhere).
+#                              A struct block's field may be named `del`
+#                              (a reserved word elsewhere), and so may a
+#                              keyword argument (`struct(del = ...)`). A
+#                              relation with triggers may be defined by a
+#                              call, `a name on t: component(args)` (value:
+#                              the call).
 #                              In a struct block, a field `f on t1, t2: v`
 #                              has on: its triggers (as {id, pos});
 #                              spread: the position of the "*" of
@@ -198,7 +200,8 @@ def parse_stmt(p, out):
     elif k == "name" and starts_on_def(p):
         out.append(parse_on_def(p))
     elif k == "name" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 1]["val"] == "when":
-        out.append(parse_when_def(p))
+        error_at(p, p["toks"][p["i"] + 1], "an instance that exists for a while is a member of a relation of instances: " +
+                     "`a name on event: component(args)`, which returns `struct(..., del = cond)`")
     elif k == "name" and starts_struct_block(p):
         out.append(parse_struct_def(p, False))
     elif k == "while":
@@ -215,7 +218,7 @@ def parse_struct_def(p, relation, article = None):
     """`name :` + newline + indented `field : value` lines: sugar for
     `name : struct(field = value, ...)` (extension: reactive variables).
     relation: it was preceded by `a` or `an` (article), and may have
-    triggers and a condition: `a name on t1, t2 when cond :`."""
+    triggers: `a name on t1, t2 :`."""
     t = advance(p)
     n = node("reactive", t)
     n["name"] = t["val"]
@@ -224,9 +227,17 @@ def parse_struct_def(p, relation, article = None):
         n["on"] = _parse_triggers(p)
     if relation and tok(p) == "name" and peek(p)["val"] == "when":
         error_here(p, "a relation's member is deleted by a field of its block, `del: cond`, not by `when`")
-    if relation and n.get("on") != None and not starts_struct_block(p, -1):
-        error_here(p, "a relation (" + article + " " + n["name"] + " ...) must be defined by a struct block")
     n["colon"] = pos(peek(p))
+    if relation and n.get("on") != None and not starts_struct_block(p, -1):
+        # `a name on t: component(args)`: a relation of instances
+        # (compiler/ext/component.star)
+        consume(p, ":")
+        n["value"] = parse_expr(p, False)
+        if tok(p) != "eof":
+            consume(p, "newline")
+        n["relation"] = True
+        n["implicit_id"] = True
+        return n
     n["value"] = parse_struct_block(p, t)
     # without an explicit field id, the extension adds one: the previous
     # value's id + 1, or for relations the triggering change's id
@@ -296,24 +307,6 @@ def _parse_triggers(p):
             break
         advance(p)
     return triggers
-
-def parse_when_def(p):
-    """`name when cond : component(args)`: an instance of a component that
-    exists only when cond holds (extension: reactive variables; see
-    compiler/ext/component.star)."""
-    t = advance(p)
-    n = node("reactive", t)
-    n["name"] = t["val"]
-    n["whenpos"] = pos(advance(p))  # when
-    n["when"] = parse_test(p)
-    n["colon"] = pos(peek(p))
-    if starts_struct_block(p, -1):
-        error_here(p, "an instance with a condition is `name when cond: component(args)`, not a struct block")
-    consume(p, ":")
-    n["value"] = parse_expr(p, False)
-    if tok(p) != "eof":
-        consume(p, "newline")
-    return n
 
 def starts_struct_block(p, k = 0):
     """At `name : NEWLINE INDENT` (k tokens ahead)?"""
@@ -510,8 +503,6 @@ def parse_small_stmt(p):
         n["colon"] = pos(colon)
         _parse_spread(p, n)
         n["value"] = parse_expr(p, False)
-        if tok(p) == "name" and peek(p)["val"] == "when":
-            error_here(p, "a condition goes before the colon: " + x["id"] + " when cond: component(args)")
         return n
     n = node("expr", t)
     n["x"] = x
@@ -737,6 +728,14 @@ def parse_args(p):
         if t["kind"] == "*" or t["kind"] == "**":
             advance(p)
             args.append({"name": None, "star": t["kind"], "value": parse_test(p), "pos": pos(t)})
+            continue
+        if t["kind"] == "del" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "=":
+            # `del = cond` (a reserved word): in the struct a component
+            # returns per member of a relation, whether to delete the member
+            # (extension: reactive variables)
+            advance(p)
+            advance(p)
+            args.append({"name": "del", "star": "", "value": parse_test(p), "pos": pos(t)})
             continue
         x = parse_test(p)
         if tok(p) == "=":

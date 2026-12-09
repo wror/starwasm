@@ -62,9 +62,10 @@ with its key, each member has fields of its own (which may have
 triggers of their own), and a field `del` deletes a member when it is
 True, so members are created and removed as the program runs. **Components** (a
 `def` of reactive definitions, instantiated as `s1 : spinner(...)`)
-package logic; **conditional instances** (`d when cond: drag(...)`)
-exist only when a condition holds. `on` says what drives a definition,
-`when` how long an instance exists, and `del` when a member goes. **Splits** (`n :
+package logic; in a **relation of instances** (`a d on press:
+dragging(...)`) each member is an instance of a component, with state of
+its own, made by an event and ending itself by returning `del = True`.
+`on` says what drives a definition, and `del` when a member goes. **Splits** (`n :
 *list`) make each element an event in an update of its own. A program
 with a `time` source and an `alarm` variable has its alarms fired at
 their exact time. An input line (or a form, or a gRPC message, through
@@ -87,8 +88,8 @@ How the primitives map:
 | `constant` | a plain global |
 | `never` | not needed (n/a) |
 | `sample` | an observer |
-| `switch` (one of a known set) | a conditional instance |
-| `switch` (many, created at run time) | a relation with triggers, deleting members with `del` |
+| `switch` (one of a known set) | a relation of zero or one instances of a component |
+| `switch` (many, created at run time) | a relation with triggers (of instances, or with fields of its own), deleting members with `del` |
 | `send` / `listen` | an input line / an observer |
 | `updates` / `value` | `x on y` / an observer |
 | `split` / `defer` | `n : *list` / `n on t: *[v]` |
@@ -121,8 +122,9 @@ How the primitives map:
   connection completed synchronously", need no code of their own.
 - **Threads and leaks**: one thread, one update at a time, nothing
   registered, so nothing to leak. A part no longer wanted (a closed
-  dialog) is a conditional instance, and once its condition is false
-  nothing in it is computed.
+  dialog) is an instance of a component in a relation of instances,
+  made when it opens and deleted when it closes: then nothing in it is
+  computed.
 - **Recursion**: only input changes reactive variables, and a
   definition reads only what is above it (or, with triggers, a later
   variable as it was before the update), so a cycle doesn't compile and
@@ -278,19 +280,24 @@ starwasm compiles a fixed graph but covers the book's uses of switch
 with two constructs:
 
 - **One of a known set** (the TV channels, the screens, the drag): a
-  conditional instance, `ch1 when button.channel == 1: channel(one)`.
-  While its condition is false nothing in it is computed (a channel not
-  shown costs nothing); when it becomes true it begins with fresh state
-  (a new game); while it lives it can assume it should (the drag logic
-  needs no "am I dragging?" check, flatMapLatest's "removing invalid
-  states").
+  relation of zero or one instances of a component, made by an event
+  (`a tuned on pick: channel(...)`, keyed by the channel; `a dr on grab:
+  drag(...)`) and ended by `del` in what the instance returns. Once
+  deleted nothing in it is computed (a channel not shown costs nothing);
+  a new one begins with fresh state (a new game); while it lives it can
+  assume it should (the drag logic needs no "am I dragging?" check, and
+  ends itself on mouse-up: flatMapLatest's takeUntil). Where the natural
+  description is a condition (the selected channel), it takes an event
+  to make the instance and the condition's negation to end it.
 - **Many of a kind, created at run time** (the zombies): a relation with
   a trigger, `a char on arrival:`, and a field `del` (a zombie in a
   hole). A member per
   arrival, each with its own fields stepped on each tick
   (`body on arrival, tick: ...`), reading all the others as they were
   before the tick (`[c for c in char]`, Sodium's snapshot of the scene),
-  and removed when its condition fails. A bite is a change of the kind
+  and removed when `del` is True. (The same logic can be a component,
+  `a zombie on spawn: new_zombie(...)`, with state of its own:
+  tests/extensions/reactive_relation_instances.star.) A bite is a change of the kind
   field, which picks the logic: the switch is data, not a replaced
   graph, but the logic stays per character.
 - **sample** is an observer, which runs after each update with the
@@ -300,7 +307,8 @@ What differs from Sodium: a relation's members are visited on every
 change their block reads (each field is recomputed only if what it reads
 changed), where Sodium's per-character graph recomputes only what a
 change reaches; and a member is data in one relation, not a graph of its
-own (it can't hold a relation). The big merges of 7.6 don't arise.
+own (it can't hold a relation; it can be an instance of a component,
+with state of its own). The big merges of 7.6 don't arise.
 
 ## Chapter 8: Operational primitives
 
@@ -377,8 +385,9 @@ own (it can't hold a relation). The big merges of 7.6 don't arise.
 
 The book writes drag-and-drop three ways (classic state machine, FRP
 with switchS, actors) and finds FRP best on invalid states, actors best
-on sequence. Here the drag is a conditional instance, alive only while
-an element is held, so there's no "not dragging" state; and the document
+on sequence. Here each drag is an instance of a component in a relation
+of instances, made by a press on an element and ended by the release,
+so there's no "not dragging" state; and the document
 shown is a lift of the drag and the Shift state, so 10.3 ("pressing
 Shift moves the element at once") needs no code, where Sodium needs
 `Operational.updates` of a lift or two snapshots merged. On mouse-up the
@@ -554,7 +563,7 @@ reactive variable's type (15.7, visualization and debugging).
 - **The graph is compiled.** Variables are named, top-level and finite;
   there are no cells of cells. Run-time structure is a relation with
   triggers (members are data in one relation, visited on every change
-  its block reads) or a conditional instance (one of a known set). Sodium's
+  its block reads), its members instances of components or not. Sodium's
   graph built at run time is more general: a member can't hold a
   relation of its own, and logic can't be passed around as a value.
 - **Calm by default.** A computed variable changes only when its value
