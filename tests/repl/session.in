@@ -182,3 +182,8 @@ provenance(orderError[-1].value)
 r : 1
 r : None
 provenance(r)
+.reset
+a=1 #foo
+#foo
+  # indented
+.history
