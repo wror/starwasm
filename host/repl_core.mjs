@@ -843,15 +843,17 @@ export class Session {
     // (a message about a whole line has no column: "<stdin>:3: ..."; the
     // column of one that has is in the line sent, a block's joined:
     // mapped back to where it is in what was typed)
-    text = text.replace(/<stdin>:(\d+)(?::(\d+))?(.*)/g, (all, n, col, rest) => {
+    // (rest: the rest of the line, which may have other positions)
+    const stdin = (text) => text.replace(/<stdin>:(\d+)(?::(\d+))?(.*)/g, (all, n, col, rest) => {
       const u = updates[n - 1];
-      if (!u) return all;
+      if (!u) return `<stdin>:${n}` + (col ? `:${col}` : "") + stdin(rest);
       const sent = u.typed === undefined ? null : updateLineMapped(u.typed);
-      if (sent === null || sent.s !== u.src) return `<input ${u.num}>:1` + (col ? `:${col}` : "") + rest;
-      if (!col) return `<input ${u.num}>:${sent.at[0]?.[0] ?? 1}` + rest;
+      if (sent === null || sent.s !== u.src) return `<input ${u.num}>:1` + (col ? `:${col}` : "") + stdin(rest);
+      if (!col) return `<input ${u.num}>:${sent.at[0]?.[0] ?? 1}` + stdin(rest);
       const [l, c] = sent.posAtByte(Number(col) - 1);
-      return `<input ${u.num}>:${l}:${c}` + (notLiteral(rest) ? `: ${literalsOnly(u, l, c)}` : rest);
+      return `<input ${u.num}>:${l}:${c}` + (notLiteral(rest) ? `: ${literalsOnly(u, l, c)}` : stdin(rest));
     });
+    text = stdin(text);
     const re = new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:(\\d+)(?::(\\d+))?`, "g");
     return text.replace(re, (_, ln, colNum) => {
       const col = colNum ?? "";
@@ -866,6 +868,18 @@ export class Session {
       }
       return `<repl>:${ln}` + (col ? `:${col}` : "");
     });
+  }
+
+  // mapPositions for what the session prints: also the positions values
+  // hold, as their repr shows them (provenance(x)'s `"file", line`): in
+  // the session file, or a line of standard input, as `"<input N>", line`.
+  mapValues(text, entries, path = this.sessionPath) {
+    const file = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`"(<stdin>|${file})", (\\d+)`, "g"), (all, f, n) => {
+      const m = /^(<input [^>]*>):(\d+)$/.exec(this.mapPositions(`${f}:${n}`, entries, path));
+      return m ? `"${m[1]}", ${m[2]}` : all;
+    });
+    return this.mapPositions(text, entries, path);
   }
 
   // Compile and run chunks; returns {ok, stdout, error}, and prog: the live
@@ -903,7 +917,7 @@ export class Session {
       const [rerr, warning] = splitWarnings(r.err);
       const ok = (r.idle || r.status === 0) && rerr === "";
       if (!ok || !r.idle) prog.terminate();
-      return { ok, compile: false, stdout: r.stdout, error: this.mapPositions(rerr, chunks), warning: this.mapPositions(warning, chunks), prog: ok && r.idle ? prog : null };
+      return { ok, compile: false, stdout: this.mapValues(r.stdout, chunks), error: this.mapPositions(rerr, chunks), warning: this.mapPositions(warning, chunks), prog: ok && r.idle ? prog : null };
     }
     const out = [];
     let err = "";
@@ -918,7 +932,7 @@ export class Session {
     // an update that fails is reported on stderr while the program goes on;
     // an accepted session writes nothing there (but warnings)
     const [rerr, warning] = splitWarnings(err);
-    return { ok: rs === 0 && rerr === "", compile: false, stdout: concatText(out), error: this.mapPositions(rerr, chunks), warning: this.mapPositions(warning, chunks) };
+    return { ok: rs === 0 && rerr === "", compile: false, stdout: this.mapValues(concatText(out), chunks), error: this.mapPositions(rerr, chunks), warning: this.mapPositions(warning, chunks) };
   }
 
   dropLive() {
@@ -944,10 +958,11 @@ export class Session {
       // the program is waiting for input: just send it the line
       const c = { src: line, typed: src, num, update: true };
       const r = await this.live.send(c.src);
-      this.out(r.stdout);
+      const stdout = this.mapValues(r.stdout, [...history, c]);
+      this.out(stdout);
       if (r.idle && r.err === "") {
         history.push(c);
-        this.printed += r.stdout;
+        this.printed += stdout;
         this.onChange?.();
         return;
       }

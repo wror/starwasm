@@ -159,3 +159,26 @@ replace:
 	clordid: "9"
 	acked: True if replace.clordid == clordid
 
+.reset
+execution_report:
+	clordid: ""
+
+a replace:
+	clordid: ""
+	quantity: 0
+	acked: True if replace.clordid == execution_report.clordid
+
+new:
+	quantity: 0
+
+an order:
+	quantity: replace.quantity if replace.acked else new.quantity
+	filled_quantity: order.filled_quantity + (execution.quantity ?? 0)
+
+new:
+	quantity: 100
+
+provenance(orderError[-1].value)
+r : 1
+r : None
+provenance(r)
