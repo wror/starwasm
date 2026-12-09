@@ -34,11 +34,10 @@ For a lot of text, see Claude's [NOTES as it goes along](NOTES.md) and its
 [attempt to document EXTENSIONS to starlark](EXTENSIONS.md). You might be interested in its [comparison to Sodium FRP and other reactive platforms](https://github.com/wror/starwasm/blob/main/tests/frp/ANALYSIS.md).
 
 Here's the summary of language features on top of starlark:
-* reactive variables
-* contagious None with provenance
-* type inference with row polymorphism and "None safety"
+* first class reactivity
+* full type inference with row polymorphism
+* type safe contagious None with provenance
 * unambiguous operator precedence
-* reactive relations
 * basic templating and a simple web framework
 
 The web repl has amenities:
