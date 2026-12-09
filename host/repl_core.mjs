@@ -927,6 +927,7 @@ export class Session {
     if (cmd === ".reset") {
       this.dropLive();
       this.history = [];
+      this.inputNum = 0;
       this.printed = "";
       this.onChange?.();
       this.out("session cleared\n");
