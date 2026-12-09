@@ -138,6 +138,95 @@ def dotted_names(x, out):
         for v in x:
             dotted_names(v, out)
 
+def resolve_fields(stmts, is_builtin):
+    """In the struct blocks of reactive definitions (`x:` and indented
+    `field: value` lines, nested ones too), a name that is a field of an
+    enclosing block, the innermost first, is that field: it is rewritten
+    in place to `x.field` (`x.size.w` in a nested block), the
+    self-reference, so `total: total + item.qty` reads x.total as before
+    the update (or as computed so far in it). Only a name that means
+    nothing else, so every program means what it did without this: not a
+    name the expression binds itself (a comprehension's variable, a
+    lambda's parameter), nor a top-level name of the module (a global, a
+    def, a load, a reactive variable or its xError: `item: item` copies
+    reactive variable item), nor a builtin's (`max: max(a, b)` calls max),
+    nor `del`; and for `f.attr` in a relation's block, where f could be an
+    implicit relation (one standard input fills), only a nested block f.
+    Returns the errors: [(pos, message)], none so far. (compiler/ext/
+    reactive.star and typecheck/infer.star both run it first, so they see
+    the same program.)"""
+    outer = {}
+    collect_bindings([s for s in stmts if s["kind"] != "reactive"], outer)
+    what = {}
+    for n in outer:
+        what[n] = "a global"
+    for s in stmts:
+        if s["kind"] == "load":
+            for local, _ in s["names"]:
+                what[local] = "a name loaded"
+        elif s["kind"] == "reactive":
+            what[s["name"]] = "a reactive variable"
+            what[s["name"] + "Error"] = "a reactive variable (" + s["name"] + "'s errors)"
+    errors = []
+    for s in stmts:
+        if s["kind"] == "reactive" and s["value"].get("block", False):
+            _fields_block(s["value"], [s["name"]], [], what, is_builtin, s.get("relation", False), errors)
+    return errors
+
+def _fields_block(v, path, scopes, what, is_builtin, relation, errors):
+    here = {}
+    for a in v["args"]:
+        if a["name"] != None and a["name"] != "del":
+            here[a["name"]] = (path + [a["name"]], a["value"].get("block", False))
+    scopes = [here] + scopes
+    for a in v["args"]:
+        if a["value"].get("block", False):
+            _fields_block(a["value"], path + [a["name"]], scopes, what, is_builtin, relation, errors)
+        else:
+            _fields_expr(a["value"], scopes, what, is_builtin, relation, errors)
+
+def _mark_dot_bases(x, on):
+    """Mark (on) or unmark the name nodes in AST x whose attribute is read
+    (the x of `x.attr`) with "%dotbase"."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "dot" and x["x"].get("kind") == "name":
+            if on:
+                x["x"]["%dotbase"] = True
+            elif "%dotbase" in x["x"]:
+                x["x"].pop("%dotbase")
+        for k, v in x.items():
+            if k != "pos":
+                _mark_dot_bases(v, on)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _mark_dot_bases(v, on)
+
+def _fields_expr(e, scopes, what, is_builtin, relation, errors):
+    uses = []
+    free_names(e, {}, uses)
+    _mark_dot_bases(e, True)
+    for u in uses:
+        n = u["id"]
+        found = None
+        for sc in scopes:
+            if n in sc:
+                found = sc[n]
+                break
+        if found == None:
+            continue
+        target, is_block = found
+        if what.get(n) != None or is_builtin(n):
+            continue  # (it means that)
+        if u.get("%dotbase", False) and relation and not is_block:
+            continue  # (f.attr: may be an implicit relation f)
+        x = {"kind": "name", "id": target[0], "pos": u["pos"]}
+        for f in target[1:]:
+            x = {"kind": "dot", "x": x, "name": f, "pos": u["pos"]}
+        u.clear()
+        u.update(x)
+    _mark_dot_bases(e, False)
+
 def read_fields(x, name, out, guarded = False):
     """out[field] = True if every read of name.field in AST x is in the
     left operand of a `??` (where a missing field just gives the default,

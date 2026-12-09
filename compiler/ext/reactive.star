@@ -52,7 +52,7 @@ load("../../lib/runtime.star", "S")
 load("../../lib/wasm.star", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.star", "parse_file")
 load("component.star", "expand_components")
-load("../resolve.star", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "start_of", "target_names")
+load("../resolve.star", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "resolve_fields", "start_of", "target_names")
 
 V = EQREF
 U8A = ref("U8")
@@ -522,6 +522,10 @@ def transform(cg, mc):
     if not reactive:
         return
     mc["ext"]["reactive"] = True
+    # a block's own fields, read without its name: rewritten to x.field
+    errors = resolve_fields(stmts, lambda n: cg["is_builtin"](mc, n))
+    if errors:
+        _err(main, errors[0][0], errors[0][1])
 
     # what else is bound at top level
     bound = {}
