@@ -14,7 +14,7 @@
 // null, or why the session couldn't be restored), {type: "ready"},
 // {type: "echo", text, marks} (the line, after its prompt; marks: the type
 // errors of the input so far, [{line, from, to, message}] as
-// Session.diagnose finds them) before running it; {type: "check", id,
+// Session.diagnose finds them, or null if it can't tell) before running it; {type: "check", id,
 // text} asks for those of the line being typed, answered with
 // {type: "checked", id, marks};
 // {type: "clear"} instead for .reset (the screen is cleared too),
@@ -117,7 +117,7 @@ onmessage = ({ data: m }) => {
   else if (m.type === "check") {
     // (after the lines being run: it checks in the session they make)
     busy = busy.then(async () => {
-      let marks = [];
+      let marks = null;
       try {
         if (session) marks = await session.diagnose(m.text);
       } catch {}
@@ -132,7 +132,7 @@ onmessage = ({ data: m }) => {
       else {
         // with the type errors of the input so far (Session.diagnose),
         // for the page to mark in the lines echoed
-        let marks = [];
+        let marks = null;
         try {
           if (session) marks = await session.diagnose(m.line);
         } catch {}

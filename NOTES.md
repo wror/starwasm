@@ -368,7 +368,10 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   [{line, from, to, message}]. The checker reports a position only, so
   diagnosticRange picks what to mark from the text: at an operator, it
   and its operands; at a ".", the attribute; else the name, number,
-  string or bracket there. An input that doesn't parse (yet) has no marks.
+  string or bracket there. For an input that doesn't parse (yet) it
+  returns null, "can't tell": the lines entered keep their marks; [] (no
+  type errors) clears them, so a mark made while a block was incomplete
+  (an update one field short) goes once it is complete.
   The worker sends the marks of the input so far with each line it echoes
   (kept with the screen saved), and answers {type: "check"} for the line
   in the input field, which web/repl.js asks 200 ms after the last edit.

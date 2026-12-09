@@ -42,8 +42,9 @@ const session = new Session({
   checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.star", import.meta.url)), ["--recursion"], compilerBytes)),
 });
 // the marks of a line typed now: [line of the input, text marked, message]
-const marks = async (line) => (await session.diagnose(line)).map((m) =>
-  [m.line, [...session.buffer, line][m.line].slice(m.from, m.to), m.message]);
+// (null: it can't tell, the input doesn't parse yet)
+const marks = async (line) => (await session.diagnose(line))?.map((m) =>
+  [m.line, [...session.buffer, line][m.line].slice(m.from, m.to), m.message]) ?? null;
 for (const l of ["def area(shape):", "\treturn shape.width * shape.height", "", 'box = struct(width = 2, height = 3, name = "box")']) await session.feed(l);
 
 assert.deepEqual(await marks("area(box) + 1"), []);
@@ -56,9 +57,10 @@ assert.deepEqual(await marks('provenance(box) + 1'), [[0, "provenance(box) + 1",
 assert.deepEqual(await marks("box.nme"), [[0, ".nme", "struct has no field 'nme' (did you mean 'name'?); it has 'width', 'height', 'name'\n" +
   "note: the struct is struct[width: int, height: int, name: str] (a struct made here) (input 2, line 1)"]]);
 assert.deepEqual((await marks('area("box")')).map((m) => m[1]), ['"box"']);
-// not parsed (yet), commands, nothing typed: no marks
-assert.deepEqual(await marks("area("), []);
-assert.deepEqual(await marks("1 +"), []);
+// not parsed (yet): can't tell (the page keeps the marks it has);
+// commands, nothing typed: no marks
+assert.equal(await marks("area("), null);
+assert.equal(await marks("1 +"), null);
 assert.deepEqual(await marks(".type box.nme"), []);
 assert.deepEqual(await marks("  "), []);
 // in a block being typed: in its lines, also those entered
@@ -66,6 +68,22 @@ await session.feed("def bad(x):");
 assert.deepEqual(await marks("\treturn x.upper() + 1"), [[1, "x.upper() + 1", "cannot apply + to str and int"]]);
 await session.feed("\ty = x.upper() + 1");
 assert.deepEqual(await marks("\treturn area(y)"), [[1, "x.upper() + 1", "cannot apply + to str and int"]]);
-// nothing was run or added to the session
-assert.equal(session.history.length, 2);
+// an update block of an implicit relation, typed line by line: one field
+// short, it is marked (the program reads the other); complete, it has no
+// marks, so the page clears the one on its first line
+await session.feed("");
+for (const l of ["a replace on replace_request, execution_report:", "\tclordid: replace_request.clordid",
+  "\tquantity: replace_request.quantity", "\tacked: (replace.clordid == execution_report.clordid) ?? False", "",
+  "an order on new, replace, execution:", "\tquantity: replace.quantity if (replace.acked ?? False) else new.quantity",
+  "\tfilled_quantity: order.filled_quantity + (execution.quantity ?? 0)", ""]) await session.feed(l);
+await session.feed("replace_request:");
+assert.deepEqual((await marks('\tclordid:"123"')).map((m) => m[1]), ["replace_request"]);
+await session.feed('\tclordid:"123"');
+assert.equal(await marks("\tquantity:"), null);
+assert.deepEqual(await marks("\tquantity:120"), []);
+await session.feed("\tquantity:120");
+assert.deepEqual(await marks(""), []);
+await session.feed("");
+// nothing was run or added to the session (but bad, the relations and the update)
+assert.equal(session.history.length, 6);
 console.log("ok");
