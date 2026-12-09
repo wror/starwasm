@@ -244,60 +244,143 @@ function echoedNames(entries) {
 // for a nested struct), which becomes `x : struct(field = value, ...)`; or
 // null if src is neither. (Whether x is reactive is the caller's to say.)
 export function updateLine(src) {
-  const t = src.replace(/\s+$/, "").replace(/^\s+/, "");
-  if (!t.includes("\n")) {
-    const m = /^[A-Za-z_]\w*[ \t]*:(?!=)(.*)$/.exec(t);
+  return updateLineMapped(src)?.s ?? null;
+}
+
+// updateLine's line as a Mapped: with, for each of its characters, where
+// it is in src (for a character it adds, where the next one of src's is),
+// so that a position in the line maps back to src (mapPositions).
+function updateLineMapped(src) {
+  const t = Mapped.of(src).trim();
+  if (!t.s.includes("\n")) {
+    const m = /^[A-Za-z_]\w*[ \t]*:(?!=)(.*)$/.exec(t.s);
     return m && stripComment(m[1]).trim() !== "" ? t : null;
   }
-  const lines = t.split("\n").map(stripComment);
+  const lines = t.split("\n").map((l) => {
+    const end = commentAt(l.s);
+    return end === null ? null : l.slice(0, end).trimEnd();
+  });
   if (lines.some((l) => l === null)) return null;
-  const head = /^([A-Za-z_]\w*)[ \t]*:$/.exec(lines[0].trimEnd());
+  const head = /^([A-Za-z_]\w*)[ \t]*:$/.exec(lines[0].s.trimEnd());
   if (!head) return null;
-  const body = blockExpr(lines.slice(1).filter((l) => l.trim() !== ""));
-  return body === null ? null : `${head[1]} : ${body}`;
+  const body = blockExpr(lines.slice(1).filter((l) => l.s.trim() !== ""));
+  return body === null ? null : Mapped.cat(lines[0].slice(0, head[1].length), " : ", body);
+}
+
+// A string and, for each of its characters (UTF-16 units), [line, column]
+// (from 1) in the text it comes from.
+class Mapped {
+  constructor(s, at) { this.s = s; this.at = at; }
+  static of(text) {
+    const at = [];
+    let line = 1, col = 1;
+    for (const c of text.split("")) {
+      at.push([line, col]);
+      if (c === "\n") { line++; col = 1; } else col++;
+    }
+    return new Mapped(text, at);
+  }
+  // parts: Mapped, or strings added (at the next Mapped's start, or the
+  // end of the one before)
+  static cat(...parts) {
+    let s = "";
+    const at = [];
+    const pending = [];
+    let last = [1, 1];
+    for (const p of parts) {
+      if (typeof p === "string") {
+        s += p;
+        pending.push(p.length);
+        continue;
+      }
+      const pos = p.at.length ? p.at[0] : last;
+      for (const n of pending) for (let i = 0; i < n; i++) at.push(pos);
+      pending.length = 0;
+      s += p.s;
+      at.push(...p.at);
+      if (p.at.length) last = [p.at[p.at.length - 1][0], p.at[p.at.length - 1][1] + 1];
+    }
+    for (const n of pending) for (let i = 0; i < n; i++) at.push(last);
+    return new Mapped(s, at);
+  }
+  slice(a, b = this.s.length) { return new Mapped(this.s.slice(a, b), this.at.slice(a, b)); }
+  trimEnd() { return this.slice(0, this.s.trimEnd().length); }
+  trim() {
+    const a = this.s.length - this.s.trimStart().length;
+    return this.slice(a, Math.max(a, this.s.trimEnd().length));
+  }
+  split(sep) {
+    const out = [];
+    let i = 0;
+    for (let j; (j = this.s.indexOf(sep, i)) >= 0; i = j + sep.length) out.push(this.slice(i, j));
+    out.push(this.slice(i));
+    return out;
+  }
+  // where the character at UTF-8 byte offset `byte` is (past the end: just
+  // after the last one)
+  posAtByte(byte) {
+    let b = 0;
+    for (let i = 0; i < this.s.length; i++) {
+      if (b >= byte) return this.at[i];
+      const c = this.s.codePointAt(i);
+      b += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+      if (c >= 0x10000) i++;
+    }
+    const e = this.at[this.at.length - 1];
+    return e ? [e[0], e[1] + 1] : [1, 1];
+  }
 }
 
 // line without its comment (outside strings); null if it has a
 // triple-quoted string (which a one-line form can't hold)
 function stripComment(line) {
+  const end = commentAt(line);
+  return end === null ? null : line.slice(0, end).trimEnd();
+}
+
+// where line's comment starts (outside strings; its length if it has
+// none), or null if it has a triple-quoted string
+function commentAt(line) {
   let quote = null;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (quote) {
       if (c === "\\") i++;
       else if (c === quote) quote = null;
-    } else if (c === "#") return line.slice(0, i).trimEnd();
+    } else if (c === "#") return i;
     else if (c === '"' || c === "'") {
       if (line.startsWith(c.repeat(3), i)) return null;
       quote = c;
     }
   }
-  return line;
+  return line.length;
 }
 
-// `struct(field = value, ...)` for the lines of a struct block's body
-// (comments gone, blank lines dropped), or null if they aren't one
+// `struct(field = value, ...)` for the lines (Mapped) of a struct block's
+// body (comments gone, blank lines dropped), or null if they aren't one
 function blockExpr(lines) {
-  const indentOf = (l) => /^[ \t]*/.exec(l)[0].length;
+  const indentOf = (l) => /^[ \t]*/.exec(l.s)[0].length;
   if (!lines.length || indentOf(lines[0]) === 0) return null;
   const ind = indentOf(lines[0]);
   const fields = [];
   for (let i = 0; i < lines.length;) {
     if (indentOf(lines[i]) !== ind) return null;
-    const m = /^[ \t]*([A-Za-z_]\w*)[ \t]*:(.*)$/.exec(lines[i++]);
+    const l = lines[i++];
+    const m = /^[ \t]*([A-Za-z_]\w*)[ \t]*:(.*)$/.exec(l.s);
     if (!m) return null;
-    let value = m[2].trim();
-    if (value === "") {
+    let value = l.slice(m[0].length - m[2].length).trim();
+    if (value.s === "") {
       const sub = [];
       while (i < lines.length && indentOf(lines[i]) > ind) sub.push(lines[i++]);
       value = blockExpr(sub);
       if (value === null) return null;
     } else {
-      while (scan(value).depth > 0 && i < lines.length) value += " " + lines[i++].trim();
+      while (scan(value.s).depth > 0 && i < lines.length) value = Mapped.cat(value, " ", lines[i++].trim());
     }
-    fields.push(`${m[1]} = ${value}`);
+    if (fields.length) fields.push(", ");
+    fields.push(l.slice(ind, ind + m[1].length), " = ", value);
   }
-  return `struct(${fields.join(", ")})`;
+  return Mapped.cat("struct(", ...fields, ")");
 }
 
 const nameOf = (line) => /^[A-Za-z_]\w*/.exec(line)[0];
@@ -721,15 +804,24 @@ export class Session {
 
   // Accepted inputs: code {src: as typed, code: as compiled, offset: line in
   // `code` where the user's text starts}, or updates of reactive variables
-  // {src, update: true}, sent as standard input.
+  // {src: the line sent as standard input, typed: as typed, update: true}.
 
   // Map a position in the session file back to "<input N>:line:col".
   mapPositions(text, entries, path = this.sessionPath) {
     const chunks = codeOf(entries);
     const updates = entries.filter((c) => c.update);
-    // (a message about a whole line has no column: "<stdin>:3: ...")
-    text = text.replace(/<stdin>:(\d+)(?::(\d+))?/g, (all, n, col) =>
-      updates[n - 1] ? `<input ${updates[n - 1].num}>:1` + (col ? `:${col}` : "") : all);
+    // (a message about a whole line has no column: "<stdin>:3: ..."; the
+    // column of one that has is in the line sent, a block's joined:
+    // mapped back to where it is in what was typed)
+    text = text.replace(/<stdin>:(\d+)(?::(\d+))?/g, (all, n, col) => {
+      const u = updates[n - 1];
+      if (!u) return all;
+      const sent = u.typed === undefined ? null : updateLineMapped(u.typed);
+      if (sent === null || sent.s !== u.src) return `<input ${u.num}>:1` + (col ? `:${col}` : "");
+      if (!col) return `<input ${u.num}>:${sent.at[0]?.[0] ?? 1}`;
+      const [l, c] = sent.posAtByte(Number(col) - 1);
+      return `<input ${u.num}>:${l}:${c}`;
+    });
     const re = new RegExp(`${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:(\\d+)(?::(\\d+))?`, "g");
     return text.replace(re, (_, ln, colNum) => {
       const col = colNum ?? "";
@@ -820,7 +912,7 @@ export class Session {
     let asUpdate = line !== null && reactiveNames(history).has(nameOf(line));
     if (asUpdate && this.live) {
       // the program is waiting for input: just send it the line
-      const c = { src: line, num, update: true };
+      const c = { src: line, typed: src, num, update: true };
       const r = await this.live.send(c.src);
       this.out(r.stdout);
       if (r.idle && r.err === "") {
@@ -836,7 +928,7 @@ export class Session {
       }
       asUpdate = false; // (the program ignored the line) a redefinition
     } else if (asUpdate) {
-      candidates.push({ src: line, num, update: true }); // replay, which starts a live program
+      candidates.push({ src: line, typed: src, num, update: true }); // replay, which starts a live program
     }
     if (asUpdate && !redefine) {
       // (only the update)
@@ -863,7 +955,7 @@ export class Session {
       // after `a = 1`)
       if (!result.ok && result.compile && i === candidates.length - 1 && line !== null && !c.update &&
           result.error.includes(`<input ${num}>:`) && result.error.includes("cannot assign to reactive variable " + nameOf(line) + " ")) {
-        candidates.push({ src: line, num, update: true });
+        candidates.push({ src: line, typed: src, num, update: true });
         continue;
       }
       // a new value for a variable computed from others: with

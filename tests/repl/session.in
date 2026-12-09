@@ -139,3 +139,19 @@ request:
 
 order
 request
+.reset
+replace:
+	clordid: ""
+	quantity: 0
+
+replace:
+	order_id: 1
+	clordid: 123
+	quantity: 120
+
+replace:
+	quantity: 5
+	clordid: nope
+
+replace : struct(clordid = 4)
+replace : 7

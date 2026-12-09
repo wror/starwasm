@@ -1421,6 +1421,7 @@ def _reactive_input(values, nodes, state, before):
         _r_alarms(values, nodes, state, assigns)
         # (_n_tag, _n_none, _n_skip: ext/none.star; a None assigned here
         # passed through the variable, at this line)
+        state["at"] = p["ats"]  # (where each value is on the line: _r_col)
         _r_transact(values, nodes, state, [
             (n, _n_tag(v, "reactive", n, "<stdin>", state["lineno"]))
             for n, v in assigns
@@ -1603,7 +1604,11 @@ def _reactive_update(values, nodes, state, assigns, observers):
     state["changed"] = changed  # for _r_tid
     state["touched"] = {}       # relations' members added or changed (_r_rel)
     state["removed"] = {}
-    for name, v in assigns:
+    ats = state.get("at") or []  # (from _reactive_input: this update's only)
+    state["at"] = None
+    for i in range(len(assigns)):
+        name, v = assigns[i]
+        state["inat"] = ats[i] if i < len(ats) else None
         v = _r_with_id(values, name, v, name in rels)
         state["trigger"] = name
         if _r_input_bad(values, state, name, v):
@@ -1695,6 +1700,7 @@ def _r_input_bad(values, state, name, v):
     if "*" not in nullable:
         _r_inner_nones(v, "", nullable, found)
     why = ""
+    wpath = ""  # (where in v: _r_col)
     if name in state["relations"]:
         members = values[name + "[]"]
         old = members[0] if members else None
@@ -1706,9 +1712,11 @@ def _r_input_bad(values, state, name, v):
     else:
         old = values[name]
     if not why and old != None and not _is_unset(old) and not _is_id(old):
-        why = _r_mismatch(old, v, "")
+        m = _r_mismatch(old, v, "")
+        if m:
+            why, wpath = m
     if why:
-        _eprint("<stdin>:" + str(state["lineno"]) + ": " + name + ": " + why)
+        _eprint("<stdin>:" + str(state["lineno"]) + _r_col(state, wpath) + ": " + name + ": " + why)
         state["reported"][name] = True  # (not again by _r_report)
         found.append(("", _n_tag(None, "error", why, "<stdin>", state["lineno"])))
     if not found:
@@ -1738,21 +1746,38 @@ def _r_inner_nones(v, path, nullable, out):
         else:
             _r_inner_nones(x, p, nullable, out)
 
+def _r_col(state, path):
+    """":column" (from 1) of the value at path (as _r_mismatch writes it:
+    "", "f", "f.g", "f[0]") in the line of standard input being applied,
+    or of the nearest value around it that the line writes (a field the
+    constructor gave, a value given by position: the one it is in); ""
+    if not known (not an update read from standard input)."""
+    at = state.get("inat")
+    if not at:
+        return ""
+    for _ in range(len(path) + 1):
+        if path in at:
+            break
+        i = max(path.rfind("."), path.rfind("["))
+        path = path[:i] if i > 0 else ""
+    return ":" + str(at[path] + 1) if path in at else ""
+
 def _r_a(word):
     return ("an " if word[0] in "aeiou" else "a ") + word
 
 def _r_mismatch(old, new, path):
     """Why new, a value from standard input, isn't of the type of old, the
-    value it replaces ("" if it is, as far as old shows: an int may be
+    value it replaces, and where in it (the path of the part that isn't):
+    (why, path); None if it is, as far as old shows: an int may be
     given for a float, an empty list or dict says nothing of its elements;
     of a struct, the fields both have)."""
     if _n_none(old) or _n_none(new) or _is_id(old):
-        return ""
+        return None
     to = type(old)
     tn = type(new)
     where = " (" + path + ")" if path else ""
     if to != tn and not (to == "float" and tn == "int"):
-        return "it is " + _r_a(tn) + where + ", not " + _r_a(to)
+        return ("it is " + _r_a(tn) + where + ", not " + _r_a(to), path)
     if to == "list" and old:
         for i, x in enumerate(new):
             m = _r_mismatch(old[0], x, path + "[" + str(i) + "]")
@@ -1760,7 +1785,7 @@ def _r_mismatch(old, new, path):
                 return m
     elif to == "tuple":
         if len(old) != len(new):
-            return "it is a tuple of " + str(len(new)) + where + ", not of " + str(len(old))
+            return ("it is a tuple of " + str(len(new)) + where + ", not of " + str(len(old)), path)
         for i, x in enumerate(new):
             m = _r_mismatch(old[i], x, path + "[" + str(i) + "]")
             if m:
@@ -1779,7 +1804,7 @@ def _r_mismatch(old, new, path):
                 m = _r_mismatch(getattr(old, f), getattr(new, f), path + "." + f if path else f)
                 if m:
                     return m
-    return ""
+    return None
 
 def _r_init(state, name, v, file, line):
     """v, the value of lone variable name's definition (at file:line) on
@@ -2867,6 +2892,8 @@ def _r_line(p, values, nodes, state):
     p["toks"] = toks
     p["t"] = 0
     out = []
+    ats = []  # for each value, where its parts start: {path: offset} (_r_value)
+    p["ats"] = ats
     given = {}  # the lone variables given a value on this line
     for _ in range(len(toks)):
         if _r_tok(p)["k"] == "end":
@@ -2892,7 +2919,8 @@ def _r_line(p, values, nodes, state):
             return _r_fail(p, "want : after " + t["v"], _r_tok(p)["pos"])
         _r_next(p)
         start = _r_tok(p)["pos"]
-        v = _r_value(p)
+        p["at"] = {}
+        v = _r_value(p, "")
         if p["err"] != None:
             return None
         ctor = state["ctors"].get(t["v"])
@@ -2901,6 +2929,7 @@ def _r_line(p, values, nodes, state):
             if p["err"] != None:
                 return None
         out.append((t["v"], v))
+        ats.append(p["at"])
         if _r_tok(p)["k"] == "end":
             break
         if not _r_is(p, ";"):
@@ -2970,13 +2999,16 @@ def _r_expect(p, v):
 
 _R_KINDS = "a number, a string, True, False, None, a list [...] or struct(name = value, ...)"
 
-def _r_value(p):
+def _r_value(p, path):
     """A value as standard input writes it: an int or float (with a sign),
     a string, True, False, None, a list of values, or struct(name = value,
-    ...). Nothing else: no expressions, names, tuples, dicts or bytes."""
+    ...). Nothing else: no expressions, names, tuples, dicts or bytes.
+    Notes in p["at"] where it starts, by path ("", "f", "f.g", "f[0]":
+    _r_col)."""
     t = _r_tok(p)
     if p["err"] != None:
         return None
+    p["at"][path] = t["pos"]
     if t["k"] == "const":
         if type(t["v"]) == "bytes":
             return _r_fail(p, "bytes are not a value here: want " + _R_KINDS, t["pos"])
@@ -2998,14 +3030,14 @@ def _r_value(p):
         if p["depth"] >= _R_MAX_DEPTH:
             return _r_fail(p, "value nested too deeply", t["pos"])
         p["depth"] += 1
-        v = _r_list(p) if t["v"] == "[" else _r_struct(p)
+        v = _r_list(p, path) if t["v"] == "[" else _r_struct(p, path)
         p["depth"] -= 1
         return v
     if t["k"] == "end":
         return _r_fail(p, "want a value here", t["pos"])
     return _r_fail(p, "want a value (" + _R_KINDS + "), got " + repr(t["v"]), t["pos"])
 
-def _r_list(p):
+def _r_list(p, path):
     _r_next(p)  # [
     out = []
     for _ in range(len(p["toks"])):
@@ -3015,11 +3047,11 @@ def _r_list(p):
             _r_expect(p, ",")
             if _r_is(p, "]") or p["err"] != None:
                 break
-        out.append(_r_value(p))
+        out.append(_r_value(p, path + "[" + str(len(out)) + "]"))
     _r_expect(p, "]")
     return out
 
-def _r_struct(p):
+def _r_struct(p, path):
     _r_next(p)  # struct
     _r_next(p)  # (
     fields = {}
@@ -3038,7 +3070,7 @@ def _r_struct(p):
         _r_expect(p, "=")
         if p["err"] != None:
             return None
-        fields[t["v"]] = _r_value(p)
+        fields[t["v"]] = _r_value(p, path + "." + t["v"] if path else t["v"])
     _r_expect(p, ")")
     if p["err"] != None:
         return None
