@@ -2,8 +2,8 @@
 
 This is my vibe coded attempt to make a better high-level programming language, irony acknowledged.
 Compared to many languages, [python](https://www.python.org/about/) is pretty durn good,
-so I started with a simplified version of python called [starlark](https://starlark-lang.org/).
-The major piece which starlark is missing is support for working with state over time,
+so starwasm starts with a simplified version of python called [starlark](https://starlark-lang.org/).
+The major feature which starlark is missing is support for working with state over time,
 which is fortuitous, because that's the biggest opportunity for improvement to mainstream programming languages.
 The starwasm language is [reactive](https://www.google.com/search?q=reactive+programming).
 
@@ -21,7 +21,7 @@ The following is the same in starwasm, starlark, and python:
       return myLocal
 
     def g():
-      myConstant++ # error!
+      myConstant++    # not allowed in starlark, and starwasm will stop you
 
 This is starwasm:
 
