@@ -49,6 +49,12 @@ start
   req -e "$u/edit?order=1" -d 'id=1&order.version=1&symbol=ZVZZT&qty=7&price=1.5' $u/order_request
   req -e "$u/edit?order=1" -d 'id=1&order.version=1&symbol=ZVZZT&qty=9&price=1.5' $u/order_request
   req -d 'id=2&qty=8' $u/order_request
+  req -e $u/new -d 'symbol=+&qty=0&price=1' $u/order_request
+  req -e $u/new -d 'qty=2&price=1' $u/order_request
+  req -e $u/new -d 'symbol=BIG&qty=1000000&price=2' "$u/order_request?next=/"
+  req -g -e $u/new -d 'symbol=N&qty=2&price=3' "$u/order_request?next=/edit?order={id}"
+  req -e "$u/edit?order=3" -d 'id=3&cancel=yes' "$u/order_request?next=/"
+  req -d 'value=1' $u/orderError
   req $u/index
   req "$u/edit?order=9"
   req $u/nosuch

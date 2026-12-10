@@ -119,6 +119,7 @@ button {
   cursor: pointer;
 }
 button:hover { filter: brightness(1.1); }
+[aria-invalid="true"] { border-color: var(--alert); outline: 1px solid var(--alert); }
 
 [role="alert"] {
   padding: 0.6rem 0.9rem;

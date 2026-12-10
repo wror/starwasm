@@ -1,7 +1,7 @@
 # Tests of template.star. Run with any Starlark interpreter that resolves
 # load() relative to this file, e.g. bin/starhost template/template_test.star
 
-load("template.star", "form_types", "render", "render_string")
+load("template.star", "form_types", "refill", "render", "render_string")
 
 FILES = {
     "dog.html": "the dog barked\n",
@@ -120,15 +120,50 @@ def test_forms():
   <input type="submit" name="go"><input type="file" name="up"><input type="email" name="mail">
 </form>
 <form action="/y"><input name="gets"></form>
-<form method="post" action="/z?q=1"><input name="query"></form>
+<form method="post" action="/z?next=/"><input name="query"></form>
 <input name="outside">"""),
-       ({"x": [("ok", "bool", False), ("side", "str", True), ("color", "str", False), ("s", "str", False), ("t", "str", False), ("mail", "str", False)]}, []))
+       ({"x": [("ok", "bool", False), ("side", "str", True), ("color", "str", False), ("s", "str", False), ("t", "str", False), ("mail", "str", False)], "z": [("query", "str", False)]}, []))
     edit = """<form method="post" action="/order_request"><input type="hidden" name="id"><input name="qty" type="number"><input name="note"></form>"""
     eq("several forms", types(new, edit), ({"order_request": [("symbol", "str", False), ("qty", "int", True), ("price", "float", True), ("note", "str", True)]}, []))
     eq("disagreeing forms", types(new, "<form method=post action=/order_request><input name=qty type=number step=any></form>")[1],
        ["form field qty is a float here, but an int in the form of f0.html:3 (both post to /order_request)"])
     eq("in one form", types("<form method=post action=/x><input name=a><input name=a type=checkbox></form>")[1],
        ["form field a is a bool here, but a str at line 1 of the same form"])
+
+def test_checks():
+    def checks(*files):
+        targets, errors = form_types([("f%d.html" % i, src) for i, src in enumerate(files)])
+        return {f: {k: v for k, v in c.items() if v not in (None, False)} for f, c in targets["x"]["checks"].items()}
+    eq("one form's checks", checks("""<form method=post action=/x>
+  <input name=a required minlength=2 maxlength="10"><input name=n type=number min=1 max=9.5 required>
+  <input name=m type=email><input name=u type=url><input name=c type=checkbox required>
+  <select name=s><option value=b>Buy<option>sell</option></select>
+  <input type=radio name=r value=x required><input type=radio name=r value=y>
+</form>"""), {"a": {"required": True, "minlength": 2.0, "maxlength": 10.0}, "n": {"required": True, "min": 1.0, "max": 9.5},
+              "m": {"type": "email"}, "u": {"type": "url"}, "c": {}, "s": {"options": ["b", "sell"]},
+              "r": {"required": True, "options": ["x", "y"]}})
+    eq("the loosest of two forms", checks("<form method=post action=/x><input name=n type=number min=1 max=5 required><select name=s><option>a</select></form>",
+                                          "<form method=post action=/x><input name=n type=number min=0 required><select name=s><option>b</select><input name=o></form>"),
+       {"n": {"required": True, "min": 0.0}, "s": {"options": ["a", "b"]}, "o": {}})
+
+def test_refill():
+    page = """<form method="post" action="/x?next=/">
+  <input type="hidden" name="id" value="3"><input name="a" value="old"><input name="b" aria-invalid="true"/>
+  <input type="checkbox" name="c" checked><input type="checkbox" name="d">
+  <input type="radio" name="r" value="1" checked><input type="radio" name="r" value="2">
+  <select name="s"><option selected>p</option><option value="q">Q</option></select>
+  <textarea name="t">before</textarea>
+</form>
+<form method="post" action="/y"><input name="a" value="other"></form>"""
+    eq("refill", refill(page, "x", {"id": "9", "a": "<new>", "b": "2", "d": "on", "r": "2", "s": "q", "t": "after & all"}, ["a"]),
+       """<form method="post" action="/x?next=/">
+  <input type="hidden" name="id" value="3"><input name="a" aria-invalid="true" value="&lt;new&gt;"><input name="b" value="2"/>
+  <input type="checkbox" name="c"><input type="checkbox" name="d" checked>
+  <input type="radio" name="r" value="1"><input type="radio" name="r" value="2" checked>
+  <select name="s"><option>p</option><option value="q" selected>Q</option></select>
+  <textarea name="t">after &amp; all</textarea>
+</form>
+<form method="post" action="/y"><input name="a" value="other"></form>""")
 
 def test_all():
     test_vars()
@@ -138,6 +173,8 @@ def test_all():
     test_html()
     test_html_alternatives()
     test_forms()
+    test_checks()
+    test_refill()
     print("template: ok")
 
 test_all()

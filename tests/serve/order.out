@@ -34,7 +34,7 @@ HTTP/1.1 200 OK
   <nav><a href="/">Back to orders</a></nav>
 </header>
 <main>
-  <form method="post" action="/order_request">
+  <form method="post" action="/order_request?next=/">
     <label>Symbol <input name="symbol" required></label>
     <label>Qty <input name="qty" type="number" min="1" step="1" required></label>
     <label>Price <input name="price" type="number" min="0" step="any" required></label>
@@ -69,10 +69,10 @@ HTTP/1.1 422 Unprocessable Entity
 </header>
 <main>
   <p role="alert">qty must be a whole number</p>
-  <form method="post" action="/order_request">
-    <label>Symbol <input name="symbol" required></label>
-    <label>Qty <input name="qty" type="number" min="1" step="1" required></label>
-    <label>Price <input name="price" type="number" min="0" step="any" required></label>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required value="X"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required aria-invalid="true" value="abc"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="2"></label>
     <button>Create</button>
   </form>
 </main>
@@ -90,10 +90,10 @@ HTTP/1.1 422 Unprocessable Entity
 </header>
 <main>
   <p role="alert">price must be a number</p>
-  <form method="post" action="/order_request">
-    <label>Symbol <input name="symbol" required></label>
-    <label>Qty <input name="qty" type="number" min="1" step="1" required></label>
-    <label>Price <input name="price" type="number" min="0" step="any" required></label>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required value="X"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required value="1"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required aria-invalid="true" value="1e999"></label>
     <button>Create</button>
   </form>
 </main>
@@ -117,6 +117,11 @@ HTTP/1.1 200 OK
     <label>Qty <input name="qty" type="number" min="1" step="1" value="1" required></label>
     <label>Price <input name="price" type="number" min="0" step="any" value="1.0" required></label>
     <button>Save</button>
+  </form>
+  <form method="post" action="/order_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="cancel" value="yes">
+    <button>Cancel this order</button>
   </form>
   <footer>Version 1, last updated <time>2026-11-13T12:00:00Z</time></footer>
 </main>
@@ -142,10 +147,15 @@ HTTP/1.1 409 Conflict
   <form method="post" action="/order_request">
     <input type="hidden" name="id" value="1">
     <input type="hidden" name="order.version" value="2">
-    <label>Symbol <input name="symbol" value="ZVZZT" required></label>
-    <label>Qty <input name="qty" type="number" min="1" step="1" value="7" required></label>
-    <label>Price <input name="price" type="number" min="0" step="any" value="1.5" required></label>
+    <label>Symbol <input name="symbol" required value="ZVZZT"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required value="9"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="1.5"></label>
     <button>Save</button>
+  </form>
+  <form method="post" action="/order_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="cancel" value="yes">
+    <button>Cancel this order</button>
   </form>
   <footer>Version 2, last updated <time>2026-11-13T12:00:00Z</time></footer>
 </main>
@@ -154,6 +164,85 @@ HTTP/1.1 409 Conflict
 HTTP/1.1 303 See Other
 Location: /
 
+
+== -e http://localhost:18473/new -d symbol=+&qty=0&price=1 http://localhost:18473/order_request
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">symbol is required; qty must be at least 1</p>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required aria-invalid="true" value=" "></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required aria-invalid="true" value="0"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="1"></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== -e http://localhost:18473/new -d qty=2&price=1 http://localhost:18473/order_request
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">symbol is required</p>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required aria-invalid="true"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required value="2"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="1"></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== -e http://localhost:18473/new -d symbol=BIG&qty=1000000&price=2 http://localhost:18473/order_request?next=/
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">an order&#39;s value (qty × price) is at most 1,000,000</p>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required value="BIG"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required aria-invalid="true" value="1000000"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="2"></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== -g -e http://localhost:18473/new -d symbol=N&qty=2&price=3 http://localhost:18473/order_request?next=/edit?order={id}
+HTTP/1.1 303 See Other
+Location: /edit?order=3
+
+
+== -e http://localhost:18473/edit?order=3 -d id=3&cancel=yes http://localhost:18473/order_request?next=/
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -d value=1 http://localhost:18473/orderError
+HTTP/1.1 405 Method Not Allowed
+Allow: 
+
+orderError holds the errors of order: it can't be posted to
 
 == http://localhost:18473/index
 HTTP/1.1 200 OK
@@ -216,7 +305,7 @@ order is computed from other reactive variables: it can't be posted to
 == -d qty=1 http://localhost:18473/nosuch
 HTTP/1.1 404 Not Found
 
-not found: POST to a reactive variable: /orderError, /order_request, /order_requestError
+not found: POST to a reactive variable: /order_request
 
 == -X DELETE http://localhost:18473/order_request
 HTTP/1.1 405 Method Not Allowed

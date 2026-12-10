@@ -2421,10 +2421,9 @@ reads no other becomes a line of the program's standard input.
   | `POST /<name>` | a new value for reactive variable `<name>`, then a redirect back (303) |
 
   A page that doesn't exist is 404. A POST to a reactive variable
-  computed from others is 405 ("order is computed from other reactive
+  computed from others, or to a relation of errors (`orderError`), is 405 ("order is computed from other reactive
   variables: it can't be posted to"), to a name that isn't one 404 (the
   answer lists those that can be posted to); another method is 405.
-  There is no delete.
 - Variables: a relation is its list of members (`$for="order"`, then
   `$order.symbol`), a lone variable its value (None, shown as nothing,
   until it has one), and `xError` is there for each relation x. A query
@@ -2514,6 +2513,36 @@ reads no other becomes a line of the program's standard input.
   Tests: tests/types/forms_template.star,
   tests/serve/forms/ (in tests/serve.sh), tests/types/forms.star,
   err_forms.star.
+- Checks: what an input says of its value (`required`, `min` and `max`
+  of a number, `minlength` and `maxlength`, `type="email"` and
+  `type="url"`, a `select`'s options and a radio group's values) the
+  server checks too, as a browser can be bypassed: "qty must be at least
+  1", "side must be one of 'buy', 'sell'". When several forms post to a
+  name, what any of them would let through is let through (the smallest
+  `min`, `required` only if all require it). A check that involves
+  several fields, or the program's data, is the program's: an update
+  that fails (`fail("an order's value is at most 1,000,000")` in a
+  function a field calls, or any other error that leaves an unhandled
+  None) isn't applied (see "Atomic updates"), and the answer is the form
+  again with the error's message (`fail`'s text). The field that would
+  have been None (`xError`'s `field`) is marked as wrong, if the form has
+  it.
+- Errors in the form: a POST that fails renders its page again with
+  `error` (every problem, separated by `;`), and with the form that
+  posted showing what was typed (inputs' values, textareas, selects,
+  checkboxes and radio buttons; hidden inputs keep the page's), and the
+  fields that are wrong marked `aria-invalid="true"` (style.css outlines
+  them). Code: template.star's `refill`.
+- Where a POST goes next: `<form method="post"
+  action="/order_request?next=/">` redirects to `/` when it works; in
+  `next`, `{id}` is the id of the member the update made or changed
+  (`?next=/edit?order={id}`: the order just made). Without `next`, back
+  to the page it came from. Only paths of this server (`/...`).
+- Deleting: a relation's field `del` deletes its member (see
+  "Relations"); a form says when, with a field of its own:
+  examples/order/edit.html's second form sends `cancel=yes` with the
+  order's `id`, and the order is `del: (order_request.cancel ?? "") ==
+  "yes"`.
 - Lost updates: a form field `<relation>.<field>` (say a hidden `<input
   name="order.version" value="$order.version">`) is a precondition: the
   relation's member with the posted `id` must still have that value (as
@@ -2552,7 +2581,7 @@ reads no other becomes a line of the program's standard input.
   holds the counter's lines), and the compiler's
   `--nocontagiousnone`, `--contagiousnone`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
-- Not covered: delete; choosing a member by anything but `id`; nested
+- Not covered: choosing a member by anything but `id`; nested
   blocks from a form (they keep the block's values); forms with several
   values per field or file uploads; any authentication (it listens on
   localhost by default: anyone who can reach it can post). Output lines

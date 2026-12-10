@@ -16,5 +16,10 @@
     <label>Price <input name="price" type="number" min="0" step="any" value="$order.price" required></label>
     <button>Save</button>
   </form>
+  <form method="post" action="/order_request?next=/">
+    <input type="hidden" name="id" value="$order.id">
+    <input type="hidden" name="cancel" value="yes">
+    <button>Cancel this order</button>
+  </form>
   <footer>Version $order.version, last updated <time>$order.lastupdate</time></footer>
 </main>
