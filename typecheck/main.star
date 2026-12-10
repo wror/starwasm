@@ -283,7 +283,12 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
         st["forms"], errors = form_types(files)
         for file, pos, msg in errors:
             st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": []})
-    return st, check_module(st, path)
+    mod = check_module(st, path)
+    if not st["errors"]:
+        # (a reactive variable's value that may hold a function, being Any:
+        # unify.star's _data, once there is no other error to blame)
+        st["errors"] = st.get("later", [])
+    return st, mod
 
 def main():
     printing = False

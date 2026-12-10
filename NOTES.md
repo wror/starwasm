@@ -311,7 +311,8 @@ has warmed up the compiler.
   flags on, and `--descriptor_set=FILE` the proto module's descriptor set
   (to the compiler and the type checker). By default it adds
   `--contagiousnone` (unless `--nocontagiousnone`) and type checks each
-  input (`.check on`; `--nocheck` turns that off); an unknown option
+  input (`.check on`; `--nocheck` turns that off, but for a session with
+  reactive variables, which is always checked); an unknown option
   prints the comment at the top of host/repl.mjs.
 - A failing input (compile or runtime error) is dropped, so state stays as
   before it; errors and tracebacks are mapped to `<input N>:line:col`,

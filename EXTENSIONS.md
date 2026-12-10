@@ -718,12 +718,22 @@ standard input.
   holds one (`bump = make_counter()`).
 
   Each error has notes down the chain of calls to the mutation itself.
-  Top-level expression statements (observers) are not checked: freezing
-  covers them at run time.
+  Observers (top-level expression statements that read a reactive
+  variable, rerun by updates) are held to the same rule: "an observer
+  (...) may mutate a collection that existed before it ran:
+  stash() is called with the value of reactive variable 'log' as its
+  parameter 'xs', which it mutates". Freezing would catch an observer
+  mutating a global at run time, but not one mutating a reactive value,
+  which isn't frozen: it would change the state behind the update's
+  back (and, being frozen nowhere, without a trace in the journal).
+  Other top-level statements run once, at startup, and may mutate
+  globals. Builtins whose result is a number, string or bool (`len`,
+  `str`, ...) give no collection.
 
   Code: typecheck/mutation.star (run by `check_module` in
   typecheck/infer.star). Tests: tests/types/mutation.star,
-  err_mutation.star, modules/journal.star.
+  err_mutation.star, observer.star, err_observer.star,
+  modules/journal.star.
 - Input lines: `name : value`, several separated by `;` (`name = value`
   is refused: "want : after name"); blank lines and `#` comments are
   ignored. A line is one update, so it gives a lone variable at most one
@@ -1120,17 +1130,15 @@ standard input.
     can't change, so sharing it makes no difference. It is read back with
     `unrepr` (above). The rest of the runtime's state is the top level's,
     run again on a restart, or set afresh by each update. A function
-    can't get into the state: an update that would put one in a reactive
-    variable's value (anywhere in it) fails, as one that would leave an
-    unhandled None does ("<stdin>:3: update not applied: item.op[0]
-    would hold a function, ..."; on startup the program fails; the
-    variable's relation of errors gets a member whose value's provenance
-    is `("function", <its type>, "", 0, 0)`: `_r_function`,
-    tests/extensions/reactive_function.star), and the type checker,
-    which run.mjs runs first, rejects what would ("Static types": a
-    reactive variable's value is data). A value with no literal form that is not a function (a `time`
-    value, a proto message) still fails the snapshot, as does one nested
-    more than 1000 deep. A
+    can't get into the state: the type checker, which run.mjs runs first
+    (there is no way around it), rejects a program that could put one in
+    a reactive variable's value ("Static types": a reactive variable's
+    value is data), and standard input gives only literals. The run time
+    doesn't look again (walking every new value cost more than the rest
+    of an update did). A value with no literal form (a function in a
+    program the checker didn't see: a .wasm file run as it is; a `time`
+    value, a proto message) fails the snapshot ("... holds a function"),
+    as does one nested more than 1000 deep. A
     snapshot with a reactive variable the program doesn't have (the
     program has changed) fails the restart; a variable the snapshot
     doesn't have keeps its value from startup.
@@ -1758,17 +1766,24 @@ places where the types don't fit, and writes what it inferred to
 `prog.start`: the program is then checked against them. The program
 itself is never touched (it stays plain Starlark that starlark-go runs),
 and the compiler doesn't use the types. Checking is a separate step,
-optional but for a program with reactive variables, whose values must be
-data (below: "A reactive variable's value is data"): `node host/run.mjs`
+optional but for a program with reactive variables, for which it is
+mandatory, as contagious None is: the run time relies on what the
+checker proves, that a reactive variable's value is data (below: "A
+reactive variable's value is data") and that nothing that updates run
+mutates a reactive variable's value in place ("Mutation", under
+"Reactive variables"), and doesn't check it again. `node host/run.mjs`
 checks such a program before running it, and doesn't run it if it has
-type errors (it prints them, then "run.mjs: not run: it has type errors
-(--nocheck runs it anyway)", exit status 1); a check that passed is
-cached next to the program's compiled Wasm (host/check.mjs). starserve
-checks the program it serves the same way, with its templates' forms
-and its descriptor set ("Serving reactive programs"), and the REPL
-checks each input. `--nocheck` (run.mjs, starserve, the REPL) skips
-it: tests/extensions/*.star with a line `# option:nocheck` have type
-errors on purpose, to test what they do at run time.
+type errors (it prints them, then "run.mjs: not run: it has type
+errors", exit status 1); a check that passed is cached next to the
+program's compiled Wasm (host/check.mjs). starserve checks the program
+it serves the same way, with its templates' forms and its descriptor
+set ("Serving reactive programs"; run.mjs's `--forms=DIR`), and the REPL
+checks every input of a session with reactive variables (whatever
+`.check` says). A `.wasm` file is run as it is: tests of what the run
+time does with a program that has type errors (its backstops: freezing,
+the snapshot's own check) run its compiled Wasm
+(tests/extensions/*.star with a line `# option:unchecked`;
+tests/wasm_of.mjs).
 
     # inventory.star
     def restock(item, n):
@@ -2017,21 +2032,31 @@ types (but see None below) and no classes; types are structural.
   has none of. The error is where the function would get in (`f : double`:
   "f would hold a function, (x: _) -> _: ... keep a name instead, and
   look the function up where it is called"); keep `op : "double"` and
-  call `OPS[op](n)`. `Any` is taken to be data, except where the checker
-  knows what it is made from: `getattr(x, name)` with a name it doesn't
-  know is one of x's fields (or the default), `struct(**kw)` holds kw's
-  values, `a or b` of different types is a or b, and a module's members
-  are functions (but `math.pi`, `math.e`). Such an Any, and what comes
-  out of it (its fields, elements), holds a function if what it is made
-  from may: "i may hold a function, (x: _) -> _ (it is Any, made from a
-  value that holds one: field double of it)". A call's result is data.
-  The bound is `Data`. What still gets through (a function stored in a
-  `list[Any]`, say) the runtime stops: an update that would put a
-  function in a reactive variable fails ("Snapshots", above). Tests:
-  tests/types/reactive_data.star, err_reactive_data.star. Code:
+  call `OPS[op](n)`. An `Any` the checker knows nothing about may be
+  anything, a function too, so it can't be there either ("u is Any,
+  which may be anything, a function too (nothing is known about it):
+  ... give it a type (a .start annotation: Data, for any data), or make
+  it from values that are data"; reported only if there is no other
+  error, as a type error leaves an Any behind). Where the checker knows
+  what an Any is made from, it follows that: `getattr(x, name)` with a
+  name it doesn't know is one of x's fields (or the default),
+  `struct(**kw)` holds kw's values, `a or b` and `a ?? b` of different
+  types are a or b, and a module's members are functions (but `math.pi`,
+  `math.e`). Such an Any, and what comes out of it (its fields,
+  elements), holds a function if what it is made from may: "i may hold a
+  function, (x: _) -> _ (it is Any, made from a value that holds one:
+  field double of it)". An Any made from nothing else is data, and is
+  shown (and annotated) as `Data`: what `unrepr` gives, what standard
+  input gives (a field of an implicit relation, what nothing in the
+  program constrains in a reactive value: `xs : []` is `list[Data]`), a
+  module's value that isn't a function; so is one made only from data
+  (`getattr` of a struct of data). A call's result is data. The bound is
+  `Data` too. Tests: tests/types/reactive_data.star,
+  err_reactive_data.star, err_reactive_any.star. Code:
   typecheck/unify.star (`data_pred`, `_data`, `_any_with`), types.star
-  (`any_of`), infer.star (`_reactive_data`, `_some_any`), builtins.star
-  (`MODULES`).
+  (`any_of`, `_any_none`), infer.star (`_reactive_data`, `_some_any`,
+  `_sp_unrepr`, `_pin`), stubs.star (`Data`), builtins.star (`MODULES`),
+  main.star (`_check`: `st["later"]`).
 - **Numbers**: an `int` is accepted where a `float` is wanted. An int
   literal is an `int` unless it is put where a float is kept: after `total
   = 0`, `total += 1.5` makes `total` a float; `[1, 2.5]` is a
@@ -2240,10 +2265,13 @@ of different types from one input to the next.
 - `.types` prints the types of everything defined so far, as a `.starit`
   file would have them.
 - `.check on` checks each input before it runs: one with type errors is
-  reported and not run (so not kept). `.check off` runs everything. In
-  the terminal REPL checking is on from the start (`--nocheck`: off); in
-  the browser it starts off. Updates of reactive variables (`x : 5`) are
-  not checked.
+  reported and not run (so not kept). `.check off` runs everything, but
+  in a session with reactive variables, or for an input that defines
+  one: those are always checked, as host/run.mjs checks a program with
+  reactive variables ("Static types"). In the terminal REPL checking is
+  on from the start (`--nocheck`: off); in the browser it starts off.
+  Updates of reactive variables (`x : 5`) are not checked: they are
+  literals, which the program checks.
 - Modules that the session `load()`s are checked with their `.start`
   files, if they have any; the session itself has none.
 - Protocol buffers: `node host/repl.mjs --descriptor_set=set.binpb` gives
@@ -2451,7 +2479,7 @@ reads no other becomes a line of the program's standard input.
 - Checking the types: `node host/typecheck.mjs --forms=DIR prog.star`
   (DIR: the templates; starserve's default is the program's directory;
   starserve does this before it starts, and doesn't serve a program with
-  type errors: `--nocheck` serves it anyway)
+  type errors; there is no way around it)
   types an implicit relation that the forms post to from them (`id`,
   the fields, `time`; a field read that no form sends is an error:
   "struct has no field 'note'; it has 'id', 'symbol', 'qty', 'price',

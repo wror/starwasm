@@ -238,7 +238,7 @@ def check_module(st, path, from_ctx = None):
         # (a field of an implicit relation read only before ??, of a type
         # nothing told: anything, or None; not "None" alone)
         if resolve(v)["k"] == "var":
-            unify(st, v, ANY_SOME, _ctx(fc, (0, 0)))
+            unify(st, v, any_of([], some = True), _ctx(fc, (0, 0)))  # (standard input's: data)
     _pin_committed(st, fc)
     # what its functions mutate, and reactive definitions that mutate what
     # they didn't make (mutation.star)
@@ -828,7 +828,7 @@ def maybe_none(st, t):
 
 def _some_any(a):
     """Any a, but not None (ANY_SOME, made from what a is: any_of)."""
-    return any_of(a["of"], some = True, at = a.get("at")) if a.get("of") else ANY_SOME
+    return any_of(a["of"], some = True, at = a.get("at")) if "of" in a else ANY_SOME
 
 def _narrowable(st, fc, e):
     """If e is a variable whose type is optional: (name, its type without
@@ -1569,7 +1569,8 @@ def _pin_committed(st, fc):
     type of, in a reactive variable's value (or a relation's members), or in
     a field that an implicit relation's members must have, isn't None (an
     update in which it would be fails; standard input can't give one):
-    anything but None (ANY_SOME, shown as Any). Anything else that nothing
+    anything but None (ANY_SOME, shown as Any), and data (what standard
+    input gives: no function in it, any_of). Anything else that nothing
     told the type of is shown as `Any | None` (types.star)."""
     ctx = _ctx(fc, (0, 0))
     for t in st.get("committed", []):
@@ -1588,7 +1589,7 @@ def _pin(st, t, ctx, depth):
         return
     if t["k"] == "var":
         if t["kind"] == "type" and not t["rigid"] and t["lit"] == None and not t["num"]:
-            unify(st, t, ANY_SOME, ctx)
+            unify(st, t, any_of([], some = True), ctx)
     elif t["k"] == "con":
         for a in t["args"]:
             _pin(st, a, ctx, depth + 1)
@@ -1852,8 +1853,9 @@ def _infer_binop(st, fc, e):
         elif is_con(resolve(a), "None"):
             return b
         if is_some_any(resolve(a)):
-            # (Any but None, or y: not None, unless y may be)
-            return ANY_SOME if maybe_none(st, b) == None and not is_con(resolve(b), "None") else T_ANY
+            # (Any but None, or y: not None, unless y may be; made from
+            # what each is: any_of)
+            return any_of([a, b], some = maybe_none(st, b) == None and not is_con(resolve(b), "None"))
         if _same_shape(a, b):
             # (structs or tuples whose fields may differ in being optional:
             # `f(x) ?? struct(v = 0)` with f giving a struct[v: T | None])
@@ -2958,7 +2960,17 @@ def _sp_dict(st, fc, e):
     t = con("dict", [kt, vt], _ctx(fc, e["pos"], "result of dict()"))
     return mk_opt(t) if none_pair else t
 
+def _sp_unrepr(st, fc, e):
+    """unrepr(s): a value read from a literal, which is data (no function
+    in it: types.star, any_of): an Any made from nothing else."""
+    if len(e["args"]) != 1 or e["args"][0]["name"] != None or e["args"][0]["star"] != "":
+        return None
+    a = e["args"][0]
+    unify_report(st, infer_expr(st, fc, a["value"]), con("str"), _ctx(fc, a["value"]["pos"], "argument 's' of unrepr()"))
+    return any_of([], at = _ctx(fc, e["pos"], "result of unrepr()"))
+
 SPECIAL = {
+    "unrepr": _sp_unrepr,
     "struct": _sp_struct,
     "getattr": _sp_getattr,
     "min": _sp_minmax,

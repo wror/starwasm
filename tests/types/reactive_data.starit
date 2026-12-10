@@ -10,11 +10,11 @@ n: int
 op: str
 result: int
 named: struct[op: str, n: int]
-width: Any
-parsed: Any
-pi: Any
+width: Data
+parsed: Data
+pi: Data
 wrapped: list[int]
-maybe: Any
+maybe: Data
 nError: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
 opError: list[struct[id: int, op_id: int | None, trigger: str, field: str, value: None]]
 resultError: list[struct[id: int, result_id: int | None, trigger: str, field: str, value: None]]

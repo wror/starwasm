@@ -1,7 +1,9 @@
-# What a reactive variable's value may hold: data, and Any, which is taken
-# to be data unless it is made from a value that may hold a function
-# (err_reactive_data.star). To pick a function by what the state holds,
-# keep its name, and look it up where it is called.
+# What a reactive variable's value may hold: data, and an Any known to be
+# data (Data): made only from data, as unrepr's result and getattr of a
+# struct of data are; not an Any nothing is known about, or one made from
+# a value that may hold a function (err_reactive_data.star,
+# err_reactive_any.star). To pick a function by what the state holds, keep
+# its name, and look it up where it is called.
 def double(x):
     return x * 2
 
@@ -18,8 +20,8 @@ n : 1
 op : "double"
 result : OPS[op](n)                 # a call of a function: its result
 named : struct(op = op, n = n)
-width : getattr(CFG, "wid" + "th")  # Any, from a struct of data
-parsed : unrepr("[1, 2]")           # Any
+width : getattr(CFG, "wid" + "th")  # Data: from a struct of data
+parsed : unrepr("[1, 2]")           # Data
 pi : math.pi                        # a module's value that isn't a function
 wrapped : wrap(n)
 maybe : n or "none"

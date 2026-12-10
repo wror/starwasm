@@ -184,6 +184,13 @@ def _pred_types(p):
 def bind(st, v, t, ctx):
     """Solve the unsolved variable v (of any kind) to t, then wake the
     constraints that were waiting for it."""
+    r = resolve(t)
+    if v["kind"] == "type" and v["lit"] == None and not v["num"] and r["k"] == "con" and r["name"] == "opt":
+        x = resolve(r["args"][0])
+        if x["k"] == "var" and x["id"] == v["id"]:
+            # v is v | None: v may be None, w | None (not a type that
+            # contains itself, below)
+            t = con("opt", [new_var(st, "type", v["level"])], r.get("at"))
     if not lower(st, t, v):
         if v["kind"] != "type" or v["lit"] != None or v["num"]:
             return failure(v, t, "the type would contain itself")
@@ -426,8 +433,12 @@ def _any_with(a, t):
     """Any a (in a join), which may now be a t as well: if t may hold a
     function, an Any made from it too (types.star, any_of)."""
     r = resolve(t)
-    if is_con(r, "Any") and not r.get("of"):
+    if is_con(r, "Any") and "of" not in r:
+        return {"k": "con", "name": "Any", "args": [], "at": a.get("at"), "some": True} if a.get("some", False) else T_ANY  # (nothing known)
+    if "of" not in a:
         return a
+    if is_con(r, "Any"):
+        return any_of(a["of"] + r["of"], some = a.get("some", False), at = a.get("at"))
     if r["k"] == "con" and r["name"] in ["int", "float", "str", "bytes", "bool", "None", "range"]:
         return a
     out = any_of(a.get("of", []) + [t], some = a.get("some", False), at = a.get("at"))
@@ -1030,10 +1041,25 @@ def _data(st, s, p, ctx):
     elif k == "con":
         n = s["name"]
         if n == "Any":
+            if "of" not in s:
+                # (nothing is known about it: it may be anything, a
+                # function too. Reported only if there is no other error,
+                # whose Any this may well be: st["later"], main.star's check)
+                msg = (via + " may hold " + where + ", which" if via != None and where != "it" else
+                       (via if via != None else where))
+                errors = st["errors"]
+                st["errors"] = st.setdefault("later", [])
+                _pred_error(st, p, ctx, msg + " is Any, which may be anything, a function too (nothing is known " +
+                                        "about it): a reactive variable's value can't hold one (it is kept in snapshots, " +
+                                        "as its repr); give it a type (a .start annotation: Data, for any data), or make " +
+                                        "it from values that are data")
+                st["errors"] = errors
+                return
             if via == None:
                 via = where
                 where = "it"
-            inner = [(t, where) for t in s.get("of", [])]
+            inner = [(t, where) for t in s["of"]]
+            s["data"] = True  # (shown as Data: if one of them isn't, that is an error)
         elif n == "opt":
             inner = [(s["args"][0], where)]
         elif n == "tuple":
@@ -1107,7 +1133,7 @@ def dispatch(st, s, p, ctx):
         # from types that may hold a function, one made from them too)
         out = {"iter": 0, "getitem": 1, "slice": 0, "hasattr": 0}.get(k)
         if out != None and resolve(args[out])["k"] == "var":
-            if s.get("of"):
+            if "of" in s:
                 unify(st, args[out], any_of(s["of"], at = pctx), pctx)
             elif st.get("contagious"):
                 unify(st, args[out], T_ANY, pctx)
@@ -1643,7 +1669,10 @@ def attr_type(st, t, name, ctx, level):
         if n == "Any":
             # (a field of a value made from types that may hold a function
             # may be one: _data)
-            return any_of(s["of"], at = ctx) if s.get("of") and name not in s.get("plain", []) else T_ANY
+            if "of" not in s:
+                return T_ANY
+            # (a module's member that isn't a function, math.pi: data)
+            return any_of([] if name in s.get("plain", []) else s["of"], at = ctx)
         if n == "opt":
             if st.get("contagious"):
                 # contagious None: None.name is None
