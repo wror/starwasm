@@ -226,10 +226,15 @@ standard input.
   and `*f: f ?? new.f` sets each of new's fields once. The fields are
   written out when compiling, before anything else reads the block, so
   each is exactly what it would be written by hand (partial updates, the
-  type checker and all). Errors: a variable read as `x.f` whose fields
-  aren't known when compiling (`x : f(y)`, an implicit relation: a name
-  that isn't a reactive variable has no say), a line that reads no such
-  variable and lists no fields, no fields in common, a field listed that
+  type checker and all). A name read as `x.f` whose fields aren't known
+  when compiling (an implicit relation, a global, a component's
+  parameter, `x : f(y)`) is an error unless the line lists its fields:
+  then it is substituted like any other (`*f in clordid, quantity:
+  replace.f if ... else new.f`, with new an implicit relation). In a
+  REPL session, a variable defined only in a later input isn't known
+  yet: an implicit relation, if the block is a relation's. Other errors:
+  a line that reads no variable defined by a struct block and lists no
+  fields, no fields in common, a field listed that
   a variable lacks or that the block defines itself, a field written by
   two templates, a template named as a field of the block (`*a` beside
   `a:`), templates whose fields depend on each other (a cycle), and a
