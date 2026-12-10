@@ -805,8 +805,14 @@ export class Session {
    * the input being typed, and at the start of a line the commands; where
    * an argument of a call starts, first the parameters the call can name,
    * as "name = " (label: how to list it, "name =", before its type).
+   * at (optional): to complete in an earlier input being edited,
+   * {num, lines}: its number (the inputs before it are the session the
+   * line is in) and its lines before this one (in place of the unfinished
+   * input's).
    */
-  async complete(text, cursor = text.length) {
+  async complete(text, cursor = text.length, at = null) {
+    const buffer = at ? at.lines : this.buffer;
+    const history = at ? this.history.filter((c) => c.num < at.num) : this.history;
     const before = text.slice(0, cursor);
     const none = { from: cursor, to: cursor, items: [] };
     const pick = (from, word, items) => {
@@ -814,7 +820,7 @@ export class Session {
       items = items.filter((it) => it.name.startsWith(word) && it.name !== word && !seen.has(it.name) && seen.add(it.name));
       return { from, to: cursor, items };
     };
-    if (this.buffer.length === 0 && /^\s*\.[A-Za-z]*$/.test(before)) {
+    if (!at && buffer.length === 0 && /^\s*\.[A-Za-z]*$/.test(before)) {
       const from = before.indexOf(".");
       return pick(from, before.slice(from), COMMANDS.map((name) => ({ name, detail: "" })));
     }
@@ -825,16 +831,16 @@ export class Session {
     // stands (what: "attrs" or "params"): [{name, detail}].
     const ask = async (what, expr) => {
       let r = { ok: false };
-      if (this.buffer.length > 0) {
+      if (buffer.length > 0) {
         // in a block being typed: its lines so far, then in place of this
         // line a call that tells the checker to note the expression's
         // type there (so loop variables and locals have their types)
         const indent = /^[ \t]*/.exec(text)[0];
-        const code = [...this.buffer, `${indent}_complete_probe_(${expr})`].join("\n");
-        r = await this.typecheck(this.history, [`--${what}-probe`], { num: "?", code, offset: 0 });
+        const code = [...buffer, `${indent}_complete_probe_(${expr})`].join("\n");
+        r = await this.typecheck(history, [`--${what}-probe`], { num: "?", code, offset: 0 });
       }
       // (else, or if those lines don't parse yet, e.g. an open bracket)
-      if (!r.ok) r = await this.typecheck(this.history, [`--${what}=_`], { num: "?", code: `_ = (\n${expr}\n)`, offset: 1 });
+      if (!r.ok) r = await this.typecheck(history, [`--${what}=_`], { num: "?", code: `_ = (\n${expr}\n)`, offset: 1 });
       if (!r.ok) return [];
       return r.stdout.split("\n").filter((l) => l !== "").map((l) => {
         const [name, detail = "", flag = ""] = l.split("\t");
@@ -848,7 +854,7 @@ export class Session {
     }
     // at the start of an argument of a call: the parameters it can name
     // (the lines before count: a call may go on over several)
-    const lead = this.buffer.map((l) => l + "\n").join("");
+    const lead = buffer.map((l) => l + "\n").join("");
     const call = callAt(lead + head, lead.length + head.length);
     let kwargs = [];
     if (call) {
@@ -858,8 +864,8 @@ export class Session {
         .map((p) => ({ name: p.name + " = ", label: p.name + " =", detail: p.detail }));
     }
     if (word === "") return pick(from, word, kwargs);
-    const r = await this.typecheck(this.history, ["--names"]);
-    const typed = [...this.buffer, text].join("\n").match(/[A-Za-z_]\w*/g) ?? [];
+    const r = await this.typecheck(history, ["--names"]);
+    const typed = [...buffer, text].join("\n").match(/[A-Za-z_]\w*/g) ?? [];
     const names = [...(r.ok ? r.stdout.split("\n").filter((n) => n !== "" && !HIDDEN.has(n) && (!n.startsWith("_") || word.startsWith("_"))) : []),
       ...typed, ...KEYWORDS];
     return pick(from, word, [...kwargs, ...names.sort().map((name) => ({ name, detail: "" }))]);

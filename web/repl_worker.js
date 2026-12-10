@@ -8,7 +8,8 @@
 // .proto files proto.file() opens; for the compiler and the type checker,
 // as --descriptor_set) or null,
 // then {type: "line", line} for each line typed, and {type: "complete", id,
-// text, cursor} for Tab, answered with {type: "completions", id, from, to,
+// text, cursor, at?} for Tab (at: in an earlier input being edited, {num,
+// lines}), answered with {type: "completions", id, from, to,
 // items: [{name, detail}]} (Session.complete). To the page:
 // {type: "restored", count, error} after restoring the journal (error:
 // null, or why the session couldn't be restored), {type: "ready"},
@@ -118,7 +119,7 @@ onmessage = ({ data: m }) => {
     busy = busy.then(async () => {
       let r = { from: m.cursor, to: m.cursor, items: [] };
       try {
-        if (session) r = await session.complete(m.text, m.cursor);
+        if (session) r = await session.complete(m.text, m.cursor, m.at ?? null);
       } catch {}
       post({ type: "completions", id: m.id, ...r });
     });

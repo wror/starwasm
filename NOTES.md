@@ -382,7 +382,10 @@ compiler as compiler.wasm. Differences from the terminal REPL:
 - Earlier inputs can be edited (a definition, say, which retyping can't
   change in the default dialect): clicking an input's lines, or `.edit N`,
   opens it in a text box in its place (Enter indents as "..." lines do,
-  Ctrl/Shift-Enter runs, Esc cancels). Session.edit(num, src) in
+  Tab completes as in the input field, Shift-Tab dedents, Ctrl/Shift-Enter
+  runs, Esc cancels). Its completions come from the session before that
+  input, with the box's lines above the cursor's as the block it is in
+  (Session.complete's `at`: {num, lines}). Session.edit(num, src) in
   host/repl_core.mjs replaces input num with src (an empty src removes
   it), trying the same forms as a new input (Session.candidates/attempt,
   shared with submit), and replays the session with the inputs after it
