@@ -30,8 +30,8 @@ a sale:
 last : order.item
 print("last", last)
 
-# an error gives a None: the member isn't applied (one member, id 1, its
-# fields computed in order: share reads the previous qty)
+# an error gives a None: the member isn't applied (one member, id 1; share
+# reads qty as just computed, so the update with rate 4 divides by zero)
 rate : 1
 a line:
     id: 1

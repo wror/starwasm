@@ -705,6 +705,8 @@ def transform(cg, mc):
                     _err(main, spread, "reactive variable " + name + " is a split (name : *list), which needs contagious None (not --nocontagiousnone)")
                 if redefined.get(name, False):
                     _err(main, posn, "reactive variable " + name + " is a split (name : *list): it can't be redefined")
+            if s["value"].get("block", False):
+                _field_order(main, s["value"], name)  # (before reads are rewritten)
             if s["value"].get("block", False) and on == None:
                 _field_deps(s["value"], name, cx["reactive"])  # (before reads are rewritten)
             merged = None if relation or cond != None or on != None or spread != None else _merge_operands(s["value"], name, cx["reactive"], relations)
@@ -959,6 +961,27 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             elif not defined.get(tr["id"], False):
                 _err(main, tr["pos"], "reactive variable " + tr["id"] + " used before its definition")
     lone_head = {tr["id"]: True for tr in head if not relations.get(tr["id"], False)} if head != None else {}
+    # fields computed in dependency order (_field_order); a field that
+    # reads a joined relation also after the fields its join's condition
+    # reads (the member so far)
+    heads0 = [tr["id"] for tr in head] if head != None else []
+    extra = {}
+    for c in s.get("match", []):
+        uses = []
+        free_names(c, {}, uses)
+        mentioned = [u["id"] for u in uses if u["id"] != name and cx["reactive"].get(u["id"]) != None]
+        rels = {n: True for n in mentioned if n not in heads0 and relations.get(n, False)}
+        if [n for n in mentioned if n in heads0] or len(rels) != 1:
+            continue  # (a selection, or an error reported below)
+        cf = _self_fields(c, name) or []
+        for a in s["value"]["args"]:
+            if a["name"] == None:
+                continue
+            fu = []
+            free_names(a["value"], {}, fu)
+            if [u for u in fu if rels.get(u["id"], False)]:
+                extra[a["name"]] = extra.get(a["name"], []) + cf
+    _field_order(main, s["value"], name, extra)
     _field_deps(s["value"], name, cx["reactive"])  # (nested blocks' partial updates, before reads are rewritten)
     _defines(s["value"], name)  # (where values come from: ext/none.star)
     fname = "%r." + str(nthunks)
@@ -966,7 +989,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     any_self = False
     reads = []  # what the block's plain fields read
     others = []  # what else is read: fields' triggers, cond
-    for a in s["value"]["args"]:
+    for a in _in_order(s["value"]):
         f = a["name"]
         trig = a.get("on")
         tmap = dict(lone_head)
@@ -1100,18 +1123,18 @@ def _field_deps(block, self, reactive, top = True):
     """Mark each field of struct block `block` (of variable self) with the
     reactive variables it reads ("%deps", self excluded); nested blocks'
     fields too. (The block's implicit id isn't one of its fields here.)
-    And in the block itself (top), each field with the block's fields
-    before it that it reads ("%sdeps": `self.f`, or f by name)."""
-    before = []
+    And in the block itself (top), each field with the block's other
+    fields that it reads ("%sdeps": `self.f`, or f by name), which are
+    computed before it (_field_order)."""
+    names = [a["name"] for a in block["args"] if a["name"] != None]
     for a in block["args"]:
         if a["name"] == None or a["name"] == "id":
             continue
         v = a["value"]
         if top:
             sd = []
-            _earlier_fields(v, self, before, sd)
+            _fields_read(v, self, [n for n in names if n != a["name"]], sd)
             a["%sdeps"] = sd
-            before.append(a["name"])
         if v.get("block", False):
             _field_deps(v, self, reactive, False)
             continue
@@ -1124,7 +1147,7 @@ def _field_deps(block, self, reactive, top = True):
                 deps.append(n)
         a["%deps"] = deps
 
-def _earlier_fields(x, self, fields, out):
+def _fields_read(x, self, fields, out):
     """Append to out the names in fields that AST x reads as self.f."""
     t = type(x)
     if t == "dict":
@@ -1132,21 +1155,93 @@ def _earlier_fields(x, self, fields, out):
             out.append(x["name"])
         for k, v in x.items():
             if k != "pos":
-                _earlier_fields(v, self, fields, out)
+                _fields_read(v, self, fields, out)
     elif t == "list" or t == "tuple":
         for v in x:
-            _earlier_fields(v, self, fields, out)
+            _fields_read(v, self, fields, out)
+
+def _field_order(main, block, self, extra = {}):
+    """Record as block["%order"] the order in which the fields of struct
+    block `block` (of variable self) are computed (_so_far and _rel_def
+    follow it): each after the fields of the block it reads
+    (`self.f`, or f by name, which resolve_fields made `self.f`) and
+    those in extra[f] (a join's: see _rel_def), else in source order. Fields
+    reading each other (a cycle) are an error: a field reads its own
+    previous value, but every other field as computed in this update.
+    The exception, as at top level: a field with triggers of its own
+    (`f on t: ...`, in a relation with triggers) reads a field after it
+    in the block as it was before the update, so that one comes after
+    it. Only the block's own fields are ordered; a nested block's fields
+    are computed in order."""
+    names = []
+    reads = {}
+    where = {}
+    for a in block["args"]:
+        f = a["name"]
+        if f == None or f in reads:
+            continue
+        names.append(f)
+        r = _self_fields(a["value"], self) or []
+        reads[f] = [g for g in r + extra.get(f, []) if g != f]
+        where[f] = a["pos"]
+    for f in names:
+        reads[f] = [g for g in reads[f] if g in reads]
+    for a in block["args"]:
+        f = a["name"]
+        if f != None and a.get("on") != None:
+            # (its forward references: those fields come after it)
+            later = names[names.index(f) + 1:]
+            for g in [g for g in reads[f] if g in later]:
+                reads[f].remove(g)
+                if f not in reads[g]:
+                    reads[g].append(f)
+    order = []
+    done = {}
+    for _ in names:
+        pick = None
+        for f in names:
+            if not done.get(f, False) and not [g for g in reads[f] if not done.get(g, False)]:
+                pick = f
+                break
+        if pick == None:
+            # a cycle: from a field left, follow what it reads until one repeats
+            f = [f for f in names if not done.get(f, False)][0]
+            path = [f]
+            for _ in range(len(names) + 1):
+                g = [g for g in reads[f] if not done.get(g, False)][0]
+                if g in path:
+                    path = path[path.index(g):] + [g]
+                    break
+                path.append(g)
+                f = g
+            _err(main, where[path[0]], "fields of " + self + " read each other: " + " -> ".join([self + "." + g for g in path]) +
+                                       " (a field reads the other fields as computed in this update, so they can't form a cycle;" +
+                                       " only its own previous value)")
+        order.append(pick)
+        done[pick] = True
+    block["%order"] = order
+
+def _in_order(block):
+    """block's args in the order its fields are computed (_field_order):
+    any unnamed ones first, fields not ordered (the implicit id) last."""
+    order = block.get("%order")
+    if order == None:
+        return block["args"]
+    idx = {f: i for i, f in enumerate(order)}
+    return sorted(block["args"], key = lambda a: -1 if a["name"] == None else idx.get(a["name"], len(order)))
 
 def _so_far(block, name):
     """block, a lone struct block that reads itself, computed field by
-    field: each field's value is recorded as it is computed (_r_put), so
-    that the fields after it read it (_r_lone_self); the first starts
+    field in dependency order (_field_order): each field's value is
+    recorded as it is computed (_r_put), so that the fields computed
+    after it read it (_r_lone_self); the first starts
     the computation (_r_begin). Every field, id too (explicit, or the
     implicit one added already): one computed before the start would
     read what the last computation left."""
     posn = block["pos"]
     names = [a["name"] for a in block["args"] if a["name"] != None]
     tup = {"kind": "tuple", "pos": posn, "elems": [_str(f, posn) for f in names]}
+    block["args"] = _in_order(block)  # (keyword arguments: the struct is the same)
     first = True
     for a in block["args"]:
         if a["name"] == None:
@@ -2288,12 +2383,13 @@ def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, 
     (None for a new one); tid: the key its reads of other relations
     follow (_r_read), None for a new member made without one; fired: the
     triggers that fired for it (the others read as if they hadn't). Fields
-    are computed in order, each reading name (the self-reference) as the
-    member so far: its fields computed already, the others as they were
-    (for a new member, the identity). A field with triggers is computed
+    are computed in the order fields gives (dependency order: see
+    _field_order), each reading name (the self-reference) as the member
+    so far: its fields computed already, the others as they were (for a
+    new member, the identity). A field with triggers is computed
     only if one fired, and keeps its value if its value is "no event" (a
     new member's: unfired); any other field, if it is new, if something it
-    reads changed (one of the member's fields computed before it, too), or
+    reads changed (one of the member's fields that it reads, too), or
     if it reads nothing that says (a constant, its own previous value).
     Returns (the member, whether it is kept: its field del, a bool, isn't
     True; it isn't one of its fields), or None if it has a None it may

@@ -161,8 +161,7 @@ standard input.
   Partial updates: when an update recomputes a struct block (lone or a
   relation's), a field that reads other reactive variables is recomputed
   only if one of them changed in this update (directly or through others),
-  or a field of the block before it that it reads (`x.f`, or f by name)
-  changed; else it keeps its value from the previous one (for a relation,
+  or a field of the block that it reads (`x.f`, or f by name) changed; else it keeps its value from the previous one (for a relation,
   the member being replaced). So `executed: order.executed + (fill.qty ?? 0)`
   adds a fill once, when the fill arrives, and not again when the order's
   request changes. A field that reads no other reactive variable (a
@@ -173,14 +172,24 @@ standard input.
   redefinition and an assignment on standard input compute every field.)
   Code: reactive.star (`_field_deps`, `_partial`; at run time `_r_fresh`,
   `_r_fresh_self`, `_r_sub`); test: tests/extensions/reactive_partial.star.
-  The block so far: a block's fields are computed in order, and in it the
-  variable itself (`x.f`, or f by name) is the block so far: the fields
-  before the one being computed as just computed, the others (itself and
-  those after it) as they were (the first time, the identity). So
-  `acked: pending == report.id` then `qty: request.qty if acked else 0`
-  reads the acked just computed. (For a relation, the member so far, the
-  same way.) Code: reactive.star (`_so_far`; at run time `_r_begin`,
-  `_r_put`, `_r_lone_self`); test: tests/extensions/reactive_fields_sofar.star.
+  The block so far: a block's fields are computed in dependency order:
+  each after the fields of the block it reads (`x.f`, or f by name),
+  wherever they are written, and otherwise in source order. In it the
+  variable itself is the block so far: the fields computed already as
+  just computed, the others (the field being computed among them) as
+  they were (the first time, the identity). So a field reads every
+  other field as computed in this update, and only itself as it was:
+  `qty: request.qty if acked else 0` reads the acked just computed,
+  whether `acked: pending == report.id` comes before it or after.
+  Fields that read each other (`a: b + 1`, `b: a + 1`) are an error
+  ("fields of x read each other: x.a -> x.b -> x.a"), as a cycle of
+  reactive variables would be. Only a block's own fields are ordered:
+  a nested block's are computed in order, and it comes after every
+  field of the enclosing block that any of its fields read. (For a
+  relation, the member so far, the same way.) Code: reactive.star
+  (`_field_order`, `_so_far`; at run time `_r_begin`, `_r_put`,
+  `_r_lone_self`); tests: tests/extensions/reactive_fields_sofar.star,
+  reactive_fields_order.star, reactive_fields_order_err_cycle.star.
   Fields by name: in a block, a field of the block can be read without
   the variable's name: `bar: bar + other.bar` in `a foo:` is
   `bar: foo.bar + other.bar`, the self-reference (so the field computed
@@ -313,7 +322,8 @@ standard input.
     relation chooses which of its members the definition reads, instead
     of keys (a join): the last one the condition holds of, that relation
     reading as each of its members in turn and the relation defined as
-    its member so far (so put the fields a join reads first). A
+    its member so far (so a field that reads the joined relation is
+    computed after the fields the condition reads). A
     selection's condition can read a joined relation (`sale.minprice <
     price.amount`, with `price.sku == stock.sku`): it is matched to the
     candidate member. A condition about nothing, or about two triggers, is
@@ -346,18 +356,21 @@ standard input.
     member with the same value of it (a new member if there is none).
     Only failing both does y's `id` match x's
     (tests/extensions/reactive_relation_shared.star).
-  - Members are computed field by field, in order. In the block, the
-    relation's name is the member being computed (a self-reference): its
-    fields computed so far in this update, the others as they were (for a
-    new member, the identity). A field that reads nothing else (a
-    constant, `zombie.pos in HOLES`, its own previous value) is recomputed
+  - Members are computed field by field, in dependency order, as a lone
+    block is (above). In the block, the relation's name is the member
+    being computed (a self-reference): its fields computed so far in this
+    update, the others as they were (for a new member, the identity). A
+    field with triggers of its own (`f on t: ...`) reads a field written
+    after it as it was before the update, as a definition with triggers
+    reads a later variable, so that field is computed after it. A field
+    that reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
     whenever its member is; another, when something it reads changed (a
-    field of the member computed before it included); a new member's,
+    field of the member that it reads included); a new member's,
     always. (A nested block's fields each so.)
   - Deleting members: a field named `del` (a reserved word anywhere
     else) says whether to delete the member. It is computed as the other
-    fields are, in order (so after those above it, which it may read as
-    `name.field`), and must be a bool: True deletes the member, False
+    fields are (after the fields it reads as `name.field`), and must be a
+    bool: True deletes the member, False
     keeps it, and anything else fails the update ("x.del is an int, not a
     bool"); one that isn't computed (a field with triggers that haven't
     fired) keeps it. A deleted member takes with it the members of
