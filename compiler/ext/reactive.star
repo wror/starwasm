@@ -2355,6 +2355,43 @@ def _r_function(v, path, seen):
     can't be in a reactive variable's value: it has no literal form, so it
     couldn't be kept in a snapshot. The type checker rejects what would
     put one there: typecheck/unify.star, data_pred.)"""
+    if not _r_has_function(v, 0):
+        return None  # (the usual case: no path is written)
+    return _r_function_at(v, path, seen)
+
+def _r_has_function(v, depth):
+    """Does v hold a function (_r_function)? Without writing paths, or
+    keeping identities: a value nested deeper than 100 (perhaps one that
+    holds itself) answers True, for _r_function_at to walk carefully."""
+    if depth > 100:
+        return True
+    t = type(v)
+    if t == "function" or t == "builtin_function_or_method":
+        for mark in _r_marks().values():
+            if v == mark:
+                return False
+        return True
+    if t == "list" or t == "tuple" or t == "set":
+        for x in v:
+            if type(x) not in _R_LEAF and _r_has_function(x, depth + 1):
+                return True
+    elif t == "dict":
+        for k, x in v.items():
+            if type(k) not in _R_LEAF and _r_has_function(k, depth + 1):
+                return True
+            if type(x) not in _R_LEAF and _r_has_function(x, depth + 1):
+                return True
+    elif t == "struct":
+        for f in dir(v):
+            x = getattr(v, f)
+            if type(x) not in _R_LEAF and _r_has_function(x, depth + 1):
+                return True
+    return False
+
+_R_LEAF = {"int": True, "string": True, "bool": True, "NoneType": True, "float": True, "bytes": True}
+
+def _r_function_at(v, path, seen):
+    """_r_function's walk, writing the path: run only when there is one."""
     t = type(v)
     if t == "function" or t == "builtin_function_or_method":
         for mark in _r_marks().values():
@@ -2368,22 +2405,22 @@ def _r_function(v, path, seen):
         seen[id] = True
     if t == "list" or t == "tuple":
         for i, x in enumerate(v):
-            found = _r_function(x, path + "[" + str(i) + "]", seen)
+            found = _r_function_at(x, path + "[" + str(i) + "]", seen)
             if found != None:
                 return found
     elif t == "dict":
         for k, x in v.items():
-            found = _r_function(k, path + "[" + repr(k) + "]", seen) or _r_function(x, path + "[" + repr(k) + "]", seen)
+            found = _r_function_at(k, path + "[" + repr(k) + "]", seen) or _r_function_at(x, path + "[" + repr(k) + "]", seen)
             if found != None:
                 return found
     elif t == "set":
         for x in v:
-            found = _r_function(x, path + "[" + repr(x) + "]", seen)
+            found = _r_function_at(x, path + "[" + repr(x) + "]", seen)
             if found != None:
                 return found
     elif t == "struct":
         for f in dir(v):
-            found = _r_function(getattr(v, f), path + "." + f if path else f, seen)
+            found = _r_function_at(getattr(v, f), path + "." + f if path else f, seen)
             if found != None:
                 return found
     return None
