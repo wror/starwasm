@@ -63,8 +63,12 @@
 //   default, or `.check on`) an input with type errors is reported and not
 //   run. The checker (typecheck/main.star) is compiled when first needed,
 //   and cached like any program.
-// - Commands: .help .history .type .types .check .reset .quit (or end of
-//   input).
+// - .snapshot replaces the updates at the end of the session (back to the
+//   last input of code) with the state they leave, so that replays no
+//   longer run them (Session.snapshot): it is taken in a worker
+//   (host/repl_apart.mjs) while the REPL goes on.
+// - Commands: .help .history .type .types .check .snapshot .reset .quit
+//   (or end of input).
 //
 // The session itself is host/repl_core.mjs, shared with the browser REPL
 // (web/); this file is its terminal, files and worker threads.
@@ -170,6 +174,20 @@ function startProgram(bytes, queue) {
   };
 }
 
+// Run compiled session bytes apart, in a worker (host/repl_apart.mjs): for
+// .snapshot (Session.snapshot), which mustn't hold up the inputs typed
+// meanwhile.
+function runDetached(bytes, queue) {
+  return new Promise((resolve) => {
+    const worker = new Worker(new URL("./repl_apart.mjs", import.meta.url), {
+      workerData: { bytes, queue },
+      resourceLimits: { stackSizeMb: 256 },
+    });
+    worker.on("message", resolve);
+    worker.on("error", (e) => resolve({ status: 3, stdout: "", err: `${e.stack || e}\n` }));
+  });
+}
+
 const session = new Session({
   compiler,
   dialectFlags,
@@ -181,6 +199,7 @@ const session = new Session({
   out: say,
   err: (t) => process.stderr.write(t),
   startProgram,
+  runDetached,
   // the type checker, compiled by the compiler the REPL uses
   checker: () => loadModule(compileStar(fileURLToPath(new URL("../typecheck/main.star", import.meta.url)), ["--recursion"],
     otherArgs[0] !== undefined ? readFileSync(compilerPath) : null)),
@@ -253,6 +272,7 @@ if (interactive) {
 rl.on("close", () => {
   busy = busy.then(async () => {
     await session.finish();
+    await session.snapshots; // (what they say is shown)
     if (interactive) say("\n");
     process.exit(0);
   });

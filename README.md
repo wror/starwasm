@@ -41,6 +41,6 @@ Here's the summary of language features on top of starlark:
 * basic templating and a simple web framework
 
 The web repl has amenities:
-* local storage for replay-based persistence
+* local storage for replay-based persistence, with `.snapshot` to keep the state instead of the updates
 * tab completion
 * editing any line

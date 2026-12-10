@@ -82,6 +82,7 @@ tests/compile_errors.sh || fail=1
 # with GlobalReassign off (the default) and on.
 tests/extensions.sh || fail=1
 tests/journal.sh || fail=1
+tests/snapshot.sh || fail=1
 # The template language (template/) and the web server on it (serve/).
 template/test.sh || fail=1
 tests/serve.sh || fail=1
@@ -215,6 +216,12 @@ if node tests/repl/edit.mjs out/stage2.wasm > /dev/null; then
   echo "repl edit: ok"
 else
   echo "repl edit: FAILED"; fail=1
+fi
+# .snapshot in the REPL (Session.snapshot), with a live program and replayed.
+if node tests/repl/snapshot.mjs out/stage2.wasm > out/repl_snapshot.out 2>&1; then
+  echo "repl snapshot: ok"
+else
+  cat out/repl_snapshot.out; echo "repl snapshot: FAILED"; fail=1
 fi
 # The type errors that the browser REPL marks (Session.diagnose).
 if node tests/repl/diagnose.mjs out/stage2.wasm > /dev/null; then

@@ -35,12 +35,18 @@
 // with {type: "edited", num, ok, error, transcript} (transcript: the
 // session's inputs, each with what it printed, to redraw the screen with).
 //
+// .snapshot (Session.snapshot) runs the session's program in a worker of
+// this worker's (snapshot_worker.js), with a copy of the files; the
+// session's journal, with the snapshot in place of the updates it holds,
+// is then sent to be saved ({type: "journal"}), and what it says
+// ({type: "out" | "err"}) comes whenever it is done.
+//
 // Files live in memory: read_file/write_file and load() see the files
 // written in this session (the session file itself is session.star).
 // A session with reactive variables is replayed on each update (no
 // program is kept alive waiting for input, which would need
 // SharedArrayBuffer and so cross-origin isolation).
-import { helpText, Session } from "./host/repl_core.mjs";
+import { helpText, runApart, Session } from "./host/repl_core.mjs";
 
 let session = null;
 const files = new Map();
@@ -85,6 +91,28 @@ async function init(flags, journal, schema) {
       return f;
     },
     writeFile: (p, data) => files.set(p.replace(/^\.\//, ""), data.slice()),
+    // .snapshot: the session's program runs in a worker of its own
+    // (snapshot_worker.js), so that the lines typed meanwhile run
+    // meanwhile; where a worker can't start one, here (runApart)
+    runDetached(bytes, queue) {
+      let worker;
+      try {
+        worker = new Worker(new URL("snapshot_worker.js", import.meta.url), { type: "module" });
+      } catch {
+        return runApart(bytes, queue, (p) => session.readFile(p));
+      }
+      return new Promise((resolve) => {
+        worker.onmessage = ({ data }) => {
+          worker.terminate();
+          resolve(data);
+        };
+        worker.onerror = (e) => {
+          worker.terminate();
+          resolve({ status: 3, stdout: "", err: `${e.message || "the snapshot's worker failed"}\n` });
+        };
+        worker.postMessage({ bytes, queue, files: new Map(files) });
+      });
+    },
     out: (text) => text && post({ type: "out", text }),
     err: (text) => text && post({ type: "err", text }),
     // the type checker (typecheck/main.star compiled), when first needed

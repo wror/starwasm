@@ -69,6 +69,29 @@ as in Python.
   only its own variables (CPython inlines comprehensions only inside
   functions; starwasm treats both alike).
 
+## unrepr()
+
+`unrepr(s)` is the value whose `repr()` is s: `unrepr(repr(v)) == v`, of
+the same type and with the same repr, for every value repr writes as a
+literal. Python has no such builtin (`ast.literal_eval` comes close).
+
+- Values: None, True, False; ints (any size, with a sign); floats as
+  repr writes them, `+inf`, `-inf` and `nan` included; strings and bytes
+  with repr's escapes (`\n`, `\t`, `\"`, `\\`, `\xNN`, `\uXXXX`,
+  `\UXXXXXXXX`, and octal; `\xNN` in a string is that byte, as repr
+  writes a string that isn't valid UTF-8), in double or single quotes;
+  lists, tuples (`(x,)` for one element), dicts, `set([...])`,
+  `struct(name = value, ...)` and `range(...)`. Spaces between tokens and
+  a trailing comma are allowed.
+- What repr writes as `<...>` (functions, builtins, methods) has no
+  literal form: an error, as is anything else that isn't such a value
+  ("Error in unrepr: unrepr: ... (at offset N)").
+- What it makes is new and not frozen, whatever the value repr was of.
+- Code: `unrepr` in lib/prelude.star (Starlark). Type: `(str) -> Any`
+  (typecheck/builtins.star). The snapshots of reactive programs are read
+  back with it (below). Tests: tests/extensions/unrepr.star,
+  unrepr_err.star.
+
 ## Reactive variables
 
     load("shapes.star", "area")
@@ -1054,6 +1077,50 @@ standard input.
   and the program stops (an internal error, exit status 3) without
   applying it. Programs without reactive variables never open FILE. Code:
   `journaled` in host/run.mjs; test: tests/journal.sh.
+- Snapshots: a line `.snapshot` on standard input (not an update: it isn't
+  journaled, nor counted in `<stdin>` line numbers) records the
+  program's state in FILE.snapshot, and the journal goes on from there:
+  a restart restores the snapshot, then replays the lines after it, so
+  it doesn't replay (nor print again) what came before. `.snapshot` may
+  be given any number of times; each replaces the snapshot before it.
+  - It doesn't hold up the updates: the journal so far is renamed to a
+    segment, FILE.<n>, a new FILE takes the lines after it, and a worker
+    thread runs the program's module again, apart (its output dropped,
+    and no files written), on the old snapshot and the segments up to n,
+    then asks it for its state, writes that to FILE.snapshot.tmp, renames
+    it to FILE.snapshot and removes those segments. Meanwhile the program
+    goes on reading and applying lines; snapshots asked for meanwhile are
+    taken in turn. When standard input ends, the program waits for the
+    snapshots asked for. A snapshot that fails is reported on stderr
+    ("run.mjs: snapshot of FILE failed: ..."), and its segments stay.
+  - On start: FILE.snapshot's state, then the segments it doesn't hold
+    (left by a crash before a snapshot was written), in order, then
+    FILE. FILE.snapshot's first line, `starwasm snapshot 1 <n>`, says
+    which segments it holds: one it holds that a crash left behind is
+    ignored, and removed. So each step can be cut short, and the state is
+    the same as with one run on all the input, never restarted, and as
+    with a restart replaying the whole journal (tests/snapshot.sh checks
+    the three).
+  - The state: the program prints it, and restores it, on commands from
+    the host, lines that start with a NUL byte (the host never passes on
+    such a line of standard input: it is dropped, with a message):
+    `\0dump` prints `\0snapshot ` and the state, `\0restore <state>` puts
+    it back (`_r_command` in compiler/ext/reactive.star, "snapshots"). The
+    state is `repr` of a dict: the reactive values (every variable, each
+    relation's members and their hidden fields), the number of input lines
+    read so far (positions count them), and what repr doesn't write: the
+    provenance of each None in the values (a path to it and its trace),
+    which lists, dicts and sets are frozen, and where the runtime's own
+    marks are (a relation with no member yet). It is read back with
+    `unrepr` (above). The rest of the runtime's state is the top level's,
+    run again on a restart, or set afresh by each update. A value with no
+    literal form (a function) can't be in a snapshot: it fails. A
+    snapshot with a reactive variable the program doesn't have (the
+    program has changed) fails the restart; a variable the snapshot
+    doesn't have keeps its value from startup.
+  - Without `--journal`, `.snapshot` is refused (a message on stderr).
+  Code: `journaled`, `snapshotter` and `takeSnapshot` in host/run.mjs;
+  test: tests/snapshot.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -1080,6 +1147,25 @@ standard input.
   literals change only when assigned, which isn't echoed. An expression
   typed at the prompt is evaluated once, like any other, even if it reads
   reactive variables (it can't be saved in `_`, though).
+- `.snapshot` in the REPL (terminal or browser) replaces the updates at the
+  end of the session, back to the last input of code, with the state they
+  leave (a snapshot, as above), so that a replay of the session doesn't
+  run them again, and the browser's localStorage keeps the snapshot
+  instead of them. The updates before an input of code stay: that input
+  saw the state they left (`c : b * 2` read b then), which a later
+  snapshot doesn't hold; a replay restores each snapshot at the sync point
+  where those updates were. The snapshot is taken apart, in another
+  thread (host/repl_apart.mjs; in the browser, web/snapshot_worker.js),
+  by a replay of the session up to there, while what is typed meanwhile
+  runs; it then takes the place of the updates (unless an input before it
+  was edited meanwhile, or .reset), each replacing any snapshot before it
+  there, and the REPL says so ("snapshot: 3 updates replaced by the state
+  after them"). Its place in the session is shown by .history
+  (`# <input 4> snapshot: the state after 3 updates`), and an input
+  before it can no longer be edited. Code: `Session.snapshot` in
+  host/repl_core.mjs; test: tests/repl/snapshot.mjs (the state, and what
+  later inputs print, the same with or without snapshots, before and
+  after a restore from the journal; with a live program and replayed).
 - Code: compiler/ext/reactive.star (hooks transform, imports, runtime,
   prelude; parser.star parses `name : expr` as a "reactive" statement). Nearly all of it is Starlark:
   - At compile time, on the AST: the checks above, then a rewrite of the

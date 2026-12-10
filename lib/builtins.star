@@ -1305,6 +1305,8 @@ def _intrinsics(m):
         i32(0),
     ])
     add_func(m, "rt_frozen", [("x", V)], [V], [call("rt_bool", op("i32.and", call("rt_flags", get("x")), i32(1)))])
+    # _freeze(x): deep-freeze x (as a module's values are once it has run); returns x
+    add_func(m, "rt_freeze_v", [("x", V)], [V], [call("rt_freeze", get("x")), get("x")])
     add_func(m, "rt_iterating", [("x", V)], [V], [call("rt_bool", op("i32.shr_u", call("rt_flags", get("x")), i32(1)))])
 
     # A loop over x starts (delta 2) or ends (-2): count it in x's flags,

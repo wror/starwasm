@@ -336,7 +336,10 @@ has warmed up the compiler.
 - Cost of replay: slow computations entered earlier rerun on every input.
   The incremental alternative (one small module per input, importing the
   runtime and earlier globals) would need separate compilation support.
-- Commands: .help .history .reset .quit (.edit N in the browser).
+- Commands: .help .history .snapshot .reset .quit (.edit N in the
+  browser). .snapshot replaces the updates of reactive variables at the
+  end of the session with the state they leave (EXTENSIONS.md, "Reactive
+  variables"), taken in a worker thread: replays get cheaper.
 
 ### In a browser
 
@@ -361,6 +364,9 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   with its error. .reset clears it and the screen; tabs share it (the
   last save wins).
   tests/repl/browser_mode.mjs checks that a restored session.in is the same.
+  After .snapshot, the journal holds the snapshot in place of the updates
+  it replaced (a nested worker, web/snapshot_worker.js, takes it, so the
+  page's worker goes on meanwhile).
 - Type errors are marked in red in what is typed, with the type
   checker's message (and its notes) shown when the pointer is on a mark.
   Session.diagnose(line) in host/repl_core.mjs runs the checker on the

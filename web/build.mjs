@@ -20,7 +20,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));
 // The site's files: published path -> contents.
 const files = new Map();
-for (const f of ["index.html", "repl.js", "repl_worker.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
+for (const f of ["index.html", "repl.js", "repl_worker.js", "snapshot_worker.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
 for (const f of ["wasmhost.mjs", "repl_core.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
 
 // The page's footer names the commit the site was built from: its
@@ -53,6 +53,8 @@ const refs = [ // [file, the reference in it, exactly]
   ["repl.js", 'new Worker("repl_worker.js"'],
   ["repl.js", 'from "./host/repl_core.mjs"'],
   ["repl_worker.js", 'from "./host/repl_core.mjs"'],
+  ["repl_worker.js", 'new URL("snapshot_worker.js"'],
+  ["snapshot_worker.js", 'from "./host/repl_core.mjs"'],
   ["repl_worker.js", 'fetch("compiler.wasm")'],
   ["repl_worker.js", 'fetch("typecheck.wasm")'],
   ["host/repl_core.mjs", 'from "./wasmhost.mjs"'],

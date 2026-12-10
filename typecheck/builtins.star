@@ -18,6 +18,7 @@ FUNCTIONS = """
 def len[X: Sized](x: X) -> int
 def str(x: Any) -> str
 def repr(x: Any) -> str
+def unrepr(s: str) -> Any
 def type(x: Any) -> str
 def bool(x: Any = ...) -> bool
 def int(x: Any, base: int = ...) -> int

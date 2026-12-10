@@ -11,7 +11,8 @@ PRELUDE = r'''# lib/prelude.star - builtins and methods written in Starlark.
 # - It may call primitives that only it can see (see PRELUDE_INTRINSICS in
 #   compiler/codegen.star): _error(msg) fails as the builtin being called
 #   ("Error in split: ..."), _error_plain(msg) fails plainly, _find and _rfind
-#   search a string, _bytes_to_str builds one, _frozen tests the flag,
+#   search a string, _bytes_to_str builds one, _frozen tests the flag
+#   (_freeze sets it, deeply),
 #   _iterating whether a loop is going over the value,
 #   _set_new/_set_dict make a set and expose its element dict, _unhashable
 #   names what makes a value unhashable (or None), _to_bytes makes bytes,
@@ -359,6 +360,255 @@ def bytes(x):
         if v < 0 or v > 255:
             _error("bytes: at index " + str(i) + ", " + str(v) + " out of range (want value in unsigned 8-bit range)")
     return _to_bytes(x)
+
+# ---------------------------------------------------------------- unrepr
+
+# unrepr(s): the value whose repr() is s, for values that repr writes as
+# a literal: None, bools, ints, floats (+inf, -inf, nan too), strings and
+# bytes (with repr's escapes: \xNN in a string is that byte, as repr
+# writes a string that isn't valid UTF-8), lists, tuples, dicts,
+# set([...]), struct(name = value, ...) and range(...). What repr writes
+# as <...> (functions, methods) has no literal form: an error. Spaces
+# between tokens are allowed; the containers made are new (not frozen).
+
+_UR_DIGITS = "0123456789"
+_UR_HEX = "0123456789abcdefABCDEF"
+_UR_NAME = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789"
+_UR_NUMBER = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.+-"
+_UR_ESCAPES = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\", "'": "'", "\"": "\""}
+_UR_CONSTS = {"None": None, "True": True, "False": False}
+
+def unrepr(s):
+    if type(s) != "string":
+        _error("unrepr: got " + type(s) + ", want string")
+    p = {"s": s, "i": 0}
+    v = _ur_value(p)
+    _ur_space(p)
+    if p["i"] < len(s):
+        _ur_fail(p, "unexpected " + repr(s[p["i"]]) + " after the value")
+    return v
+
+def _ur_fail(p, msg):
+    _error("unrepr: " + msg + " (at offset " + str(p["i"]) + ")")
+
+def _ur_space(p):
+    s = p["s"]
+    i = p["i"]
+    for _ in range(len(s)):
+        if i >= len(s) or s[i] not in " \t\n\r":
+            break
+        i += 1
+    p["i"] = i
+
+def _ur_peek(p):
+    _ur_space(p)
+    return p["s"][p["i"]] if p["i"] < len(p["s"]) else ""
+
+def _ur_expect(p, c):
+    if _ur_peek(p) != c:
+        _ur_fail(p, "want " + repr(c) + (" here" if p["i"] >= len(p["s"]) else ", got " + repr(p["s"][p["i"]])))
+    p["i"] += 1
+
+def _ur_items(p, close, item):
+    """item(p) for each item of a sequence ending with close, after commas
+    (a trailing one allowed); returns whether there was a comma at all."""
+    comma = False
+    for n in range(len(p["s"])):
+        if _ur_peek(p) == close:
+            break
+        if n > 0:
+            _ur_expect(p, ",")
+            comma = True
+            if _ur_peek(p) == close:
+                break
+        item(p)
+    _ur_expect(p, close)
+    return comma
+
+def _ur_value(p):
+    c = _ur_peek(p)
+    s = p["s"]
+    i = p["i"]
+    if c == "":
+        _ur_fail(p, "want a value here")
+    if c == "[":
+        p["i"] += 1
+        out = []
+        _ur_items(p, "]", lambda p: out.append(_ur_value(p)))
+        return out
+    if c == "(":
+        p["i"] += 1
+        out = []
+        comma = _ur_items(p, ")", lambda p: out.append(_ur_value(p)))
+        if len(out) == 1 and not comma:
+            p["i"] = i
+            _ur_fail(p, "a tuple of one value is written (x,)")
+        return tuple(out)
+    if c == "{":
+        p["i"] += 1
+        out = {}
+        _ur_items(p, "}", lambda p: _ur_entry(p, out))
+        return out
+    if c == "\"" or c == "'":
+        return _ur_string(p)
+    if c == "b" and i + 1 < len(s) and (s[i + 1] == "\"" or s[i + 1] == "'"):
+        p["i"] += 1
+        return _to_bytes(_ur_string(p).elem_ords())
+    if c in _UR_DIGITS or c == "-" or c == "+" or c == ".":
+        return _ur_number(p)
+    if c in _UR_NAME:
+        j = i
+        for _ in range(len(s)):
+            if j >= len(s) or s[j] not in _UR_NAME:
+                break
+            j += 1
+        name = s[i:j]
+        p["i"] = j
+        if name in _UR_CONSTS:
+            return _UR_CONSTS[name]
+        if name == "nan" or name == "inf":
+            return float(name)
+        if _ur_peek(p) == "(":
+            p["i"] += 1
+            if name == "set":
+                _ur_expect(p, "[")
+                out = []
+                _ur_items(p, "]", lambda p: out.append(_ur_value(p)))
+                _ur_expect(p, ")")
+                return set(out)
+            if name == "struct":
+                fields = {}
+                _ur_items(p, ")", lambda p: _ur_field(p, fields))
+                return struct(**fields)
+            if name == "range":
+                args = []
+                _ur_items(p, ")", lambda p: args.append(_ur_value(p)))
+                if not args or len(args) > 3 or [a for a in args if type(a) != "int"]:
+                    p["i"] = i
+                    _ur_fail(p, "range takes 1 to 3 ints")
+                return range(*args)
+        p["i"] = i
+        _ur_fail(p, "unexpected " + repr(name) + " (a value has no names but None, True, False, nan, inf, and set, struct, range calls)")
+    if c == "<":
+        j = s.find(">", i)
+        p["i"] = i
+        _ur_fail(p, repr(s[i:j + 1] if j >= 0 else s[i:]) + " has no literal form: repr wrote what can't be made again")
+    _ur_fail(p, "unexpected " + repr(c))
+
+def _ur_entry(p, out):
+    k = _ur_value(p)
+    _ur_expect(p, ":")
+    v = _ur_value(p)
+    if _unhashable(k) != None:
+        _ur_fail(p, "unhashable dict key: " + type(k))
+    out[k] = v
+
+def _ur_field(p, fields):
+    _ur_space(p)
+    s = p["s"]
+    i = p["i"]
+    j = i
+    for _ in range(len(s)):
+        if j >= len(s) or s[j] not in _UR_NAME:
+            break
+        j += 1
+    if j == i or s[i] in _UR_DIGITS:
+        _ur_fail(p, "want a field name (struct(name = value, ...))")
+    name = s[i:j]
+    if name in fields:
+        _ur_fail(p, "field " + name + " given twice")
+    p["i"] = j
+    _ur_expect(p, "=")
+    fields[name] = _ur_value(p)
+
+def _ur_number(p):
+    """An int or float as repr writes it, with an optional sign."""
+    s = p["s"]
+    start = p["i"]
+    i = start
+    for _ in range(len(s)):
+        if i >= len(s) or s[i] not in _UR_NUMBER:
+            break
+        if (s[i] == "+" or s[i] == "-") and i > start and s[i - 1] not in "eE":
+            break
+        i += 1
+    text = s[start:i]
+    p["i"] = i
+    digits = text[1:] if text[0] in "+-" else text
+    if digits == "":
+        p["i"] = start
+        _ur_fail(p, "want a number after " + repr(text))
+    if digits == "inf" or digits == "nan":
+        return float(text)
+    if [c for c in digits.elems() if c not in _UR_DIGITS] == []:
+        return int(text)
+    ok = digits[0] in _UR_DIGITS or digits[0] == "."
+    for c in digits.lower().elems():
+        if c not in "0123456789.e+-":
+            ok = False
+    if not ok:
+        p["i"] = start
+        _ur_fail(p, "invalid number " + repr(text))
+    return float(text)
+
+def _ur_string(p):
+    # A string literal as repr writes it (from its opening quote), as a
+    # string: its bytes, escapes as Starlark's (backslash x NN, or octal
+    # NNN: that byte).
+    s = p["s"]
+    q = s[p["i"]]
+    start = p["i"]
+    i = start + 1
+    parts = []
+    for _ in range(len(s)):
+        e = s.find("\\", i)
+        end = s.find(q, i)
+        if end < 0:
+            p["i"] = start
+            _ur_fail(p, "unterminated string")
+        if e < 0 or end < e:
+            parts.append(s[i:end])
+            p["i"] = end + 1
+            return "".join(parts)
+        parts.append(s[i:e])
+        c = s[e + 1] if e + 1 < len(s) else ""
+        if c in _UR_ESCAPES:
+            parts.append(_UR_ESCAPES[c])
+            i = e + 2
+        elif c == "x":
+            h = s[e + 2:e + 4]
+            if len(h) < 2 or [d for d in h.elems() if d not in _UR_HEX]:
+                p["i"] = e
+                _ur_fail(p, "invalid escape \\x" + h)
+            parts.append(_bytes_to_str([int(h, 16)]))
+            i = e + 4
+        elif c != "" and c in "01234567":
+            j = e + 1
+            for _ in range(3):
+                if j < len(s) and s[j] in "01234567" and j < e + 4:
+                    j += 1
+            n = int(s[e + 1:j], 8)
+            if n > 255:
+                p["i"] = e
+                _ur_fail(p, "octal escape value > 255: " + s[e:j])
+            parts.append(_bytes_to_str([n]))
+            i = j
+        elif c == "u" or c == "U":
+            k = 4 if c == "u" else 8
+            h = s[e + 2:e + 2 + k]
+            if len(h) < k or [d for d in h.elems() if d not in _UR_HEX]:
+                p["i"] = e
+                _ur_fail(p, "invalid escape \\" + c + h)
+            n = int(h, 16)
+            if n > 0x10FFFF or (n >= 0xD800 and n < 0xE000):
+                p["i"] = e
+                _ur_fail(p, "invalid Unicode code point \\" + c + h)
+            parts.append(chr(n))
+            i = e + 2 + k
+        else:
+            p["i"] = e
+            _ur_fail(p, "invalid escape \\" + c)
+    _ur_fail(p, "unterminated string")
 
 # ---------------------------------------------------------------- string search
 
