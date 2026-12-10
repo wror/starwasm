@@ -41,8 +41,11 @@ def needed_tiles(x, y):
 needed : needed_tiles(scroll.x, scroll.y)
 
 fetch:                        # requested so far, and what this scroll adds
-    have: sorted(set(fetch.have + needed))
-    new: [t for t in needed if t not in fetch.have]
+    # (one field computes both from the previous `have`, which it reads as
+    # its own previous value: another field would read the new one)
+    step: struct(have = sorted(set(fetch.step.have + needed)), new = [t for t in needed if t not in fetch.step.have])
+    have: step.have
+    new: step.new
 time : 0
 alarm : 1                     # wake at once: the first batch
 started on time: None if started else True   # (once)
