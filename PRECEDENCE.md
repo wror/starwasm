@@ -3,13 +3,12 @@
 Here are all the operators and punctuation supported by starwasm.
 
 Operators on higher lines bind more tightly than those on lower lines, when they are unambiguous.
-
-Starwasm forbids many cases where the precedence is ambiguous, see below.
+See below regarding what is considered ambiguous. Parentheses must be used to disambiguate.
 
 - `( )` `[ ]` `{ }` `.`
 - prefix operators: `-` `+` `~` `not`
 - `*` `&` `/` `//` `%` `<<` `>>`
-- `+` `-` `^` `|`
+- `+` `|` `-` `^`
 - `==` `!=` `<` `>` `<=` `>=` `in` `not in`
 - `and`
 - `or` `??`
