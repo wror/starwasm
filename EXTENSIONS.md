@@ -230,7 +230,10 @@ standard input.
   when compiling (an implicit relation, a global, a component's
   parameter, `x : f(y)`) is an error unless the line lists its fields:
   then it is substituted like any other (`*f in clordid, quantity:
-  replace.f if ... else new.f`, with new an implicit relation). In a
+  replace.f if ... else new.f`, with new an implicit relation). Under
+  bin/starserve, an implicit relation that the templates' forms post to
+  has known fields, the forms' (and `id`, `time`): see "Serving reactive
+  programs". In a
   REPL session, a variable defined only in a later input isn't known
   yet: an implicit relation, if the block is a relation's. Other errors:
   a line that reads no variable defined by a struct block and lists no
@@ -788,7 +791,12 @@ standard input.
       total on click, price: (click and (count * 100)) ?? price
 
   - In expr, a trigger that didn't fire in the update reads as None (its
-    provenance: `("absent", t, file, line, col)`). If expr is None only
+    provenance: `("absent", t, file, line, col)`). So does a relation
+    trigger, in a member made or recomputed for another trigger's event
+    (and in the member's own `id`, which picks it), rather than its member
+    with the key: `a payment on card, bank:` with `*field: card.field ??
+    bank.field` takes the fields of whichever fired (test:
+    tests/extensions/reactive_on_relations.star). If expr is None only
     because of that, x keeps its value and doesn't count as changed; in a
     struct block, each field that is keeps its previous value (a field
     with none yet, whose trigger hasn't fired, is None). So `total` above
@@ -2259,7 +2267,7 @@ reads no other becomes a line of the program's standard input.
   the fields, `time`; a field read that no form sends is an error:
   "struct has no field 'note'; it has 'id', 'symbol', 'qty', 'price',
   'time'"; so is a read of a field that a member may lack other than
-  before a `??`, which would make the update fail: "payment_request.iban
+  before a `??`, which would make the update fail: "order_request.price
   is read other than before a ??, but a member may not have it"), and
   checks what a form sends to a source the program
   defines against it ("what form field qty sends to fill.qty: expected
@@ -2267,10 +2275,26 @@ reads no other becomes a line of the program's standard input.
   int fits a float). (typecheck/main.star takes the files instead:
   `--form=FILE`, one for each.) Code: template.star's `form_fields` and
   `form_types` (the HTML), serve.star's `analyze` and `_post`,
-  typecheck/infer.star's `_form_inputs` and `_form_outputs`. Example:
-  examples/payment/, one relation made by either of two forms (card.html,
-  bank.html), which the page chooses between by a reactive variable,
-  `<div $if="method" $else="card.html bank.html"/>`. Tests:
+  typecheck/infer.star's `_form_inputs` and `_form_outputs`.
+- Field templates over forms: the fields of an implicit relation that
+  forms post to are known (the forms', `id` and `time`), so a field
+  template can read it without listing them (see "Field templates"):
+
+      a payment on card, bank:                  # card.html posts to /card, bank.html to /bank
+          id: ("card-%d" % card.id) ?? ("bank-%d" % bank.id)
+          *field: card.field ?? bank.field      # amount, time: what both forms send
+          account: card.number ?? bank.iban
+
+  starserve lists them in its copy of the program (`*field in amount,
+  time:`), and the type checker (`--forms`) expands the template the same
+  way. The relation that didn't fire reads as None ("Triggers"); the
+  payment has its own `id`, as card's and bank's both count from 1 (a
+  key from the trigger would make bank 1 replace card 1). Example:
+  examples/payment/, whose page shows one form or the other by a
+  reactive variable, `<div $if="method" $else="card.html bank.html"/>`.
+  Code: ext/field_template.star (`known`, `listed`), serve.star
+  (`_list_template_fields`), typecheck/infer.star (`_form_fields`).
+  Tests: tests/types/forms_template.star,
   tests/serve/forms/ (in tests/serve.sh), tests/types/forms.star,
   err_forms.star.
 - Lost updates: a form field `<relation>.<field>` (say a hidden `<input

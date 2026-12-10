@@ -10,7 +10,8 @@
 # name (a self-reference). The names are the fields that every reactive
 # variable the line reads as `x.f` has (x defined by a struct block, or
 # by struct(...) with named arguments, so its fields are known when
-# compiling), except id, del and the fields the block defines itself
+# compiling; or an implicit relation whose fields bin/starserve's forms
+# say: known), except id, del and the fields the block defines itself
 # (which win); or those listed, `*f in quantity, price: value`. So with
 # replace's fields clordid, quantity, acked and new's clordid, quantity,
 # side, the line above is
@@ -25,11 +26,16 @@
 
 load("../resolve.star", "free_names")
 
-def expand_field_templates(stmts):
+def expand_field_templates(stmts, known = {}, listed = None):
     """Expand the field templates of the struct blocks in stmts (and in
-    defs' bodies) in place. Returns the errors, as [(pos, message)]."""
+    defs' bodies) in place. Returns the errors, as [(pos, message)].
+    known: name -> its fields, for names the module doesn't define (an
+    implicit relation that bin/starserve's forms post to: their fields,
+    serve/serve.star). listed (a list, optional): gets (varpos, var,
+    names) for each template without a list of fields that read such a
+    name, the fields it was expanded to."""
     errors = []
-    _expand_scope(stmts, {}, errors)
+    _expand_scope(stmts, {}, errors, known, listed)
     return errors
 
 def _known_fields(s):
@@ -56,7 +62,7 @@ def _has_templates(v):
             return True
     return False
 
-def _expand_scope(stmts, outer, errors):
+def _expand_scope(stmts, outer, errors, known, listed):
     """outer: name -> its reactive definition, in an enclosing scope (the
     module's, for a component's body)."""
     defs = dict(outer)
@@ -73,7 +79,7 @@ def _expand_scope(stmts, outer, errors):
             if [n for n in _sources_of(s["value"]) if n != s["name"] and defs.get(n) != None and _has_templates(defs[n]["value"])]:
                 waiting.append(s)
                 continue
-            _expand_block(s, s["value"], [s["name"]], [], defs, errors)
+            _expand_block(s, s["value"], [s["name"]], [], defs, errors, known, listed)
             s["implicit_id"] = len([a for a in s["value"]["args"] if a["name"] == "id"]) == 0
         if len(waiting) == len(pending):
             for s in waiting:
@@ -82,7 +88,7 @@ def _expand_scope(stmts, outer, errors):
         pending = waiting
     for s in stmts:
         if s["kind"] == "def":
-            _expand_scope(s["body"], defs, errors)
+            _expand_scope(s["body"], defs, errors, {}, None)
             ret = s["body"][-1] if s["body"] else None
             if ret != None and ret.get("block_return", False) and _has_templates(ret["value"]):
                 errors.append((ret["pos"], "a `return:` block can't have field templates (*f: ...)"))
@@ -126,14 +132,20 @@ def _find_dots(x, var, any_base, out):
         for v in x:
             _find_dots(v, var, any_base, out)
 
-def _expand_block(s, v, path, enclosing, defs, errors):
+def _fields_of(n, defs, known):
+    """The fields of reactive variable n if known when compiling, else None."""
+    if defs.get(n) != None:
+        return _known_fields(defs[n])
+    return known.get(n)
+
+def _expand_block(s, v, path, enclosing, defs, errors, known = {}, listed = None):
     """Replace the templates of block v (at path: the variable, then the
     nested blocks' fields) by their fields. enclosing: the names of the
     fields of the blocks around v."""
     own = [a["name"] for a in v["args"] if a.get("template") == None]
     for a in v["args"]:
         if a.get("template") == None and a["value"].get("block", False):
-            _expand_block(s, a["value"], path + [a["name"]], enclosing + own, defs, errors)
+            _expand_block(s, a["value"], path + [a["name"]], enclosing + own, defs, errors, known, listed)
     args = []
     made = {}  # field -> True, written by a template
     for a in v["args"]:
@@ -151,7 +163,7 @@ def _expand_block(s, v, path, enclosing, defs, errors):
             n = d["x"]["id"]
             if n == s["name"] or n in sources:
                 continue  # (the block itself: a self-reference)
-            if defs.get(n) == None or _known_fields(defs[n]) == None:
+            if _fields_of(n, defs, known) == None:
                 # (an implicit relation, a global, a component's parameter,
                 # or a variable not defined by a struct block: its fields
                 # can't say which fields the template writes)
@@ -171,7 +183,7 @@ def _expand_block(s, v, path, enclosing, defs, errors):
                 if f in own:
                     errors.append((t["fieldpos"][i], "field template *" + var + ": field " + f + " is also defined by the block"))
                 for n in sources:
-                    if f not in _known_fields(defs[n]):
+                    if f not in _fields_of(n, defs, known):
                         errors.append((t["fieldpos"][i], "field template *" + var + ": " + n + " has no field " + f))
                 names.append(f)
         elif not sources:
@@ -179,13 +191,15 @@ def _expand_block(s, v, path, enclosing, defs, errors):
                                      "): name its fields, *" + var + " in a, b: ..."))
             continue
         else:
-            names = [f for f in _known_fields(defs[sources[0]]) if f != "id" and f != "del" and f not in own and
-                     not [n for n in sources[1:] if f not in _known_fields(defs[n])]]
+            names = [f for f in _fields_of(sources[0], defs, known) if f != "id" and f != "del" and f not in own and
+                     not [n for n in sources[1:] if f not in _fields_of(n, defs, known)]]
             if not names:
                 errors.append((a["pos"], "field template *" + var + ": " + ", ".join(sources) + " have no fields in common that the block doesn't define"
                                          if len(sources) > 1 else
                                          "field template *" + var + ": " + sources[0] + " has no fields that the block doesn't define"))
                 continue
+        if listed != None and t["fields"] == None and [n for n in sources if defs.get(n) == None]:
+            listed.append((t["varpos"], var, names))
         for f in names:
             if made.get(f, False):
                 errors.append((a["pos"], "field " + f + " is written by two field templates"))

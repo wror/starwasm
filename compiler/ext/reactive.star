@@ -2259,13 +2259,29 @@ def _r_own_id(values, state, name, fields, fired, triggers):
                 if t not in fired:
                     view.pop(t, None)
             state["changed"] = view
+            over = state["over"]
+            state["over"] = _r_unfired_over(state, over, fired, triggers)
             state["wself"] = _identity
             state["tid"] = None
             v = _n_try(fn)
             state["changed"] = saved
+            state["over"] = over
             state["wself"] = None
             return None if _n_none(v) else v
     return None
+
+def _r_unfired_over(state, over, fired, triggers):
+    """over, plus each relation among triggers (given with `on`) that
+    didn't fire, reading as None ("absent"), as a lone trigger that didn't
+    does: in a member made for an event, only the triggers that fired for
+    it have a value (not the member a key would find)."""
+    out = dict(over)
+    if not _n_on():
+        return out
+    for t in triggers:
+        if t not in fired and t in state["relations"] and t not in out:
+            out[t] = _n_tag(None, "absent", t, "", 0)
+    return out
 
 def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, explicit):
     """Member mid of relation name, computed: prev, its previous value
@@ -2296,6 +2312,8 @@ def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, 
             cur[f] = getattr(prev, f) if prev != None and hasattr(prev, f) else _identity
     redone = {}
     state["changed"] = view
+    if fired and explicit:
+        state["over"] = _r_unfired_over(state, state["over"], fired, triggers)
     state["tid"] = tid
     state["wself"] = _r_member_of(mid, cur, True) if prev != None else _identity
     for f, fn, deps, trig, sdeps in fields:
