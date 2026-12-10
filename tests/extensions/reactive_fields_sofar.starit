@@ -1,9 +1,0 @@
-# Types inferred from reactive_fields_sofar.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in reactive_fields_sofar.start instead.
-
-request: struct[id: str, qty: int]
-report: struct[id: str]
-state: struct[pending: str, acked: bool, late: int, count: int, id: int, qty: int, early: int]
-requestError: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
-reportError: list[struct[id: int, report_id: int | None, trigger: str, field: str, value: None]]
-stateError: list[struct[id: int, state_id: int | None, trigger: str, field: str, value: None]]

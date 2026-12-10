@@ -1,7 +1,0 @@
-# Types inferred from reactive_input_twice.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in reactive_input_twice.start instead.
-
-s: int
-fill: list[struct[id: int, qty: int]]
-fillError: list[struct[id: int, fill_id: int | None, trigger: str, field: str, value: None]]
-sError: list[struct[id: int, s_id: int | None, trigger: str, field: str, value: None]]

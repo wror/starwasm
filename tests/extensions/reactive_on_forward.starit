@@ -1,9 +1,0 @@
-# Types inferred from reactive_on_forward.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in reactive_on_forward.start instead.
-
-key: struct[id: int, d: int]
-value: int | None
-active: bool
-keyError: list[struct[id: int, key_id: int | None, trigger: str, field: str, value: None]]
-valueError: list[struct[id: int, value_id: int | None, trigger: str, field: str, value: None]]
-activeError: list[struct[id: int, active_id: int | None, trigger: str, field: str, value: None]]

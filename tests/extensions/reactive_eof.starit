@@ -1,7 +1,0 @@
-# Types inferred from reactive_eof.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in reactive_eof.start instead.
-
-n: int
-sq: int
-nError: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
-sqError: list[struct[id: int, sq_id: int | None, trigger: str, field: str, value: None]]

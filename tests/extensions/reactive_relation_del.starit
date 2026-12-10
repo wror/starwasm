@@ -1,9 +1,0 @@
-# Types inferred from reactive_relation_del.star by starwasm's type checker (typecheck/main.star).
-# Rewritten by every check: put annotations in reactive_relation_del.start instead.
-
-task: list[struct[id: int, name: str, left: int]]
-taskError: list[struct[id: int, task_id: int | None, trigger: str, field: str, value: None]]
-todo: list[struct[id: int, name: str, left: int]]
-todoError: list[struct[id: int, todo_id: int | None, trigger: str, field: str, value: None]]
-note: list[struct[id: int, text: str]]
-noteError: list[struct[id: int, note_id: int | None, trigger: str, field: str, value: None]]
