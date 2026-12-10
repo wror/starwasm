@@ -1106,15 +1106,17 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
     extra_kw = []
     pi = 0
     seen_kw = False
-    for a in e["args"]:
+    # (arguments by their index in e["args"]: two may have the same
+    # position, as the fields a field template writes do)
+    for ai, a in enumerate(e["args"]):
         if a["name"] == None:
             if seen_kw:
                 cerr(mc, a["pos"], "positional argument follows keyword argument")
             if pi < len(positional):
-                assigned[positional[pi]["name"]] = a
+                assigned[positional[pi]["name"]] = ai
                 pi += 1
             elif varargs != None:
-                extra_pos.append(a)
+                extra_pos.append(ai)
             else:
                 return None  # too many arguments
         else:
@@ -1127,17 +1129,17 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
                 if kwargs == None:
                     return None
                 for b in extra_kw:
-                    if b["name"] == a["name"]:
+                    if e["args"][b]["name"] == a["name"]:
                         return None
-                extra_kw.append(a)
+                extra_kw.append(ai)
             else:
                 if assigned.get(a["name"]) != None:
                     return None
-                assigned[a["name"]] = a
+                assigned[a["name"]] = ai
 
     # Evaluate arguments in source order. With keyword arguments the
     # parameter order may differ, so go through temporaries.
-    argcode = {}
+    argcode = []
     pre = []
     for a in e["args"]:
         code = gen(mc, fc, a["value"])
@@ -1145,22 +1147,22 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
             t = temp(fc, V)
             pre.append(set(t, code))
             code = get(t)
-        argcode[id_of(a)] = code
+        argcode.append(code)
 
     out = []
     for p in slots:
         if p["star"] == "*":
-            out.append(new("Tuple", arr_fixed("Vals", *[argcode[id_of(a)] for a in extra_pos])))
+            out.append(new("Tuple", arr_fixed("Vals", *[argcode[ai] for ai in extra_pos])))
         elif p["star"] == "**":
             kv = []
-            for a in extra_kw:
-                kv.append(S(m, a["name"]))
-                kv.append(argcode[id_of(a)])
+            for ai in extra_kw:
+                kv.append(S(m, e["args"][ai]["name"]))
+                kv.append(argcode[ai])
             out.append(call("rt_dict_from_pairs", arr_fixed("Vals", *kv)))
         else:
-            a = assigned.get(p["name"])
-            if a != None:
-                out.append(argcode[id_of(a)])
+            ai = assigned.get(p["name"])
+            if ai != None:
+                out.append(argcode[ai])
             elif p["default"] != None:
                 out.append(gget("d_" + fdef["fkey"] + "_" + p["name"]))
             else:
@@ -1170,9 +1172,6 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
     if builtin != "":
         return [pre, callbi(mc, e["lparen"], builtin, "f_" + fdef["fkey"], *out)]
     return [pre, callat(mc, e["lparen"], "f_" + fdef["fkey"], *out)]
-
-def id_of(a):
-    return str(a["pos"][0]) + ":" + str(a["pos"][1])
 
 # ---------------------------------------------------------------- functions as values
 
