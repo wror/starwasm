@@ -27,6 +27,7 @@
 # (<n> names this run of the server too: a journal replays the lines of
 # earlier runs.)
 
+load("../compiler/ext/field_template.star", "expand_field_templates")
 load("../compiler/parser.star", "parse_file")
 load("../template/template.star", "form_types", "render")
 
@@ -185,6 +186,28 @@ def _forms(dir):
         fail("\n".join(["%s/%s:%d:%d: %s" % (dir, f, p[0], p[1], m) for f, p, m in errors]))
     return forms
 
+def _list_template_fields(src, path, reactives):
+    """src with the fields of each field template (`*f: card.f ?? bank.f`)
+    that reads an implicit relation the forms post to listed (`*f in
+    amount, time: ...`): the compiler doesn't know those relations'
+    fields, the forms do (ext/field_template.star)."""
+    known = {}
+    for name, r in reactives.items():
+        if r.get("implicit", False):
+            known[name] = ["id"] + [f for f, _, _ in r["fields"]]
+    if not known:
+        return src
+    listed = []
+    expand_field_templates(parse_file(src, path), known, listed)
+    lines = src.split("\n")
+    for (line, col), var, names in sorted(listed, reverse = True):
+        text = lines[line - 1]
+        at = col - 1 + len(var)
+        if text[col - 1:at] != var:
+            fail("%s:%d:%d: can't list the fields of field template *%s" % (path, line, col, var))
+        lines[line - 1] = text[:at] + " in " + ", ".join(names) + text[at:]
+    return "\n".join(lines)
+
 def start(config):
     """Starts the program config["program"] (run by the command
     config["run"]; config["id"] names this run) and returns the server's state, for handle().
@@ -203,6 +226,7 @@ def start(config):
             file, pos = t["forms"][0]
             print("starserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
                 config["templates"], file, pos[0], pos[1], name))
+    src = _list_template_fields(src, path, reactives)
     if not src.endswith("\n"):
         src += "\n"
     src += "%s : \"\"\n" % SYNC

@@ -1,0 +1,9 @@
+# Types inferred from forms_template.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in forms_template.start instead.
+
+payment: list[struct[id: str, amount: float, time: str, account: str]]
+paymentError: list[struct[id: int, payment_id: int | None, trigger: str, field: str, value: None]]
+card: list[struct[id: int, amount: float, number: str, time: str]]
+cardError: list[struct[id: int, card_id: int | None, trigger: str, field: str, value: None]]
+bank: list[struct[id: int, amount: float, iban: str, reference: str, time: str]]
+bankError: list[struct[id: int, bank_id: int | None, trigger: str, field: str, value: None]]

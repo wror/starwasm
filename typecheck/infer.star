@@ -158,7 +158,7 @@ def check_module(st, path, from_ctx = None):
         # into a component's body isn't parenthesized there)
         report(st, {"file": path, "pos": at, "role": None}, msg)
     # components (compiler/ext/component.star): instances expanded
-    stmts, errors = expand_components(stmts)
+    stmts, errors = expand_components(stmts, _form_fields(st) if from_ctx == None else {})
     for at, msg in errors:
         report(st, {"file": path, "pos": at, "role": None}, msg)
     # a block's own fields, read without its name: x.field, as the
@@ -393,6 +393,8 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         if info["reactive"] != None and info["reactive"].get("relation", False):
             t = _fresh(st, fc)
             optional = info["reactive"].get("optional", [])
+            if name in (st.get("forms") or {}):
+                optional = []  # (the forms say its members' fields: _form_inputs)
             if st["contagious"] and optional:
                 # an implicit relation's members need only have the fields
                 # read other than before a ?? (compiler/ext/reactive.star,
@@ -3342,6 +3344,14 @@ def _grpc_outputs(st, fc, scope):
 # post to is typed from their fields (template.star's form_types): an
 # input's type, step and min say int, float, bool or str, and one that may
 # send nothing (a number that isn't required) makes it T | None.
+
+def _form_fields(st):
+    """The fields of the members that bin/starserve gives a name the
+    forms post to, if it is an implicit relation (for field templates)."""
+    out = {}
+    for name, t in (st.get("forms") or {}).items():
+        out[name] = ["id"] + [f for f, _, _ in t["fields"]] + ([] if "time" in t["at"] else ["time"])
+    return out
 
 def _form_at(t, f):
     file, pos = t["at"][f]

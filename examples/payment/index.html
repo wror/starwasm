@@ -14,16 +14,15 @@
   <div $if="method" $else="card.html bank.html"/>
   <table>
     <thead>
-      <tr><th>#</th><th>Method</th><th>Amount</th><th>Account</th><th>Reference</th><th>Time</th></tr>
+      <tr><th>#</th><th>Amount</th><th>Account</th><th>Reference</th><th>Time</th></tr>
     </thead>
     <tbody>
       <tr $for="payment">
         <td>$payment.id</td>
-        <td>$payment.method</td>
         <td>$payment.amount</td>
         <td>$payment.account</td>
         <td>$payment.reference</td>
-        <td><time>$payment.at</time></td>
+        <td><time>$payment.time</time></td>
       </tr>
     </tbody>
   </table>

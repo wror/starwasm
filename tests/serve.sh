@@ -5,8 +5,8 @@
 # tests/serve/order.out. Then restarts it on the same journal, and checks
 # that the orders are back. Then the same for tests/serve/forms/forms.star,
 # whose input is typed by its form (tests/serve/forms.out), and
-# examples/payment/, a relation made by either of two forms, which the
-# page chooses between (tests/serve/payment.out).
+# examples/payment/, a relation made by either of two forms' relations,
+# which the page chooses between (tests/serve/payment.out).
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "serve: skipped (no curl)"; exit 0
@@ -91,18 +91,20 @@ else
   exit 1
 fi
 
-# one relation, two forms: the page shows the one `method` names
+# one relation made by two forms' relations (a field template over both);
+# the page shows the form `method` names
 program=examples/payment/payment.star
 journal=out/serve_payment.journal
 rm -f "$journal"
 start
 {
   req $u/
-  req -e $u/ -d 'method=card&amount=12.50&card=4242424242424242' $u/payment_request
+  req -e $u/ -d 'amount=12.50&number=4242424242424242' $u/card
   req -e $u/ -d 'method=bank' $u/method
   req $u/
-  req -e $u/ -d 'method=bank&amount=99&iban=DE89370400440532013000&reference=rent' $u/payment_request
-  req -e $u/ -d 'method=bank&amount=abc&iban=X' $u/payment_request
+  req -e $u/ -d 'amount=99&iban=DE89370400440532013000&reference=rent' $u/bank
+  req -e $u/ -d 'amount=abc&iban=X' $u/bank
+  req -e $u/ -d 'amount=5&number=5555' $u/card
   req $u/
 } > out/serve_payment.got
 stop

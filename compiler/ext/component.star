@@ -30,13 +30,13 @@
 
 load("field_template.star", "expand_field_templates")
 
-def expand_components(stmts):
+def expand_components(stmts, known = {}):
     """stmts with the components' defs removed and their instances
     expanded; and the errors, as [(pos, message)]. (First, filters get
     their else: _fill_filters; and `return:` blocks become definitions:
     _block_returns; before both, field templates are expanded:
-    ext/field_template.star.)"""
-    errors = expand_field_templates(stmts)
+    ext/field_template.star; known: as for expand_field_templates.)"""
+    errors = expand_field_templates(stmts, known)
     _block_returns(stmts)
     _fill_filters(stmts)
     comps = {}

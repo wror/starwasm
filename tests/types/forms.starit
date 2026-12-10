@@ -6,6 +6,6 @@ orderError: list[struct[id: int, order_id: int | None, trigger: str, field: str,
 fill: list[struct[id: int, qty: float, side: str]]
 fillError: list[struct[id: int, fill_id: int | None, trigger: str, field: str, value: None]]
 limit: float
-order_request: list[struct[price: float | None, urgent: bool | None, id: int, qty: int, symbol: str, time: str]]
+order_request: list[struct[id: int, qty: int, urgent: bool | None, symbol: str, price: float | None, time: str]]
 order_requestError: list[struct[id: int, order_request_id: int | None, trigger: str, field: str, value: None]]
 limitError: list[struct[id: int, limit_id: int | None, trigger: str, field: str, value: None]]
