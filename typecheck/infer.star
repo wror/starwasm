@@ -167,10 +167,17 @@ def check_module(st, path, from_ctx = None):
     # compiler reads them (compiler/resolve.star)
     for at, msg in resolve_fields(stmts, lambda n: st["builtins"]["vars"].get(n) != None):
         report(st, {"file": path, "pos": at, "role": None}, msg)
+    reactive = len([s for s in stmts if s["kind"] == "reactive"]) > 0
+    if from_ctx == None and st.get("reactive_only") and not reactive:
+        # (main.star's --reactive_only: a program without reactive
+        # variables isn't checked)
+        mod = {"path": path, "state": "done", "scope": None, "contagious": False, "skipped": True}
+        st["modules"][path] = mod
+        return mod
     if st.get("contagious") == None:
         # (the main file decides: contagious None is on in a program with
         # reactive variables)
-        st["contagious"] = len([s for s in stmts if s["kind"] == "reactive"]) > 0
+        st["contagious"] = reactive
     mod = {"path": path, "state": "busy", "scope": None, "contagious": st["contagious"]}
     st["modules"][path] = mod
     if st["contagious"]:

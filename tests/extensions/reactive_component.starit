@@ -1,0 +1,37 @@
+# Types inferred from reactive_component.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_component.start instead.
+
+plus1: struct[id: int, n: int]
+minus1: struct[id: int, n: int]
+plus2: struct[id: int, n: int]
+s1.value: int | None
+s1.text: str
+s1: struct[value: int, text: str]
+s2.value: int | None
+s2.text: str
+s2: struct[value: int, text: str]
+scale: int
+l1.sp.value: int | None
+l1.sp.text: str
+l1.sp: struct[value: int, text: str]
+l1.shown: str
+l1: str
+twice.d: int
+twice: int
+plus1Error: list[struct[id: int, plus1_id: int | None, trigger: str, field: str, value: None]]
+minus1Error: list[struct[id: int, minus1_id: int | None, trigger: str, field: str, value: None]]
+plus2Error: list[struct[id: int, plus2_id: int | None, trigger: str, field: str, value: None]]
+s1.valueError: list[struct[id: int, s1.value_id: int | None, trigger: str, field: str, value: None]]
+s1.textError: list[struct[id: int, s1.text_id: int | None, trigger: str, field: str, value: None]]
+s1Error: list[struct[id: int, s1_id: int | None, trigger: str, field: str, value: None]]
+s2.valueError: list[struct[id: int, s2.value_id: int | None, trigger: str, field: str, value: None]]
+s2.textError: list[struct[id: int, s2.text_id: int | None, trigger: str, field: str, value: None]]
+s2Error: list[struct[id: int, s2_id: int | None, trigger: str, field: str, value: None]]
+scaleError: list[struct[id: int, scale_id: int | None, trigger: str, field: str, value: None]]
+l1.sp.valueError: list[struct[id: int, l1.sp.value_id: int | None, trigger: str, field: str, value: None]]
+l1.sp.textError: list[struct[id: int, l1.sp.text_id: int | None, trigger: str, field: str, value: None]]
+l1.spError: list[struct[id: int, l1.sp_id: int | None, trigger: str, field: str, value: None]]
+l1.shownError: list[struct[id: int, l1.shown_id: int | None, trigger: str, field: str, value: None]]
+l1Error: list[struct[id: int, l1_id: int | None, trigger: str, field: str, value: None]]
+twice.dError: list[struct[id: int, twice.d_id: int | None, trigger: str, field: str, value: None]]
+twiceError: list[struct[id: int, twice_id: int | None, trigger: str, field: str, value: None]]

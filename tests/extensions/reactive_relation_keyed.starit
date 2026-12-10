@@ -1,0 +1,11 @@
+# Types inferred from reactive_relation_keyed.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_relation_keyed.start instead.
+
+fill: list[struct[id: int, qty: int]]
+fillError: list[struct[id: int, fill_id: int | None, trigger: str, field: str, value: None]]
+order: list[struct[id: int, qty: Any, executed: int]]
+orderError: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+shipment: list[struct[id: int, qty: int, of: Any]]
+shipmentError: list[struct[id: int, shipment_id: int | None, trigger: str, field: str, value: None]]
+request: list[struct[qty: Any | None, **Any]]
+requestError: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]

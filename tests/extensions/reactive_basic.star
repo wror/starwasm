@@ -7,7 +7,7 @@ calls = []
 
 def total(items, tax):
     # (no calls.append(...) here: updates run with the module frozen)
-    return sum_(items) * (100 + tax) // 100
+    return (sum_(items) * (100 + tax)) // 100
 
 def sum_(xs):
     n = 0

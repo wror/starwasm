@@ -1,0 +1,17 @@
+# Types inferred from reactive_partial.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_partial.start instead.
+
+order: list[struct[id: int, qty: int, executed: int, updates: int, status: str, cost: struct[unit: int, total: int]]]
+orderError: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+a_name: str
+a_size: int
+tag: struct[seen: str, id: int, size: int]
+request: list[struct[qty: int | None, **Any]]
+requestError: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
+fill: list[struct[qty: int | None, **Any]]
+fillError: list[struct[id: int, fill_id: int | None, trigger: str, field: str, value: None]]
+price: list[struct[amount: int | None, **Any]]
+priceError: list[struct[id: int, price_id: int | None, trigger: str, field: str, value: None]]
+a_nameError: list[struct[id: int, a_name_id: int | None, trigger: str, field: str, value: None]]
+a_sizeError: list[struct[id: int, a_size_id: int | None, trigger: str, field: str, value: None]]
+tagError: list[struct[id: int, tag_id: int | None, trigger: str, field: str, value: None]]

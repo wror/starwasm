@@ -1,0 +1,11 @@
+# Types inferred from reactive_relation_shared.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_relation_shared.start instead.
+
+payment: struct[id: int, account_id: int, customer_id: int, amount: int]
+balance: list[struct[id: int, account_id: int, customer_id: int, total: int]]
+balanceError: list[struct[id: int, balance_id: int | None, trigger: str, field: str, value: None]]
+receipt: list[struct[id: int, customer_id: int, last: int, total: int]]
+receiptError: list[struct[id: int, receipt_id: int | None, trigger: str, field: str, value: None]]
+note: list[struct[id: int, amount: int]]
+noteError: list[struct[id: int, note_id: int | None, trigger: str, field: str, value: None]]
+paymentError: list[struct[id: int, payment_id: int | None, trigger: str, field: str, value: None]]

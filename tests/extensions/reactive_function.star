@@ -17,3 +17,5 @@ an item:
     op: [OPS.get(req.k, req.k)]         # a member with a function in a list
 print("f", f, "item", [i.k for i in item])
 print("fError", [(e.trigger, e.field, provenance(e.value)) for e in fError])
+
+# option:nocheck (it has type errors: this tests what the program does at run time)

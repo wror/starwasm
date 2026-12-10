@@ -1126,9 +1126,9 @@ standard input.
     would hold a function, ..."; on startup the program fails; the
     variable's relation of errors gets a member whose value's provenance
     is `("function", <its type>, "", 0, 0)`: `_r_function`,
-    tests/extensions/reactive_function.star), and the type checker
-    rejects what would ("Static types": a reactive variable's value is
-    data). A value with no literal form that is not a function (a `time`
+    tests/extensions/reactive_function.star), and the type checker,
+    which run.mjs runs first, rejects what would ("Static types": a
+    reactive variable's value is data). A value with no literal form that is not a function (a `time`
     value, a proto message) still fails the snapshot, as does one nested
     more than 1000 deep. A
     snapshot with a reactive variable the program doesn't have (the
@@ -1757,8 +1757,18 @@ places where the types don't fit, and writes what it inferred to
 `prog.starit`. The programmer may state types in a third file,
 `prog.start`: the program is then checked against them. The program
 itself is never touched (it stays plain Starlark that starlark-go runs),
-and the compiler doesn't use the types: checking is a separate, optional
-step.
+and the compiler doesn't use the types. Checking is a separate step,
+optional but for a program with reactive variables, whose values must be
+data (below: "A reactive variable's value is data"): `node host/run.mjs`
+checks such a program before running it, and doesn't run it if it has
+type errors (it prints them, then "run.mjs: not run: it has type errors
+(--nocheck runs it anyway)", exit status 1); a check that passed is
+cached next to the program's compiled Wasm (host/check.mjs). starserve
+checks the program it serves the same way, with its templates' forms
+and its descriptor set ("Serving reactive programs"), and the REPL
+checks each input. `--nocheck` (run.mjs, starserve, the REPL) skips
+it: tests/extensions/*.star with a line `# option:nocheck` have type
+errors on purpose, to test what they do at run time.
 
     # inventory.star
     def restock(item, n):
@@ -2439,7 +2449,9 @@ reads no other becomes a line of the program's standard input.
   posting to a name the program neither defines nor reads fields of is
   a warning, at the start.
 - Checking the types: `node host/typecheck.mjs --forms=DIR prog.star`
-  (DIR: the templates; starserve's default is the program's directory)
+  (DIR: the templates; starserve's default is the program's directory;
+  starserve does this before it starts, and doesn't serve a program with
+  type errors: `--nocheck` serves it anyway)
   types an implicit relation that the forms post to from them (`id`,
   the fields, `time`; a field read that no form sends is an error:
   "struct has no field 'note'; it has 'id', 'symbol', 'qty', 'price',

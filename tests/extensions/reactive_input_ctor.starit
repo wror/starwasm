@@ -1,0 +1,9 @@
+# Types inferred from reactive_input_ctor.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_input_ctor.start instead.
+
+request: struct[id: int, item: str, qty: int, ship: struct[city: str, days: int]]
+fill: list[struct[id: int, qty: int, price: float]]
+fillError: list[struct[id: int, fill_id: int | None, trigger: str, field: str, value: None]]
+tags: list[str]
+requestError: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
+tagsError: list[struct[id: int, tags_id: int | None, trigger: str, field: str, value: None]]

@@ -1,0 +1,19 @@
+# Types inferred from reactive_rejected.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_rejected.start instead.
+
+person: list[struct[id: int, name: str]]
+personError: list[struct[id: int, person_id: int | None, trigger: str, field: str, value: None]]
+human: list[struct[id: int, name: str, bites: int]]
+humanError: list[struct[id: int, human_id: int | None, trigger: str, field: str, value: None]]
+VIEWS: dict[str, str]
+closed: bool
+view: str
+level: int
+INVERSES: dict[int, int]
+inverse: int
+bite: list[struct[human_id: Any, **Any]]
+biteError: list[struct[id: int, bite_id: int | None, trigger: str, field: str, value: None]]
+closedError: list[struct[id: int, closed_id: int | None, trigger: str, field: str, value: None]]
+viewError: list[struct[id: int, view_id: int | None, trigger: str, field: str, value: None]]
+levelError: list[struct[id: int, level_id: int | None, trigger: str, field: str, value: None]]
+inverseError: list[struct[id: int, inverse_id: int | None, trigger: str, field: str, value: None]]

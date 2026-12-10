@@ -24,3 +24,5 @@ a job on request: countdown(tick)
 busy : total([j.left for j in job])
 
 print("jobs", [(j.id, j.name, j.left) for j in job], "busy", busy)
+
+# option:nocheck (it has type errors: this tests what the program does at run time)

@@ -1,0 +1,29 @@
+# Types inferred from reactive_basic.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_basic.start instead.
+
+calls: list[str]
+def total[T: Iterable[int] & Contagious, U: (int, float)](items: T, tax: U) -> U
+def sum_[T: Iterable[int] & Contagious](xs: T) -> int:
+    n: int
+    x: int
+width: int
+height: int
+size: int
+big: Any
+prices: list[int]
+tax: int
+price_total: int
+label: str
+tagged: dict[str, int]
+def scale[T: (int, float)](width: T) -> T
+doubled: int
+widthError: list[struct[id: int, width_id: int | None, trigger: str, field: str, value: None]]
+heightError: list[struct[id: int, height_id: int | None, trigger: str, field: str, value: None]]
+sizeError: list[struct[id: int, size_id: int | None, trigger: str, field: str, value: None]]
+bigError: list[struct[id: int, big_id: int | None, trigger: str, field: str, value: None]]
+pricesError: list[struct[id: int, prices_id: int | None, trigger: str, field: str, value: None]]
+taxError: list[struct[id: int, tax_id: int | None, trigger: str, field: str, value: None]]
+price_totalError: list[struct[id: int, price_total_id: int | None, trigger: str, field: str, value: None]]
+labelError: list[struct[id: int, label_id: int | None, trigger: str, field: str, value: None]]
+taggedError: list[struct[id: int, tagged_id: int | None, trigger: str, field: str, value: None]]
+doubledError: list[struct[id: int, doubled_id: int | None, trigger: str, field: str, value: None]]

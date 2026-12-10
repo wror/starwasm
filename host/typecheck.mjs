@@ -23,12 +23,11 @@
 // program; see wasmcache.mjs). All this file adds is what Starlark can't
 // do: a missing .start file reads as an empty one, and the checker's
 // final fail() becomes the exit status.
-import { existsSync, readdirSync, readFileSync, statSync, writeSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
-import { fileURLToPath } from "node:url";
-import { loadModule, runModule } from "./wasmhost.mjs";
-import { CompileError, compileStar } from "./wasmcache.mjs";
+import { checker, runChecker } from "./check.mjs";
+import { CompileError } from "./wasmcache.mjs";
 
 // Write all of data to fd: a pipe that is full makes writeSync fail with
 // EAGAIN (many diagnostics, a slow reader), so wait and go on.
@@ -45,7 +44,6 @@ function write(fd, data) {
   }
 }
 
-const CHECKER = fileURLToPath(new URL("../typecheck/main.star", import.meta.url));
 const USAGE = "usage: node host/typecheck.mjs [--print] [--descriptor_set=FILE] [--forms=DIR] <file.star>...\n";
 
 function main() {
@@ -69,9 +67,8 @@ function main() {
     write(2, `typecheck.mjs: ${e.message}\n`);
     return 2;
   }
-  let module;
   try {
-    module = loadModule(compileStar(CHECKER, ["--recursion"]));
+    checker();
   } catch (e) {
     write(2, (e instanceof CompileError ? e.message : `typecheck.mjs: ${e.message}`) + "\n");
     return 3;
@@ -83,44 +80,10 @@ function main() {
       status = Math.max(status, 2);
       continue;
     }
-    let out = [];
-    let err = "";
-    const code = runModule(module, {
-      progArgs: [...options, "--start=*", file],
-      stdout: (bytes) => out.push(Buffer.from(bytes)),
-      stderr: (text) => (err += text),
-      readFile: (path) => {
-        try {
-          return readFileSync(path);
-        } catch (e) {
-          if (e.code === "ENOENT" && path.endsWith(".start")) return new Uint8Array(0);
-          throw e;
-        }
-      },
-    });
-    const text = Buffer.concat(out);
-    if (code === 0) {
-      write(1, text);
-      continue;
-    }
-    // The checker ends with fail("typecheck: N type errors in file") after
-    // printing them; a syntax error is a fail("file:line:col: message").
-    // Anything else is the checker's own failure: show all of it.
-    const last = err.trimEnd().split("\n").pop() ?? "";
-    const m = /^Error(?: in fail)?: (?:fail: )?(.*)$/.exec(last);
-    if (code === 1 && m && /^typecheck: \d+ type error/.test(m[1])) {
-      write(2, text);
-      write(2, m[1].replace(/^typecheck: /, "") + "\n");
-      status = Math.max(status, 1);
-    } else if (code === 1 && m && /^[^ ]+:\d+:\d+: /.test(m[1])) {
-      write(2, text);
-      write(2, m[1] + "\n");
-      status = Math.max(status, 1);
-    } else {
-      write(2, text);
-      write(2, err);
-      status = 3;
-    }
+    const res = runChecker(file, options);
+    if (res.status === 0) write(1, res.out);
+    else write(2, res.text);
+    status = Math.max(status, res.status);
   }
   return status;
 }

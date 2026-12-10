@@ -63,3 +63,5 @@ errors("pair", pairError)
 errors("count", countError)
 errors("n", nError)
 errors("items", itemsError)
+
+# option:nocheck (it has type errors: this tests what the program does at run time)

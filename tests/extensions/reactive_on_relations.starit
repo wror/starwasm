@@ -1,0 +1,11 @@
+# Types inferred from reactive_on_relations.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_on_relations.start instead.
+
+payment: list[struct[id: str, amount: Any, time: Any, account: Any]]
+paymentError: list[struct[id: int, payment_id: int | None, trigger: str, field: str, value: None]]
+total: list[struct[id: int, amount: Any]]
+totalError: list[struct[id: int, total_id: int | None, trigger: str, field: str, value: None]]
+card: list[struct[amount: Any | None, id: Any | None, number: Any | None, time: Any | None, **Any]]
+cardError: list[struct[id: int, card_id: int | None, trigger: str, field: str, value: None]]
+bank: list[struct[id: Any, amount: Any, time: Any, iban: Any, **Any]]
+bankError: list[struct[id: int, bank_id: int | None, trigger: str, field: str, value: None]]

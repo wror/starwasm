@@ -39,3 +39,5 @@ m4 : remember(x) if x == 4 else 0
 m5 : bump() if x == 5 else 0
 print("z is", z, "fresh", [x] + [y])
 
+
+# option:nocheck (it has type errors: this tests what the program does at run time)

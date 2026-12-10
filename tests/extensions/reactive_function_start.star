@@ -6,3 +6,5 @@ def double(x):
 
 n : 1
 ops : {"a": [n, struct(f = double)]}
+
+# option:nocheck (it has type errors: this tests what the program does at run time)

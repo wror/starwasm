@@ -966,6 +966,10 @@ def add_pred(st, p, ctx):
             msg, notes = describe_failure(st, c, p["args"][0], p["args"][1], err, p["op"])
             report(st, c, msg, extra + notes)
         return
+    if k == "data":
+        r = resolve(p["subj"])
+        if r["k"] == "var" and (r["num"] or r["lit"] != None):
+            return  # (a number's or a string's: data, and head would settle its type too soon)
     s = head(st, p["subj"])
     if s["k"] == "var":
         if s["rigid"] and k == "data":

@@ -8,3 +8,5 @@ a todo on task:
     del: task.left            # an int, not a bool
 
 print("todo", [t.left for t in todo], "| errors", [e.field for e in todoError])
+
+# option:nocheck (it has type errors: this tests what the program does at run time)

@@ -1,0 +1,13 @@
+# Types inferred from reactive_fields.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_fields.start instead.
+
+scale: int
+foo: list[struct[id: int, bar: int, n: int, size: struct[w: int, h: int], top: int, xs: list[int], f: int, sw: int, len: int, scale: int, scaled: int]]
+fooError: list[struct[id: int, foo_id: int | None, trigger: str, field: str, value: None]]
+order: list[struct[id: int, item: Any, total: Any]]
+orderError: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+other: list[struct[bar: int, **Any]]
+otherError: list[struct[id: int, other_id: int | None, trigger: str, field: str, value: None]]
+item: list[struct[name: Any, qty: Any, **Any]]
+itemError: list[struct[id: int, item_id: int | None, trigger: str, field: str, value: None]]
+scaleError: list[struct[id: int, scale_id: int | None, trigger: str, field: str, value: None]]

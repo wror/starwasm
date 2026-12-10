@@ -21,7 +21,7 @@ state() { tail -n +2 "$1.snapshot"; } # (the first line says which segments it h
 
 check() { # check <program> <input> <restart after line N>
   src=$1 in=$2 n=$3 name=$(basename "$1" .star)
-  flags="$(grep -q '^# option:nocontagiousnone' "$src" && printf -- ' --nocontagiousnone')"
+  flags="$(grep -q '^# option:nocontagiousnone' "$src" && printf -- ' --nocontagiousnone')$(grep -q '^# option:nocheck' "$src" && printf -- ' --nocheck')"
   rm -f $d/$name.*
   run() { node host/run.mjs $RUNFLAGS $flags --journal=$d/$name.$1 "$src"; }
   # 1

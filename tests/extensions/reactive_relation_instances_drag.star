@@ -17,3 +17,5 @@ def dragging(mouse, x0, y0):
 
 a d on press: dragging(mouse, press.x, press.y)
 print("drag:", d[0] if d else "(not dragging)")
+
+# option:nocheck (it has type errors: this tests what the program does at run time)

@@ -1,0 +1,17 @@
+# Types inferred from reactive_relation_more.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_relation_more.start instead.
+
+deposit: struct[id: int, account: str, amount: int]
+account: list[struct[id: int, owner: str, balance: int]]
+accountError: list[struct[id: int, account_id: int | None, trigger: str, field: str, value: None]]
+ledger_line: list[struct[id: int, balance: int]]
+ledger_lineError: list[struct[id: int, ledger_line_id: int | None, trigger: str, field: str, value: None]]
+tick: int
+tick_log: list[struct[id: int, at: int]]
+tick_logError: list[struct[id: int, tick_log_id: int | None, trigger: str, field: str, value: None]]
+note: list[struct[id: int, text: str]]
+noteError: list[struct[id: int, note_id: int | None, trigger: str, field: str, value: None]]
+richest: struct[id: int, owner: str, balance: int]
+depositError: list[struct[id: int, deposit_id: int | None, trigger: str, field: str, value: None]]
+tickError: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]
+richestError: list[struct[id: int, richest_id: int | None, trigger: str, field: str, value: None]]

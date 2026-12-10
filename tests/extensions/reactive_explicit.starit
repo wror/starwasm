@@ -1,0 +1,30 @@
+# Types inferred from reactive_explicit.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_explicit.start instead.
+
+NOTHING: int | None
+PRICES: dict[str, int]
+def nothing() -> None
+closed: bool
+view: str
+item: str
+price: int | None
+fill: list[struct[id: int, qty: int]]
+fillError: list[struct[id: int, fill_id: int | None, trigger: str, field: str, value: None]]
+filled: int
+summary: struct[id: int, note: None, qty: int]
+click: int
+doubled: int | None
+copy: int
+ended: bool
+gone: int
+closedError: list[struct[id: int, closed_id: int | None, trigger: str, field: str, value: None]]
+viewError: list[struct[id: int, view_id: int | None, trigger: str, field: str, value: None]]
+itemError: list[struct[id: int, item_id: int | None, trigger: str, field: str, value: None]]
+priceError: list[struct[id: int, price_id: int | None, trigger: str, field: str, value: None]]
+filledError: list[struct[id: int, filled_id: int | None, trigger: str, field: str, value: None]]
+summaryError: list[struct[id: int, summary_id: int | None, trigger: str, field: str, value: None]]
+clickError: list[struct[id: int, click_id: int | None, trigger: str, field: str, value: None]]
+doubledError: list[struct[id: int, doubled_id: int | None, trigger: str, field: str, value: None]]
+copyError: list[struct[id: int, copy_id: int | None, trigger: str, field: str, value: None]]
+endedError: list[struct[id: int, ended_id: int | None, trigger: str, field: str, value: None]]
+goneError: list[struct[id: int, gone_id: int | None, trigger: str, field: str, value: None]]

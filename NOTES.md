@@ -53,6 +53,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           not mutate; nones.star, where contagious None
                           gets past the types otherwise
     host/typecheck.mjs    runs it: node host/typecheck.mjs prog.star
+    host/check.mjs        runs it for typecheck.mjs, and for run.mjs (a program
+                          with reactive variables is checked before it runs;
+                          a check that passed is cached)
     template/             a template language in plain Starlark, independent
                           of everything else here (template/README.md)
     serve/serve.star      a reactive program over HTTP, as HTML

@@ -58,7 +58,7 @@ function withHeader(wasm, header) {
 }
 
 /** The header of cached Wasm bytes, or null. */
-function readHeader(bytes) {
+export function readHeader(bytes) {
   const uint = (p) => {
     let n = 0, shift = 0, b;
     do {

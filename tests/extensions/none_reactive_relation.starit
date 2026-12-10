@@ -1,0 +1,22 @@
+# Types inferred from none_reactive_relation.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in none_reactive_relation.start instead.
+
+prices: dict[str, int]
+request: struct[id: int, item: str, qty: int]
+order: list[struct[id: int, item: str, price: int, count: int]]
+orderError: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+parcel: list[struct[id: int, item: str, cost: struct[total: int]]]
+parcelError: list[struct[id: int, parcel_id: int | None, trigger: str, field: str, value: None]]
+sale: list[struct[id: int, item: str, price: int]]
+saleError: list[struct[id: int, sale_id: int | None, trigger: str, field: str, value: None]]
+last: str
+rate: int
+line: list[struct[id: int, share: int, qty: int]]
+lineError: list[struct[id: int, line_id: int | None, trigger: str, field: str, value: None]]
+def show[T, U: Iterable[struct[id: V, trigger: W, field: X, value: Y, **R]] & Contagious, V, W, X, Y, **R](label: T, errors: U) -> None:
+    e: struct[id: V, trigger: W, field: X, value: Y, **R]
+complaint: struct[id: int, about: int, what: str]
+requestError: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
+lastError: list[struct[id: int, last_id: int | None, trigger: str, field: str, value: None]]
+rateError: list[struct[id: int, rate_id: int | None, trigger: str, field: str, value: None]]
+complaintError: list[struct[id: int, complaint_id: int | None, trigger: str, field: str, value: None]]

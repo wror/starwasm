@@ -1,0 +1,17 @@
+# Types inferred from none_reactive_input.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in none_reactive_input.start instead.
+
+def show_errors[T, U: Iterable[struct[field: V, value: W, **R]], V, W, **R](label: T, errs: U) -> None
+def double[T: (int, float)](v: T) -> T
+qs: list[int]
+q: int
+order: list[struct[id: int, qty: Any, note: str]]
+orderError: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+first: Any
+seen: Any
+req: list[struct[note: str | None, qty: Any, **Any]]
+reqError: list[struct[id: int, req_id: int | None, trigger: str, field: str, value: None]]
+qsError: list[struct[id: int, qs_id: int | None, trigger: str, field: str, value: None]]
+qError: list[struct[id: int, q_id: int | None, trigger: str, field: str, value: None]]
+firstError: list[struct[id: int, first_id: int | None, trigger: str, field: str, value: None]]
+seenError: list[struct[id: int, seen_id: int | None, trigger: str, field: str, value: None]]

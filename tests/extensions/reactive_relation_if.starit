@@ -1,0 +1,11 @@
+# Types inferred from reactive_relation_if.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_relation_if.start instead.
+
+price: list[struct[id: int, sku: str, amount: int]]
+priceError: list[struct[id: int, price_id: int | None, trigger: str, field: str, value: None]]
+item: struct[id: int, name: str, sku: str, qty: int]
+sale: struct[id: int, name: str, qty: int, minprice: int]
+stock: list[struct[id: str, name: str, sku: str, total: int, value: int]]
+stockError: list[struct[id: int, stock_id: int | None, trigger: str, field: str, value: None]]
+itemError: list[struct[id: int, item_id: int | None, trigger: str, field: str, value: None]]
+saleError: list[struct[id: int, sale_id: int | None, trigger: str, field: str, value: None]]

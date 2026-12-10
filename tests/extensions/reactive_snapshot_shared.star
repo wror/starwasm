@@ -42,3 +42,5 @@ show(poke, item)
 # a relation's members, shared with another variable
 everyone : [i for i in item]
 print("everyone", [i.v.shared["b"][-1] for i in everyone], poke)
+
+# option:nocheck (it has type errors: this tests what the program does at run time)
