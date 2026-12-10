@@ -45,3 +45,8 @@
 "    lo" @4: loud = : bool | load
 "    inner(" @10: text = : T | width = : int
 "    return inner(prefix, w" @25: width = : int | while | width
+input 2 "boxes = [bo" @9: bool | box | boxes
+input 1 "bo" @0: bool
+input 3 "    return box.w" @15: width: int
+input 3 "        b.he" @10: height: int
+input 2 ".t" @2: 

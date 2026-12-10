@@ -368,41 +368,60 @@ function send(line) {
 // One candidate is inserted; of several, what they have in common, and if
 // that adds nothing they are listed (with their types, if few).
 
-let asked = null; // the completion requested: {id, text, cursor}
-function complete() {
+// In the text box of an earlier input being edited (openEditor) Tab
+// completes too, in the session as it was before that input, with the
+// lines above the cursor's as the block it is in; the candidates are
+// listed under the box.
+
+let asked = null; // the completion requested: {id, field, text, cursor, editor?, list?}
+// field: the input or the editor's text box. done(): after it changes.
+function complete(field = input, done = edited, editorBox = null) {
   if (!worker || loading) return;
-  const text = input.value, cursor = input.selectionStart ?? text.length;
-  if (/^\s*$/.test(text.slice(0, cursor))) {
+  const text = field.value, cursor = field.selectionStart ?? text.length;
+  const start = text.lastIndexOf("\n", cursor - 1) + 1; // of the cursor's line
+  if (/^\s*$/.test(text.slice(start, cursor))) {
     // at the start of a line Tab indents (a block's lines), with a tab as
     // the indentation that "..." lines start with
-    input.setRangeText("\t", cursor, input.selectionEnd ?? cursor, "end");
-    edited();
+    field.setRangeText("\t", cursor, field.selectionEnd ?? cursor, "end");
+    done();
     return;
   }
-  asked = { id: (asked?.id ?? 0) + 1, text, cursor };
-  worker.postMessage({ type: "complete", ...asked });
+  const req = { id: (asked?.id ?? 0) + 1, text: text.slice(start, text.indexOf("\n", cursor) < 0 ? text.length : text.indexOf("\n", cursor)), cursor: cursor - start };
+  if (editorBox) req.at = { num: Number(editorBox.dataset.num), lines: start ? text.slice(0, start - 1).split("\n") : [] };
+  asked = { ...req, field, value: text, offset: start, done, editorBox };
+  worker.postMessage({ type: "complete", ...req });
 }
 function completed(m) {
-  // (not if the line changed since)
-  if (!asked || m.id !== asked.id || input.value !== asked.text || m.items.length === 0) return;
+  // (not if the text changed since, or the text box is gone)
+  if (!asked || m.id !== asked.id || asked.field.value !== asked.value || (asked.editorBox && asked.editorBox !== editor)) return;
+  const { field, offset, done, editorBox } = asked;
+  const listed = editorBox?.querySelector(".editor-list");
+  if (listed) listed.textContent = "";
+  if (m.items.length === 0) return;
   const names = m.items.map((it) => it.name);
   let common = names[0];
   for (const n of names) while (!n.startsWith(common)) common = common.slice(0, -1);
   if (common.length > m.to - m.from) {
-    input.setRangeText(common, m.from, m.to, "end");
-    edited();
+    field.setRangeText(common, offset + m.from, offset + m.to, "end");
+    done();
     return;
   }
   const detailed = m.items.length <= 12 && m.items.some((it) => it.detail);
   const list = detailed
     ? m.items.map((it) => `  ${it.label ?? it.name}${it.detail ? (it.label ? " " : ": ") + it.detail : ""}\n`).join("")
     : "  " + m.items.map((it) => it.label ?? it.name).join("  ") + "\n";
-  write(list, "note", false);
+  if (listed) listed.textContent = list;
+  else write(list, "note", false);
 }
 $("tab").addEventListener("pointerdown", (e) => e.preventDefault()); // keep the input's focus and cursor
 $("tab").addEventListener("click", () => {
-  complete();
-  input.focus();
+  // (in the text box of an earlier input, if that has the focus)
+  const ta = editor?.querySelector("textarea");
+  if (ta && document.activeElement === ta) ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  else {
+    complete();
+    input.focus();
+  }
 });
 // Clear: as Ctrl-L (the screen; the session is kept), without taking the
 // focus from the input (on a phone, the keyboard stays up)
@@ -586,10 +605,10 @@ function openEditor(num, src) {
   box.className = "editor";
   box.dataset.num = num;
   box.innerHTML = `<div class="editor-head"></div><textarea spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>` +
-    `<div class="editor-bar"><button class="run">Run</button><button class="cancel">Cancel</button><span class="editor-hint"></span></div><div class="editor-err err"></div>`;
+    `<div class="editor-bar"><button class="run">Run</button><button class="cancel">Cancel</button><span class="editor-hint"></span></div><pre class="editor-list note"></pre><div class="editor-err err"></div>`;
   box.querySelector(".editor-head").textContent = `editing input ${num}`;
   box.querySelector(".editor-hint").textContent =
-    "Ctrl-Enter runs it in place of the old one, then the inputs after it; Esc cancels; empty, it removes the input";
+    "Ctrl-Enter runs it in place of the old one, then the inputs after it; Tab completes; Esc cancels; empty, it removes the input";
   const ta = box.querySelector("textarea");
   ta.value = src;
   ta.setAttribute("aria-label", `input ${num}`);
@@ -618,15 +637,16 @@ function openEditor(num, src) {
       ta.setRangeText("\n" + nextIndent(ta.value.slice(0, at)), at, ta.selectionEnd, "end");
       fit();
     } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      // indent the line, or with Shift dedent it
+      // complete the name, field or method before the cursor (at the start
+      // of a line: indent it), or with Shift dedent the line
       e.preventDefault();
       const at = ta.selectionStart, start = ta.value.lastIndexOf("\n", at - 1) + 1;
-      if (!e.shiftKey) ta.setRangeText("\t", at, ta.selectionEnd, "end");
+      if (!e.shiftKey) complete(ta, fit, box);
       else {
         const lead = /^(\t| {1,4})/.exec(ta.value.slice(start));
         if (lead) ta.setRangeText("", start, start + lead[0].length, "end");
+        fit();
       }
-      fit();
     } else if (e.key === "Escape") {
       e.preventDefault();
       closeEditor();

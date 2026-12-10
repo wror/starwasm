@@ -106,3 +106,15 @@ await feed(["    loud = True)"]);
 await feed(["def outer(prefix):", "    def inner(text, width = 10):", "        return prefix + text"]);
 await show("    inner(");
 await show("    return inner(prefix, w");
+
+// in an earlier input being edited (the browser REPL's text box): the
+// session before that input, and the box's lines above as the block
+const showAt = async (num, lines, text) => {
+  const r = await session.complete(text, text.length, { num, lines });
+  console.log(`input ${num} ${JSON.stringify(text)} @${r.from}: ` + r.items.map((i) => i.name + (i.detail ? ": " + i.detail : "")).join(" | "));
+};
+await showAt(2, [], "boxes = [bo"); // box, not boxes (defined by input 2)
+await showAt(1, [], "bo"); // nothing defined yet
+await showAt(3, ["def area(s):"], "    return box.w");
+await showAt(3, ["def area(s):", "    for b in boxes:"], "        b.he");
+await showAt(2, [], ".t"); // no commands
