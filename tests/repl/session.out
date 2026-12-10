@@ -104,6 +104,7 @@ b = 14
 <input 13>:1:5: sending as a reactive update to `a`, so only literals allowed, not `b`
 session cleared
 []
+struct(id = 1, name = None, qty = None)
 order = struct(id = 1, product = "foo", size = 2)
 product_request = struct(id = 1, product = "foo")
 response = struct(id = 1, name = "foo", qty = 2)

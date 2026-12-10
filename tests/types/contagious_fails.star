@@ -3,8 +3,8 @@
 # give None in its place) makes the call give None. So a def that may read a
 # variable before it is assigned, that is recursive (the call may go too
 # deep), or that assigns an item of anything but a dict or list it made
-# itself (an index out of range, a frozen value: every global after the
-# first run, one being iterated over) is T | None; and so is a call with
+# itself (an index out of range, a frozen value: every global after
+# startup, one being iterated over) is T | None; and so is a call with
 # *args or **kwargs (how many, and which names, isn't checked). A lambda
 # that may fail is T | None itself.
 

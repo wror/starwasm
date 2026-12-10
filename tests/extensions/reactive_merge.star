@@ -2,7 +2,7 @@
 # reactive variable is a merge of events. In an update, x is the first
 # operand that changed in it and isn't None, even if an earlier one isn't
 # None; if each that changed is None, x keeps its value (and what reads it
-# isn't re-run). On the first run, it is plain `??`. Input:
+# isn't re-run). On startup, it is plain `??`. Input:
 # reactive_merge.in.
 
 bar:

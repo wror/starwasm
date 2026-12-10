@@ -75,7 +75,11 @@ def _block_returns(stmts):
     """A def ending in `return:` + a struct block: each field becomes one of
     its reactive definitions (`f: v` is `f : v`, `f on t: v` is
     `f on t: v`, a nested block a struct block), and it returns
-    struct(f = f, ...) of them all (so it is a component)."""
+    struct(f = f, ...) of them all (so it is a component). With `return
+    on t1, t2:`, each field is a definition with those triggers (and its
+    own, if it has some) that is also computed when the instance is made
+    ("start": _instantiate, _member_fields; ext/reactive.star), and in
+    which it reads itself, the first time, as None (not the identity)."""
     for d in stmts:
         if d["kind"] != "def" or not d["body"] or not d["body"][-1].get("block_return", False):
             continue
@@ -87,6 +91,10 @@ def _block_returns(stmts):
             n = {"kind": "reactive", "name": a["name"], "pos": a["pos"], "colon": a["pos"], "value": a["value"]}
             if a.get("on") != None:
                 n["on"] = a["on"]
+            if ret.get("on") != None:
+                own = n.get("on") or []
+                n["on"] = [dict(tr) for tr in ret["on"]] + [tr for tr in own if tr["id"] not in [x["id"] for x in ret["on"]]]
+                n["start"] = True
             if a["value"].get("block", False):
                 n["implicit_id"] = len([x for x in a["value"]["args"] if x["name"] == "id"]) == 0
             defs.append(n)
@@ -273,7 +281,7 @@ def _member_block(s, comps, errors):
             f = "%(" + p["name"] + ")"
             fields.append({"name": f, "star": "", "value": v, "pos": v.get("pos", posn)})
             env[p["name"]] = _self_field(x, f, posn)
-    ret = _member_fields(x, c, env, comps, [c["name"]], "", posn, fields, errors)
+    ret = _member_fields(x, c, env, comps, [c["name"]], "", posn, fields, errors, s["on"])
     if ret == None or ret.get("kind") != "call" or ret["fn"].get("kind") != "name" or ret["fn"]["id"] != "struct" or \
        [a for a in ret["args"] if a["name"] == None]:
         errors.append((ret["pos"] if ret != None else posn, "a component instantiated per member of a relation (" + c["name"] +
@@ -286,10 +294,12 @@ def _member_block(s, comps, errors):
     block = {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": fields, "pos": posn, "lparen": posn, "block": True}
     return dict(s, value = block, implicit_id = True, instance = c["name"])
 
-def _member_fields(x, c, env, comps, stack, prefix, posn, fields, errors):
+def _member_fields(x, c, env, comps, stack, prefix, posn, fields, errors, heads):
     """Append to fields the definitions of component c (an instance in
     relation x, under prefix: "" or "inst." for a nested one) as hidden
-    fields; return c's return value, its names replaced."""
+    fields; return c's return value, its names replaced. heads: x's
+    triggers, which make a member: a definition computed when the
+    instance is made ("start") has them among its own."""
     env = dict(env)
     local = {}
     for d in c["body"]:
@@ -313,12 +323,15 @@ def _member_fields(x, c, env, comps, stack, prefix, posn, fields, errors):
             sub = dict(d["value"])
             sub["args"] = [dict(a, value = _subst(a["value"], env, {})) for a in d["value"]["args"]]
             ienv = _bind(inner, sub, errors)
-            r = _member_fields(x, inner, ienv, comps, stack + [inner["name"]], prefix + d["name"] + ".", d["pos"], fields, errors)
+            r = _member_fields(x, inner, ienv, comps, stack + [inner["name"]], prefix + d["name"] + ".", d["pos"], fields, errors, heads)
             fields.append({"name": f, "star": "", "value": r if r != None else {"kind": "name", "id": "None", "pos": d["pos"]}, "pos": d["pos"]})
             continue
         field = {"name": f, "star": "", "value": _subst(d["value"], env, {}), "pos": d["pos"]}
         if d.get("on") != None:
             field["on"] = _triggers(d, c, env, local, errors)
+            if d.get("start", False):
+                field["on"] += [dict(tr) for tr in heads if tr["id"] not in [t["id"] for t in field["on"]]]
+                field["start"] = True
         fields.append(field)
     ret = c["body"][-1] if c["body"] and c["body"][-1]["kind"] == "return" else None
     return _subst(ret["value"], env, {}) if ret != None else None

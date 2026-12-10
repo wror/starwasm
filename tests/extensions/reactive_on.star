@@ -4,7 +4,7 @@
 # fire reads as None; a value that is None only because of one keeps x's
 # value (in a struct block, each such field keeps its own). x counts as
 # changed whenever it is computed (an event), even with the same value.
-# It isn't computed on the first run: until a trigger fires it reads as
+# It isn't computed on startup: until a trigger fires it reads as
 # None (`??` gives a value till then), but as the identity in its own
 # definition. Input: reactive_on.in.
 
@@ -38,7 +38,7 @@ print("latest:", latest)
 big on a_ev: a_ev.v if a_ev.v > 2 else None   # a filter: None written is no event
 print("big:", big ?? "-")
 
-doubled : count * 2                       # None (unset) until count fires: ...
+doubled : count * 2                       # None (explicit, as count's) until count fires: ...
 print("doubled:", doubled)
 safe : (count ?? 0) * 2                   # ... so ?? gives a value till then
 print("safe:", safe)

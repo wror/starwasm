@@ -1,7 +1,7 @@
 // repl.mjs — an interactive Starlark session on top of the compiler.
 //
 //   node host/repl.mjs [--check | --nocheck] [--contagiousnone | --nocontagiousnone]
-//                       [--globalreassign] [--globalredefine] [--recursion] [--rollback]
+//                       [--globalreassign] [--globalredefine] [--recursion]
 //                       [--descriptor_set=FILE] [compiler.wasm]
 //                       (default: compiler/main.star, compiled when needed
 //                        by host/wasmcache.mjs, as host/run.mjs does)
@@ -10,14 +10,14 @@
 // one with type errors is reported and not run (as after `.check on`);
 // --nocheck: inputs are not checked until `.check on`.
 // --contagiousnone (the default) and --nocontagiousnone: the "contagious
-// None" extension (EXTENSIONS.md), on or off in the whole session, with
-// reactive variables or without.
+// None" extension (EXTENSIONS.md), on or off in the whole session (off,
+// the session can't have reactive variables).
 // Otherwise the session is compiled in starlark-go's default dialect, as
 // files are: no rebinding a top-level name in a later input (but `_`), no
 // while loops, no if/for at top level, no recursion; the other flags turn
 // on the compiler's options of the same name (--globalredefine:
-// --globalreassign, and a function may be defined again too; --rollback:
-// an update in which an error was caught is undone). --descriptor_set=FILE:
+// --globalreassign, and a function may be defined again too).
+// --descriptor_set=FILE:
 // the binary FileDescriptorSet whose .proto files proto.file() opens, as
 // for host/run.mjs; the type checker then types the proto module's values
 // from it too. Any other option prints this text.
@@ -79,7 +79,7 @@ import { compileStar, defaultCompiler } from "./wasmcache.mjs";
 import { pastedInput, Session } from "./repl_core.mjs";
 
 const args = process.argv.slice(2);
-const DIALECT_FLAGS = new Set(["--globalreassign", "--globalredefine", "--recursion", "--contagiousnone", "--nocontagiousnone", "--rollback"]);
+const DIALECT_FLAGS = new Set(["--globalreassign", "--globalredefine", "--recursion", "--contagiousnone", "--nocontagiousnone"]);
 const CHECK_FLAGS = new Set(["--check", "--nocheck"]);
 const isOption = (a) => a.startsWith("-") && a !== "-";
 const known = (a) => DIALECT_FLAGS.has(a) || CHECK_FLAGS.has(a) || a.startsWith("--descriptor_set=");

@@ -168,7 +168,7 @@ standard input.
   constant, or a counter like `updates: order.updates + 1` reading only
   the variable itself) is recomputed on every update, as is every field of
   a new member or one missing from the previous value. The fields of a
-  nested block follow the same rule each on its own. (The first run, a
+  nested block follow the same rule each on its own. (Startup, a
   redefinition and an assignment on standard input compute every field.)
   Code: reactive.star (`_field_deps`, `_partial`; at run time `_r_fresh`,
   `_r_fresh_self`, `_r_sub`); test: tests/extensions/reactive_partial.star.
@@ -281,8 +281,8 @@ standard input.
   struct(id = 1, product = "foo", size = 4)]`, `product_request` is
   `[struct(id = 2, product = "bar"), struct(id = 1, product = "foo")]`
   and `response` is `struct(id = 1, name = "foo", qty = 4)`.
-  - A relation starts empty, and its definition isn't evaluated on the
-    first run: only an update evaluates it. So a relation whose definition
+  - A relation starts empty, and its definition isn't evaluated on
+    startup: only an update evaluates it. So a relation whose definition
     reads no reactive variable (`a fill:` with `qty: 0`) is never
     evaluated: it only declares the relation and its fields, and gets its
     members from standard input.
@@ -294,9 +294,8 @@ standard input.
     the end of the list, and the last one made is the relation's *current
     member*; the relation counts as changed (even if the member is the
     same as before), so what reads it is recomputed. Any other change that
-    the relation reads (what its fields with triggers, its field `del`, or
-    its conditions read: see below) recomputes every member, each keeping
-    its place.
+    the relation reads (what its field `del` or its conditions read: see
+    below) recomputes every member, each keeping its place.
   - Keys: a member's key, its `id`, is, for a block with a field `id` of
     its own, that field (computed for the event: the member is exactly as
     written, and is replaced by the next one with that id); else the
@@ -359,11 +358,12 @@ standard input.
   - Members are computed field by field, in dependency order, as a lone
     block is (above). In the block, the relation's name is the member
     being computed (a self-reference): its fields computed so far in this
-    update, the others as they were (for a new member, the identity). A
-    field with triggers of its own (`f on t: ...`) reads a field written
-    after it as it was before the update, as a definition with triggers
-    reads a later variable, so that field is computed after it. A field
-    that reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
+    update, the others as they were (for a new member, the identity). (In
+    a relation of instances, a component's definition with triggers,
+    which becomes a hidden field of the member, reads one written after it
+    as it was before the update, as a definition with triggers reads a
+    later variable, so that field is computed after it.) A field that
+    reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
     whenever its member is; another, when something it reads changed (a
     field of the member that it reads included); a new member's,
     always. (A nested block's fields each so.)
@@ -372,8 +372,8 @@ standard input.
     fields are (after the fields it reads as `name.field`), and must be a
     bool: True deletes the member, False
     keeps it, and anything else fails the update ("x.del is an int, not a
-    bool"); one that isn't computed (a field with triggers that haven't
-    fired) keeps it. A deleted member takes with it the members of
+    bool"); one that isn't computed (in a relation of instances, a
+    definition with triggers that haven't fired) keeps it. A deleted member takes with it the members of
     relations triggered by this one that have its `id` (a cascade). A
     member deleted at creation is never seen; one deleted and made again
     (its trigger fires again) comes back, fresh. `del` isn't a field of
@@ -388,43 +388,31 @@ standard input.
     0`). The type checker requires a bool. Tests:
     tests/extensions/reactive_relation_del*.star,
     reactive_relation_err_del_lone.star.
-  - Fields with triggers (in a relation with `on`): `field on t1, t2:
-    value` is computed only when one fires, and reads them as `x on t:`
-    does (one that didn't fire is None; a value that is "no event" keeps
-    the field's value). The relation's own triggers fire only for the
-    member they make, so in any other member a lone one reads as a trigger
-    that didn't fire: an existing member never takes a later event's
-    value. So with `a zombie on spawn`, `pos on spawn, tick: spawn ??
-    step(...)` starts where it spawned and steps on each tick, and a field
-    whose triggers don't include the relation's is None (unfired) until
-    one fires (`zombie.moves ?? 0`):
-
-        a zombie on spawn:
-            pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
-            moves on tick: (zombie.moves ?? 0) + 1
-            del: zombie.pos in HOLES    # fallen into a hole
-
-        a scene on zombie:          # a member per zombie, same id, gone with it
-            label: "z" + str(zombie.id) + "@" + str(zombie.pos)
-
-    In the block, iterating over the relation itself (`[z.pos for z in
+  - A field can't have triggers of its own (`f on t:` in a block is an
+    error: "a field of a struct block can't have triggers (on)"). State
+    that each member keeps and steps on its own events is a component's,
+    in a relation of instances (below): its `return on t:` block's
+    definitions are computed when the member is made and when a trigger
+    fires. With `a zombie on spawn: new_zombie(spawn, tick, ...)`, a
+    zombie starts where it spawned and steps on each tick
+    (tests/extensions/reactive_component_return_on.star). In a member,
+    the relation's own triggers read as None unless they made it: an
+    existing member never takes a later event's value.
+  - In the block, iterating over the relation itself (`[z.pos for z in
     zombie]`) gives its members as they were before the update, so every
     member computes from the same picture (all the zombies move at once).
-  - An update in which a member has a None its definition doesn't allow
-    fails as a whole, as for any variable (an unfired field is fine).
-  - Rules: triggers (`on`) need contagious None (the default in a
-    reactive program); only the fields of a relation with triggers can
-    have them. Standard input can't assign a relation that reads reactive
+  - An update in which a member has an unhandled None fails as a whole,
+    as for any variable (an unfired field is fine).
+  - Rules: standard input can't assign a relation that reads reactive
     variables (it is computed). The type checker types the members field
-    by field (`T | None` for a field with triggers that don't include the
-    relation's).
-  - Code: parser.star (`parse_struct_def`, `parse_struct_block`'s field
-    triggers, `_iterated`), reactive.star (`_rel_def`; at run time
+    by field.
+  - Code: parser.star (`parse_struct_def`, `parse_struct_block`,
+    `_iterated`), reactive.star (`_rel_def`, `_no_field_on`; at run time
     `_r_rel`, `_r_key`, `_r_rel_member`), typecheck/infer.star
     (`_infer_on_relation`, `_on_shape`). Tests:
-    tests/extensions/reactive_relation*.star (reactive_relation_on.star:
-    the zombies; reactive_relation_on_relation.star: a relation triggered
-    by a relation), reactive_relation_err_*.star.
+    tests/extensions/reactive_relation*.star
+    (reactive_relation_on_relation.star: a relation triggered by a
+    relation, its state in a component), reactive_relation_err_*.star.
   - Read in a definition, a relation is its *current member*, the one
     last added; iterated over (a comprehension's `for m in x`, or the
     argument of a builtin that iterates, `len(x)`, `sorted(x)`, ...), it is
@@ -447,29 +435,21 @@ standard input.
     order 5's latest fill. The trigger itself is always found (it is the
     member just added). A new member made without a key (triggered by a
     variable with no `id`) reads current members, as lone definitions do.
-  - No member: with contagious None (the default), a relation that has no
-    member for the update (it is empty, or none matches the key) reads as
-    None in a definition, whose provenance says so (`("relation", "fill",
-    file, line, col)`, where the read is). `??` replaces it (`fill.qty ??
-    0`); a field left None (where it doesn't end in `?? None`) makes the
-    update fail, and its `xError` member says which field and why (see
-    "No None fields"). A lone definition computed from an empty relation
-    is unset until the relation has a member (see "Atomic updates": the
-    observers that read it don't run till then). Tests:
-    tests/extensions/reactive_relation_keyed.star, and
-    reactive_relation_keyed_off.star without contagious None.
+  - No member: a relation that has no member for the update (it is
+    empty, or none matches the key) reads as None in a definition, whose
+    provenance says so (`("relation", "fill", file, line, col)`, where the
+    read is). `??` replaces it (`fill.qty ?? 0`); a relation's field left
+    None (where it doesn't end in `?? None`) makes the update fail, and
+    its `xError` member says which field and why (see "No None fields").
+    A lone variable (or a field of its block) that is None because it
+    reads an empty relation holds an explicit None (see "Contagious
+    None"): `last : order.item` is None, on startup and after, until
+    order has a member, and the observers that read it run with that
+    None. Test: tests/extensions/reactive_relation_keyed.star.
   - A lone struct block that reads a relation is always "updated" by the
     relation's member: its implicit `id` is the current member's id of the
     first relation it reads that changed (else of the first one it reads),
     whatever its id was before.
-  - Unset (only with `--nocontagiousnone`; with contagious None, see "No
-    member" above): while a relation has no member, a definition that
-    reads it isn't evaluated, nor is a relation's definition when a
-    relation it reads has no member for the update's key, so a lone variable computed from it (directly or
-    through other variables) is unset, and so is everything computed from
-    that. Definitions and observers that read an unset variable are
-    skipped (on the first run and in updates) until it is set. (Observers
-    reading only the relation itself run: its list is always set.)
   - Self-reference in a relation reads the member being replaced: the one
     with the triggering change's `id`, or the identity if there is none
     (the member is new). So `balance: account.balance + deposit.amount`
@@ -500,8 +480,7 @@ standard input.
     "undefined", as without relations: `total(x)` with no `total`, or a
     bare `qty` (in `qty: request.qty ?? qty`, meaning the previous value,
     which is `order.qty`). A member is a struct, and a misspelling
-    shouldn't silently become a relation that is never set, leaving the
-    relation that reads it unset too. An implicit relation is there from the start of the
+    shouldn't silently become a relation that never has a member. An implicit relation is there from the start of the
     program, so any definition or observer may read it, even above the
     relation that makes it one; a name that only lone definitions or
     observers read is still "undefined". It is a relation like any other:
@@ -580,8 +559,8 @@ standard input.
     that there is no member; `value` is the None, with its provenance
     (`provenance(orderError.value)`: where it came from, the error it
     carries). xError is a relation like any other: an observer reads its
-    list, a definition its current member (and is unset until there is
-    one), it counts as changed when it gets a member, and standard input
+    list, a definition its current member (None until there is one), it
+    counts as changed when it gets a member, and standard input
     can assign it. Its own members hold a None by design, and always
     apply; it has no relation of errors of its own. Defining `xError`
     yourself is a compile error ("defined twice"). In the REPL, a new
@@ -598,10 +577,12 @@ standard input.
     unnoticed: `<stdin>:3: update not applied: sale would be None
     (after a change of phase): it reads its own previous value, and has
     none yet`, or, for a None that started elsewhere, where it did
-    (`None at prog.star:21:8`, `relation bite at prog.star:16:32`). Not
-    when the None is an error's (its traceback was printed when it
-    happened), nor for an input that doesn't fit (reported as such, see
-    above). In the REPL the positions are `<input N>`'s; there, a
+    (`builtin get at prog.star:18:8`, `relation bite at
+    prog.star:16:32`). A None that came from an error is reported with
+    the error's traceback instead, whether or not the program reads
+    xError (the traceback is printed only now: an error whose None isn't
+    rejected isn't reported at all). Not for an input that doesn't fit
+    (reported as such, see above). In the REPL the positions are `<input N>`'s; there, a
     relation's errors are echoed instead (the echo reads them).
     Code: reactive.star (`_r_report`, called by `_r_transact`;
     none.star's `_n_origin`). Test:
@@ -612,17 +593,16 @@ standard input.
     reactive_relation_err_errors.star.
   - In the REPL, the echo of a relation computed from others prints the
     member just added (`order = struct(id = 1, ...)`), on every update that
-    adds one. Typing a variable that is unset prints nothing.
+    adds one.
   - Code: parser.star (`starts_relation`, `parse_struct_def`; it sets
     `relation`), reactive.star (`transform`; at run time `_r_relation`,
     `_r_upsert`, `_r_tid`, `_r_rel_id`, `_r_lone_id`, `_r_rel_self`,
-    `_r_ready`, `_r_apply`; keyed reads: `_r_read`,
-    `_r_member`, `_r_unmatched`). In a self-referencing definition the
-    `_r_*` operations pass a None through, as any operation does. Values: `%reactive["x"]` is the current member (the
-    prelude's `_unset` while there is none, as for unset lone variables),
-    `%reactive["x[]"]` the list; each update builds a new list, so a failed
-    update restores the old one. Each node in `%nodes` also lists the
-    variables it reads that may be unset, and runs only when they are set.
+    `_r_apply`; keyed reads: `_r_read`, `_r_member`). In a
+    self-referencing definition the `_r_*` operations pass a None
+    through, as any operation does. Values: `%reactive["x"]` is the
+    current member (the prelude's `_unset` while there is none, which a
+    read turns into a None), `%reactive["x[]"]` the list; each update
+    builds a new list, so a failed update restores the old one.
     Tests: tests/extensions/reactive_relation*.star, the end of
     tests/repl/session.in.
 - Redefinitions: with `--globalreassign` (in the browser REPL, "allow
@@ -634,7 +614,7 @@ standard input.
       y : x * 10
       x : a + 2      # y is now 30, and follows a + 2 from here on
 
-  - On the first run each definition runs where it is, as written; a
+  - On startup each definition runs where it is, as written; a
     redefinition's value counts as a change of x, so what reads x
     (definitions and observers, wherever they are) is recomputed right
     away, as for standard input.
@@ -664,16 +644,16 @@ standard input.
     tests/extensions/reactive_redefine.star, reactive_err_redefine_*.star,
     tests/types/redefine.star, tests/repl/redefine.in (run with
     `--globalreassign`).
-- First run: the program runs top to bottom as written; `x : e` just sets
+- Startup: the program runs top to bottom as written; `x : e` just sets
   x there. Errors and tracebacks are those of the same program with `=`.
-- Freezing: once the first run reaches the end of the top level, the main
+- Freezing: once startup reaches the end of the top level, the main
   module is frozen, as a loaded module is once it has run: every
   non-reactive top-level variable and function is deep-frozen (lists,
   dicts, sets, structs, function defaults, closures' captured variables).
   So what updates run (definitions, observers, the functions they call,
   input expressions) can't mutate non-reactive state: `log.append(x)` in
   an observer fails with "append: cannot append to frozen list", like any
-  update error (reported, rolled back). The first run itself mutates
+  update error (reported, rolled back). Startup itself mutates
   freely, and so may updates applied at sync points before the end (the
   REPL's replay: an update that succeeded live, frozen, also succeeds
   there). Reactive values aren't frozen unless they are (or hold)
@@ -696,7 +676,7 @@ standard input.
   (`counts.update(n = n)`), through a function it calls, transitively
   (`via(n)`, where `via` calls `record`, which calls `log.append`), or by
   passing to a function a collection the function mutates
-  (`fill(log, n)`). The first run, which freezing doesn't cover, is
+  (`fill(log, n)`). Startup, which freezing doesn't cover, is
   checked the same way. A definition may build and fill collections of
   its own: `fill([], n)`, or a function that makes a list, appends to it
   and returns it.
@@ -779,7 +759,7 @@ standard input.
     the operand's, `id` and all.
   - If each operand that changed is None (no event), x keeps its value
     and doesn't count as changed: what reads it isn't recomputed.
-  - On the first run nothing has changed yet: it is plain `??`.
+  - On startup nothing has changed yet: it is plain `??`.
   - What counts as a change is as in "Updates": an assigned variable is
     changed even with the same value (the same event again), a computed
     one only if its value differs.
@@ -824,19 +804,20 @@ standard input.
     of a relation), the else is None, "no event": `big on reading:
     reading.v if reading.v > 100`. Without, it is the variable's (or the
     field's) own previous value: `value : n if n >= 0` keeps the value
-    when n is negative (on the first run, a false cond leaves it unset,
-    as a self-reference with no previous value does). Test:
+    when n is negative (on startup, a false cond leaves it None, as a
+    self-reference with no previous value does, which makes startup
+    fail: give it triggers, `value on n: n if n >= 0`, to be None till
+    then). Test:
     tests/extensions/reactive_filter.star.
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
-  - x isn't computed on the first run (nothing has fired). Until a
+  - x isn't computed on startup (nothing has fired). Until a
     trigger fires it reads as None (`("unfired", x, file, line, col)`), so
     `count ?? 0` gives a value till then; in x's own definition it reads
     as the identity, as any first self-reference, so `count + 1` counts
-    from 0. A definition that reads x before it fires is None too:
-    unset on the first run, waiting (not reported), and an update in
-    which it is recomputed and still None fails as for any None (the
-    report says x hasn't fired yet): write `x ?? default`.
+    from 0. A definition that reads x before it fires is None too, an
+    explicit None (see "Contagious None"), on startup and after, until x
+    fires: write `x ?? default` for a value till then.
   - Forward references: in a definition with triggers, a read of a
     reactive variable defined later in the program (not a trigger) is
     that variable's value from before the update, and not a dependency.
@@ -844,7 +825,7 @@ standard input.
     keypad whose gate reads `active`, computed below from the keypad's
     own value (`value on key: ... if active else None`, then `active :
     value < 100`), sees `active` as it was before the key. (A definition
-    with triggers isn't computed on the first run, so the later variable
+    with triggers isn't computed on startup, so the later variable
     always has a value by then.) A plain definition can't read a later
     variable: "used before its definition". Test:
     tests/extensions/reactive_on_forward.star.
@@ -891,7 +872,7 @@ standard input.
     their own.
   - name itself is an event: in the update that makes the list it
     doesn't change; it is computed as a definition with triggers is (its
-    triggers, or else what it reads), isn't computed on the first run,
+    triggers, or else what it reads), isn't computed on startup,
     and reads as None until an item comes (`n ?? 0`). A None as the list
     (a trigger that didn't fire, a filter `... if cond else None`)
     splits nothing, as does an empty list; anything else but a list or
@@ -974,6 +955,26 @@ standard input.
     = del)`. A field with triggers is None in what it returns until one
     fires (`z.pos ?? 0` outside; its type is `T | None`). Test:
     tests/extensions/reactive_component_return.star.
+  - `return on t1, t2:` + a struct block: the same, but each field is a
+    definition with those triggers that is also computed when the
+    instance is made (a lone instance: on startup; in a relation of
+    instances: when the relation's trigger makes the member), and in
+    which the field reads itself, the first time, as None (not the
+    identity, as `x on t:` does):
+
+        def new_zombie(start, tick, human, others):
+            return on tick:
+                pos: step(pos, human, others) ?? start
+                moves: (moves + 1) ?? 0
+                del: pos in HOLES
+
+    A zombie starts at `start` (step gets None, its error becomes a
+    None, `??` replaces it, and nothing is reported), then steps on each
+    tick, and on nothing else. Code: parser.star (`_starts_return_on`),
+    component.star (`_block_returns` marks the definitions "start";
+    `_member_fields` adds the relation's triggers to theirs),
+    reactive.star (`_r_self_first`; `_r_rel_member`). Test:
+    tests/extensions/reactive_component_return_on.star.
   - A component may instantiate components (`sp : spinner(plus, minus)`
     inside `labeled`: `l1.sp.value`), but not itself.
   - The body is reactive definitions (lone ones, with or without
@@ -1159,20 +1160,63 @@ Four things about None: an operation on it gives None instead of an
 error; it is never coerced, to False or to an empty sequence (in an
 expression that is None again, in an `if`, `while` or `for` statement an
 error), and `??` is how a program replaces it; a None knows where it
-comes from; and in a reactive program, once it is running, every error
-becomes such a None.
+comes from; and in a reactive program, every error becomes such a None
+(see "Errors in a reactive program").
 
 ### Errors in a reactive program
 
-**A reactive program doesn't stop on an error once its first run is
-done.** (This is the default: contagious None is on in every program with
-reactive variables, unless it is compiled with `--nocontagiousnone`.)
+Contagious None is on in every program with reactive variables, and they
+need it: compiling one with `--nocontagiousnone` is an error ("reactive
+variables need contagious None"). Without contagious None a program is
+plain Starlark. The rules below are for a reactive program.
+
+A reactive program's code runs in two ways: on startup (the top level,
+once), and in reaction to an event (a line of standard input, or, in
+the REPL, an assignment to a reactive variable: an update). Each is a
+transaction.
+
+**Explicit and unhandled Nones.** A None is *explicit* if
+
+- it is a literal `None` written in the definition itself (`x : None`,
+  `view : None if closed else "open"`, a field `note: None`; also a
+  field of a component's `return:` block, or an argument written in an
+  instance, which is substituted into its definitions); not a None that
+  reaches it another way: from a global (`NOTHING = None`, then `x :
+  NOTHING`), a parameter, or what a function returns;
+- or the definition (or the field of its struct block) allows it, by
+  ending in `?? None` (`sale : prices.get(item) ?? None`), whatever it
+  came from;
+- or it is in a lone variable (or a field of its block) and comes from
+  a relation with no member (`last : order.item`, `y : last + "!"`:
+  waiting for input, by design);
+- or it comes from a trigger that hasn't fired (`doubled : count * 2`
+  with `count on click: ...`), or didn't fire in this update.
+
+Any other None is *unhandled*: one that came from an error, or that was
+passed along (`{}.get(k)`, a function that returns None, a field of a
+relation that reads an empty relation).
+
+**The rules.**
+
+1. Every Starlark error becomes a None, on startup and in reaction to
+   an event.
+2. A transaction fails if, when it ends, an unhandled None would remain
+   in a reactive variable or a relation's member (a field, a nested
+   block's field), in a global (on startup: globals are frozen after
+   it), or given to `write_file`.
+3. So a None that lasts past its transaction is an explicit one.
+4. A lone reactive variable may hold an explicit None; so may a field of
+   a relation's member, but never the member itself (a relation has no
+   member rather than a None one).
+
+**An example.**
 
     def ratio(a, b):
         return a // b            # line 2
 
     n : 4
     half : ratio(100, n)         # line 5
+    safe : ratio(100, n) ?? 0
     print("half is", half)
 
 Sending `n : 0` on standard input prints, on stderr,
@@ -1182,22 +1226,15 @@ Sending `n : 0` on standard input prints, on stderr,
       prog.star:2:14: in ratio
     Error: floored division by zero
 
-and nothing on stdout: `half` may not be None (its definition doesn't end
-in `?? None`), so the update fails as a whole, every reactive variable
-keeps its value (`n` is still 4), and `halfError` gets a member that
-says why (see "Atomic updates" below). The program then waits for the
-next line, and `n : 5` prints `half is 20`. Defined as `half : ratio(100,
-n) ?? None`, it may be None: then `n : 0` prints `half is None`.
+and nothing on stdout: `half` gets the error's None, which its definition
+doesn't make explicit, so the update fails as a whole: every reactive
+variable keeps its value (`n` is still 4), and `halfError` gets a member
+that says why (see "Atomic updates" below). The program then waits for
+the next line, and `n : 5` prints `half is 20`. `safe` got the same
+error, but `??` replaced its None: had `half` been defined as `ratio(100,
+n) ?? None`, the update would stand, `half is None` would be printed, and
+nothing would be reported.
 
-- When: during updates, i.e. whenever a line of standard input (or, in
-  the REPL, an assignment to a reactive variable) is being applied: the
-  expressions on the line, the definitions that are recomputed, the
-  observers that are re-run, and every function they call. The first run
-  of the top level is as in any program: an error there is an error, the
-  program exits with it, since a program that can't start has nothing to
-  keep running. (In a program without reactive variables that turns
-  contagious None on, only errors caused by a None are caught: see "None
-  further in" below.)
 - What: every Starlark error: a division by zero, an index out of range,
   a key not in a dict, a wrong type, a missing field or method, a wrong
   number of arguments, a failed unpacking, a frozen value, `fail(...)`,
@@ -1210,48 +1247,59 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
   - anything else in a function (a statement: an unpacking, an
     assignment to a frozen list, `fail`): the call of that function is
     None;
-  - anything else in a definition: its value is None; in an observer
-    (a top-level expression statement): the statement stops there, and
-    the next observer runs; in a relation's condition: there is no
-    member (the condition failed as a whole).
-
-  A definition that is None, or a field of its struct block that is,
-  then makes the update fail, unless it allows the None (below).
+  - anything else in a definition: its value is None; in a relation's
+    condition: there is no member (the condition failed as a whole).
+  - An error in a statement of the top level or of an observer (a
+    top-level expression statement), such as `if` or `for` on a None,
+    has no value to become: it fails the transaction as an error, with
+    its traceback.
+- When it is reported: only when its None is rejected, at the end of
+  the transaction, with the same traceback as if it had ended the
+  program (where the error happened). An error whose None is replaced
+  (`??`), dropped (an observer's value, `print`'s argument, a value a
+  function doesn't return), or allowed (`?? None`) isn't reported at
+  all. The runtime's host keeps each error's traceback until the
+  transaction ends (`caught` and `report_error` in host/wasmhost.mjs).
+- `print` is for diagnostics: it prints what it is given, a None as
+  `None`, and never fails a transaction or undoes one. A file written
+  with `write_file` is an effect: it is written only once the
+  transaction succeeds (the host holds it till then), dropped if it
+  fails, and an unhandled None given to `write_file` fails it
+  (`_r_write_file`, in the main module).
+- Startup: the top level runs as written, with every error turned into a
+  None (rule 1). At its end, an unhandled None in a reactive variable
+  (`sale : struct(n = 1) if phase == "POS" else sale` before a sale: it
+  reads its own previous value, and there is none), in a global the
+  main module assigns at top level (one whose assignment doesn't say
+  `?? None`; a literal None written in a top-level statement that
+  assigns or changes it, `g = ...`, `g[k] = ...`, `g.append(...)`, is
+  explicit, as in a definition), or given to `write_file` makes startup
+  fail: each is
+  reported (`prog.star:8: startup failed: sale would be None: it reads
+  its own previous value, and there is none on startup`; an error's
+  traceback), what was printed stays printed, the files written are
+  dropped, and the program ends with exit status 1. In the REPL, the
+  input is refused. Code: reactive.star (`_r_start`, `_r_init`,
+  `_r_globals`, `_r_startup`); tests:
+  tests/extensions/reactive_startup_fail.star, reactive_explicit.star.
 - Atomic updates: an update (a line of standard input, or a
   redefinition with `--globalreassign`) applies as a whole or not at all.
-  Each definition may be None only where it says so, by ending in `??
-  None` (`sale : prices.get(item) ?? None`, or a field `note: x.note ??
-  None`), or by being `None`. If any other one gets a None, or a field of
-  its struct block does (a nested block's too), whether from an error or
-  from a None it read, the update stops there and is undone: every
-  reactive variable gets back the value it had before the line, the line
-  included (an input that leads to such a None is rejected). The
-  variable's relation of errors, `<name>Error`, then gets a member for
-  that None, as an update of its own (which recomputes what reads it);
-  see "Errors" under relations: every reactive variable has one. So a
-  variable is never None where its definition doesn't say it may be, and
-  what reads it can count on it (the type checker does: "Fallible
-  operations" under "Static types"). (If the update of the errors fails
-  as well, it is reported on stderr and nothing more is done.)
+  If a variable gets an unhandled None, or a field of its struct block
+  does (a nested block's too), the update stops there and is undone:
+  every reactive variable gets back the value it had before the line,
+  the line included (an input that leads to such a None is rejected),
+  and the files written are dropped. The variable's relation of errors,
+  `<name>Error`, then gets a member for that None, as an update of its
+  own (which recomputes what reads it); see "Errors" under relations:
+  every reactive variable has one. So a variable never holds an
+  unhandled None, and what reads it can count on that (the type checker
+  does: "Fallible operations" under "Static types"). (If the update of
+  the errors fails as well, it is reported on stderr and nothing more is
+  done.) An update in which every None is explicit stands, whatever
+  errors made them.
   - Observers run once an update has succeeded, each once, in source
     order, with the values the update left; an update that fails runs
     none (the error update runs those that read the relations of errors).
-  - On the first run, a definition that is None where it doesn't allow it
-    (because it reads an empty relation, say) leaves its variable unset:
-    the observers that read it don't run, and it is computed by the
-    first update that changes what it reads (which fails if it is still
-    None then). A definition that reads an unset variable isn't computed
-    (on this run or in an update), and its variable is unset too: what it
-    calls never gets that None.
-    At the end of the first run, each variable so left unset is reported
-    on stderr (`prog.star:12: latin is unset: latin.text would be None:
-    it reads its own previous value, and there is none on the first
-    run`), unless the program reads its errors (xError), or the None is
-    a relation's that has no member yet (that waits for input, by
-    design), or an error's (whose traceback was printed). The REPL shows
-    it as a warning on the input that defined the variable, and accepts
-    the input. Code: reactive.star (`_r_init`, `_r_report_init`); test:
-    tests/extensions/reactive_unset.star.
   - `x ?? None` is x itself, its None and where it comes from included:
     it only says that x may be None.
   - A relation that must wait for another (no shipment until there is a
@@ -1260,24 +1308,12 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
     would reject what triggers it.
 
   Code: ext/reactive.star (`_r_transact`, `_r_bad`, `_r_reject`,
-  `_r_init`, `_nullable`), ext/none.star (`??`). Tests:
+  `_r_explicit`, `_r_init`, `_nullable`), ext/none.star (`??`). Tests:
   tests/extensions/none_reactive.star, none_reactive_errors.star,
-  none_reactive_relation.star, reactive_relation_keyed.star.
-- Rollback, if asked for: with the compiler option `--rollback`
-  (compiler/main.star, host/run.mjs, host/repl.mjs; a test's
-  `# option:rollback`), an update in which any error was caught is undone
-  too, even where the definition allows the None it gave (`?? None`, or
-  `??` with a default): every reactive variable gets back the value it
-  had before the input line. Errors in observers count too (the values
-  are put back, what they printed stays printed). `--rollback` does
-  nothing without contagious None (`--nocontagiousnone` always undoes a
-  failed update, at its first error). Code: the runtime counts the errors
-  caught during updates (`catch_count`), and `_r_transact` restores its
-  saved values if the count moved (`_n_failed`). Test:
-  tests/extensions/none_reactive_rollback.star.
+  none_reactive_relation.star, reactive_relation_keyed.star,
+  reactive_explicit.star.
 - The original error, for the programmer, in two places:
-  - on stderr, when it happens: the same traceback and message as if it
-    had ended the program (above);
+  - on stderr, when its None is rejected (above);
   - in the None: its trace starts with the entry
     `("error", message, file, line, col)`: the error's message, and the
     file, line and column of the innermost frame of that traceback, i.e.
@@ -1290,18 +1326,20 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
         cause : [e for e in provenance(half) if e[0] == "error"]
         print("half failed:", cause[0][1]) if cause else None
 
-    An error in a condition (`if xs[9] > 1:`) or in
-    an observer has no value to live in: it is only on stderr.
-- What can still stop it: an error in the first run; an internal error
-  (a Wasm trap, such as the engine's own stack overflowing: exit status
-  3); the end of standard input, which is how it ends normally. A line
-  of input that isn't valid (syntax, an unknown variable) is reported and
+- What can still stop it: a startup that fails; an internal error (a
+  Wasm trap, such as the engine's own stack overflowing: exit status 3);
+  the end of standard input, which is how it ends normally. A line of
+  input that isn't valid (syntax, an unknown variable) is reported and
   ignored, as before.
 - Left as it was by an error: output already printed; changes already
   made to mutable reactive values (a list appended to before the error);
   and a `for` loop cut short by an error leaves the list or dict it was
   over marked as being iterated, so later changes to that value fail
   (and give None).
+- Not covered yet: the globals of loaded modules (an error while one
+  runs, on startup, becomes a None too, but a None left in its globals
+  isn't checked), and `write_file` called from a loaded module (it isn't
+  held, nor checked for a None).
 
 ### The rest
 
@@ -1405,7 +1443,7 @@ n) ?? None`, it may be None: then `n : 0` prints `half is None`.
   around such a comparison; the comparison's `try` catches it.)
 - None further in: a None inside a container handed to a builtin or an
   operator doesn't stop the program either, in any program with
-  contagious None, first run included. `sorted([1, None])`,
+  contagious None, startup included. `sorted([1, None])`,
   `max(l)`, `",".join(["a", None])`, `"%d" % (None,)`, `[None] < [1]`,
   `abs(*[None])`, also through a value (`f = sorted; f(l)`): what would
   fail because of the None gives None instead (false, in a condition),
@@ -1833,8 +1871,8 @@ types (but see None below) and no classes; types are structural.
   anything but a dict it made itself, not while looping over it, or a
   list it made, by an index each of its literals has, that it doesn't
   shrink or give away: a list index may be out of range, a value
-  iterated over can't change, and every global is frozen after the first
-  run (a closure's dict too, with the global that holds the closure). A
+  iterated over can't change, and every global is frozen after startup
+  (a closure's dict too, with the global that holds the closure). A
   lambda that may fail is `T | None` itself. A call with `*args` or
   `**kwargs` is `T | None` (how many arguments, and which names, isn't
   checked). A dict key or set element must be hashable (`Hashable`,
@@ -2345,7 +2383,7 @@ reads no other becomes a line of the program's standard input.
 - Options: `--addr=HOST:PORT` (default `localhost:8080`),
   `--templates=DIR` (default: the program's directory), `--journal=FILE`
   (host/run.mjs's: the data is back after a restart; the journal also
-  holds the counter's lines), and the compiler's `--rollback`,
+  holds the counter's lines), and the compiler's
   `--nocontagiousnone`, `--contagiousnone`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Not covered: delete; choosing a member by anything but `id`; nested
@@ -2433,7 +2471,7 @@ reading these relations:
   unless the reply has a field `id`). A call that fails becomes a member
   of `M_failure`: the call's fields, `M_call_id`, `code` (`UNAVAILABLE`,
   `DEADLINE_EXCEEDED`, ... as gRPC names them) and `message`. Each is only
-  sent if the program reads it. Calls that the first run (or a journal's
+  sent if the program reads it. Calls that startup (or a journal's
   replay) makes aren't made again.
 - One update at a time, as for HTTP (a form posted, a request, a reply
   are each an update); a program may serve HTTP and gRPC at once

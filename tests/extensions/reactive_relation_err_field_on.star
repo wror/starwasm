@@ -1,4 +1,4 @@
-# error: only a field of a relation with triggers (a name on t:) can have triggers (on)
+# error: a field of a struct block can't have triggers (on)
 tick : 0
-a scene:
+a scene on tick:
     n on tick: 1

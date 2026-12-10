@@ -6,8 +6,8 @@
 # mutable version is forbidden in FRP.
 #
 # A self-reference is the accum, and the library a new dict each time
-# (add_track copies it). The mutable version is caught twice: after the
-# first run the module is frozen (mutating a global in an update fails),
+# (add_track copies it). The mutable version is caught twice: after
+# startup the module is frozen (mutating a global in an update fails),
 # and the type checker rejects a definition that mutates a value it
 # didn't make.
 add : ""                      # sAddTrack: a title added

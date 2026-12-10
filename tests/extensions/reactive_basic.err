@@ -1,9 +1,10 @@
 <stdin>:11:9: bytes are not a value here: want a number, a string, True, False, None, a list [...] or struct(name = value, ...)
 <stdin>:12:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "("
+<stdin>:13:29: prices[3] should be an int, not a float like 100.0
+<stdin>:14: update not applied: label would be None: None at <stdin>:14:9
+<stdin>:15:9: label should be a string, not a bool like True
 <stdin>:16:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "{"
-Traceback (most recent call last):
-  tests/extensions/reactive_basic.star:31:16: in <toplevel>
-Error: unhashable type: list
+<stdin>:17:9: label should be a string, not a list like [1, struct(a = -2.5)]
 <stdin>:18:1: nope is not a reactive variable
 <stdin>:19:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "foo"
 <stdin>:20:11: want ; or the end of the line after a value (a value is a literal: no expressions)
@@ -13,10 +14,7 @@ Error: unhashable type: list
 <stdin>:24:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "{"
 <stdin>:25:23: want ; or the end of the line after a value (a value is a literal: no expressions)
 <stdin>:26:1: size is computed from other reactive variables (width, height): it can't be given a new value
-Traceback (most recent call last):
-  tests/extensions/reactive_basic.star:27:20: in <toplevel>
-  tests/extensions/reactive_basic.star:10:31: in total
-Error: unknown binary op: int + string
+<stdin>:28:7: tax should be an int, not a string like "oops"
 <stdin>:31:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "area"
 <stdin>:32:11: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "p"
 <stdin>:33:12: want ; or the end of the line after a value (a value is a literal: no expressions)

@@ -266,7 +266,7 @@ def unbound_lambda(node, outer, key):
 # ---------------------------------------------------------------- item assignment
 #
 # `x[k] = v` (and `x[k] += v`, `for x[k] in ...`) can fail: a list index out
-# of range, a frozen value (every global, after the first run), a list or
+# of range, a frozen value (every global, after startup), a list or
 # dict that is being iterated over. It can't for a local variable whose
 # every binding is a dict made right there (a literal or comprehension),
 # where the assignment isn't inside a loop over an expression that reads

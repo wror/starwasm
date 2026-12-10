@@ -1,0 +1,2 @@
+<stdin>:4: update not applied: copy would be None (after a change of closed): None at tests/extensions/reactive_explicit.star:12:11
+<stdin>:5: update not applied: gone would be None (after a change of ended): None at tests/extensions/reactive_explicit.star:16:12

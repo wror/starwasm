@@ -19,7 +19,7 @@
 #   - reactive values live in a dict, the module variable "%reactive" ("%"
 #     names can't be written in source), created by a first statement;
 #   - every read of a reactive variable becomes %reactive["x"];
-#   - `x : e` becomes `%reactive["x"] = e`, in place, so the first run is
+#   - `x : e` becomes `%reactive["x"] = e`, in place, so startup is
 #     the program as written (same order, same tracebacks);
 #   - each reactive definition, and each top-level expression statement
 #     that reads reactive variables (an "observer", e.g. print(y)), also
@@ -47,7 +47,7 @@
 # order is a topological order of the dependencies, and an update is one
 # pass over %nodes.
 
-load("../../lib/dsl.star", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "field", "get", "gget", "gset", "i32", "if_", "new", "null", "op", "ret", "set", "while_")
+load("../../lib/dsl.star", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "field", "get", "gget", "gset", "i32", "if_", "is_", "new", "null", "op", "ret", "set", "while_")
 load("../../lib/runtime.star", "S")
 load("../../lib/wasm.star", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.star", "parse_file")
@@ -65,10 +65,24 @@ STR = ref("Str")
 #   _eprint(s)     write str(s) and a newline to standard error
 #   _try(f)        call f(); if it fails, print the traceback to standard
 #                  error and return False (else True)
+#   _report_error(key)
+#                  print the traceback the host kept for the error caught
+#                  whose key is "file:line:col: message" (it is printed
+#                  only now: its None was rejected); True, or False if it
+#                  has none. None: forget the kept tracebacks
+#   _txn(op)       effects (files written): 0 begins a transaction (they
+#                  are held), 1 commits it (done), 2 aborts it (dropped)
+#   _catch_all(on) every error becomes a None (on: 1) or not (0), as on
+#                  startup; returns the previous setting
+#   _exit(code)    end the program with that exit status
 INTRINSICS = {
     "_read_line": ("rt_read_line", 1, 1),
     "_eprint": ("rt_eprint", 1, 1),
     "_try": ("rt_try", 1, 1),
+    "_report_error": ("rt_report_error", 1, 1),
+    "_txn": ("rt_txn", 1, 1),
+    "_catch_all": ("rt_catch_all", 1, 1),
+    "_exit": ("rt_r_exit", 1, 1),
 }
 
 VALUES = "%reactive"  # module variable holding the reactive values
@@ -246,7 +260,7 @@ def _merge_operands(e, self, reactive, relations):
         return None
     return names
 
-def _top_uses(cx, defined, e, self = None, observer = False, reader = None, triggers = None, forward = None, so_far = False):
+def _top_uses(cx, defined, e, self = None, observer = False, reader = None, triggers = None, forward = None, so_far = False, first_none = False):
     """The reactive variables top-level expression e reads, checked to be
     defined already; each read is rewritten to %reactive["x"] (for a
     relation, its current member; in an observer, %reactive["x[]"], the
@@ -265,7 +279,9 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
     update); by default, if there are triggers. so_far: e is a lone
     struct block, whose reads of itself are the block so far
     (_r_lone_self: its fields computed already in this computation, the
-    others as they were; see _so_far)."""
+    others as they were; see _so_far). first_none: e is a definition of a
+    `return on t:` block, which reads itself the first time as None, not
+    the identity (_r_self_first)."""
     cx["uses"] = []
     _expr(cx, e, {}, None)
     deps = []
@@ -288,6 +304,8 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
                 u.update(_prelude_call("_r_rel_self", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn)], posn))
             elif so_far:
                 u.update(_prelude_call("_r_lone_self", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn)], posn))
+            elif first_none:
+                u.update(_prelude_call("_r_self_first", [_name(VALUES, posn), _str(n, posn)], posn))
             else:
                 u.update(_prelude_call("_r_self", [_name(VALUES, posn), _str(n, posn)], posn))
             continue
@@ -465,6 +483,78 @@ def _tid_stmt(name, deps, relation, posn):
     args = [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), names, _name("True" if relation else "False", posn)]
     return _assign(target, _prelude_call("_r_tid", args, posn), posn)
 
+def _global_checks(stmts, reactive):
+    """[(name, its literal Nones)] for the globals that the main module
+    assigns at top level (not in an if or a loop; not those whose
+    assignment says `?? None`), which startup checks for an unhandled
+    None (_r_globals). A global's literal Nones ("line:col", _literal_nones)
+    are those written in the top-level statements that assign or change
+    it (`g = ...`, `g[k] = ...`, `g.append(...)`): a None that came from
+    one of them is explicit; any other (from an error, or passed along:
+    `{}.get(k)`, a function's) isn't."""
+    names = []
+    allowed = {}
+    lits = {}
+    for s in stmts:
+        touched = []
+        if s["kind"] == "assign":
+            ns = []
+            target_names(s["lhs"], ns)
+            touched = ns + _base_names(s["lhs"])
+            for n in ns:
+                if n.startswith("%") or reactive.get(n) != None:
+                    continue
+                if _says_none(s["rhs"]):
+                    allowed[n] = True
+                if n not in names:
+                    names.append(n)
+        elif s["kind"] == "expr" and s["x"].get("kind") == "call" and s["x"]["fn"].get("kind") == "dot":
+            touched = _base_names(s["x"]["fn"]["x"])
+        for n in touched:
+            _literal_nones(s, lits.setdefault(n, {}))
+    return [(n, lits.get(n, {})) for n in names if not allowed.get(n, False)]
+
+def _base_names(t):
+    """The name at the base of t (`g`, `g[k]`, `g.f[k]`), or []."""
+    for _ in range(100):
+        k = t.get("kind")
+        if k == "name":
+            return [t["id"]]
+        if k == "index" or k == "dot" or k == "slice":
+            t = t["x"]
+            continue
+        return []
+    return []
+
+def _says_none(x):
+    """Does AST x have a `?? None` in it?"""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        return len([v for v in x if _says_none(v)]) > 0
+    if t != "dict":
+        return False
+    if x.get("kind") == "binop" and x.get("op") == "??" and type(x.get("y")) == "dict" and x["y"].get("kind") == "name" and x["y"].get("id") == "None":
+        return True
+    return len([v for k, v in x.items() if k != "pos" and _says_none(v)]) > 0
+
+def _effects(x, cg, mc):
+    """Rewrite each call of the builtin write_file in AST x (the main
+    module) to %prelude._r_write_file(%rstate, ...)."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _effects(v, cg, mc)
+        return
+    if t != "dict":
+        return
+    for k, v in x.items():
+        if k != "pos":
+            _effects(v, cg, mc)
+    if x.get("kind") == "call" and x["fn"].get("kind") == "name" and x["fn"]["id"] == "write_file" and cg["is_builtin"](mc, "write_file"):
+        posn = x["fn"]["pos"]
+        x["fn"] = _name("%prelude._r_write_file", posn)
+        x["args"] = [{"name": None, "star": "", "value": _name(STATE, posn), "pos": posn}] + x["args"]
+
 def _prelude_call(fname, args, posn):
     """%prelude.<fname>(args...): a call of a prelude function."""
     c = _call(_name("%prelude." + fname, posn), args, posn)
@@ -492,6 +582,11 @@ def transform(cg, mc):
     """Check where reactive variables are defined and used, and rewrite the
     main module as described at the top."""
     main = mc["mods"][0]
+    # a field of a struct block can't have triggers of its own (a
+    # component's `return:` block can: its fields are definitions)
+    for s in main["stmts"]:
+        if s["kind"] == "reactive" and s["value"].get("block", False):
+            _no_field_on(s["value"], main)
     # components (ext/component.star): instances expanded, defs removed
     main["stmts"], errors = expand_components(main["stmts"])
     if errors:
@@ -526,7 +621,16 @@ def transform(cg, mc):
                 relations[s["name"]] = True
     if not reactive:
         return
+    if mc["contagious_none"] == False:
+        first_r = [s for s in stmts if s["kind"] == "reactive"][0]
+        _err(main, first_r["pos"], "reactive variables need contagious None: a program with reactive variables can't be compiled with --nocontagiousnone")
     mc["ext"]["reactive"] = True
+    # write_file is an effect: held till the transaction succeeds, and
+    # given an unhandled None, it fails it (_r_write_file)
+    own = {}
+    collect_bindings(main["stmts"], own)
+    if own.get("write_file") == None:
+        _effects(main["stmts"], cg, mc)
     # a block's own fields, read without its name: rewritten to x.field
     errors = resolve_fields(stmts, lambda n: cg["is_builtin"](mc, n))
     if errors:
@@ -579,11 +683,10 @@ def transform(cg, mc):
             reactive[n] = {"kind": "reactive", "name": n, "relation": True, "pos": u["pos"], "value": {"args": []}}
             relations[n] = True
             implicit.append(n)
-    # each relation has an implicit one, <name>Error (see _r_reject): a
-    # definition with no fields, which is never evaluated; with contagious
-    # None, so does every lone variable (a None it may not hold makes an
-    # update fail: _r_transact)
-    errored = list(relations) if mc["contagious_none"] == False else list(reactive)
+    # each reactive variable has an implicit relation, <name>Error (see
+    # _r_reject): a definition with no fields, which is never evaluated (an
+    # unhandled None makes an update fail: _r_transact)
+    errored = list(reactive)
     for name in errored:
         ename = name + ERRORS
         if reactive.get(ename) != None:
@@ -608,7 +711,10 @@ def transform(cg, mc):
     out = [
         _assign(_name(VALUES, first), {"kind": "dict", "entries": [], "colons": [], "pos": first}, first),
         _assign(_name(NODES, first), {"kind": "list", "elems": [], "pos": first}, first),
-        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), first), first),
+        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), first, main["path"]), first),
+        # startup is a transaction: every error becomes a None, and files
+        # written are held till it is over (_r_start, _r_startup)
+        {"kind": "expr", "pos": first, "x": _prelude_call("_r_start", [_name(STATE, first)], first)},
     ]
     # implicit relations are there from the start, empty (and so are
     # their relations of errors)
@@ -619,7 +725,7 @@ def transform(cg, mc):
             out.append({"kind": "expr", "pos": posn, "x": init})
             defined[n] = True
     # Redefinitions (--globalreassign): every definition of x assigns it
-    # in place on the first run, as written; once a later one has run, its
+    # in place on startup, as written; once a later one has run, its
     # node replaces the earlier one's in %nodes (_r_add_node), which puts
     # %nodes back in an order where each node comes after the variables it
     # reads (not source order: a definition between the two that reads x
@@ -629,15 +735,11 @@ def transform(cg, mc):
     active = {}  # name -> the variables its active definition reads
     seen_def = {}  # names whose first definition was seen
     nthunks = 0
-    # what may be unset (relations' current members, and lone variables
-    # computed from them, until a relation has a member). With contagious
-    # None (the default here), nothing: a relation with no member for an
-    # update reads as None (_r_read).
-    unset = {} if mc["contagious_none"] != False else dict(relations)
-    # with contagious None, a definition may be None only where it says so
-    # (`... ?? None`): any other None makes an update fail as a whole
-    # (_r_transact), and on the first run leaves the variable unset (_r_init)
-    strict = mc["contagious_none"] != False
+    # (contagious None is on: a definition may hold only an explicit None
+    # (see _r_explicit); any other None makes an update fail as a whole
+    # (_r_transact), and startup too (_r_init, _r_startup))
+    unset = {}  # (nothing is ever unset: a relation with no member reads as None, _r_read)
+    strict = True
     for s in stmts:
         k = s["kind"]
         if defined:
@@ -673,9 +775,6 @@ def transform(cg, mc):
         elif k == "reactive":
             if s["value"].get("block", False):
                 _no_del(s["value"], main, "a lone variable's block")
-            for a in s["value"].get("args", []) if s["value"].get("block", False) else []:
-                if a.get("on") != None:
-                    _err(main, a["pos"], "only a field of a relation with triggers (a name on t:) can have triggers (on)")
             name = s["name"]
             posn = s["pos"]
             relation = False  # (relations: _rel_def)
@@ -686,8 +785,6 @@ def transform(cg, mc):
             reader = None
             on = s.get("on")  # `name on t1, t2: ...`: its triggers
             if on != None:
-                if not strict:
-                    _err(main, posn, "reactive variable " + name + " has triggers (on), which need contagious None (not --nocontagiousnone)")
                 if relation:
                     _err(main, posn, "a relation can't have triggers (on): only a lone reactive variable")
                 if redefined.get(name, False):
@@ -701,8 +798,6 @@ def transform(cg, mc):
                         _err(main, tr["pos"], "reactive variable " + tr["id"] + " used before its definition")
             spread = s.get("spread")  # `name : *list`: a split
             if spread != None:
-                if not strict:
-                    _err(main, spread, "reactive variable " + name + " is a split (name : *list), which needs contagious None (not --nocontagiousnone)")
                 if redefined.get(name, False):
                     _err(main, posn, "reactive variable " + name + " is a split (name : *list): it can't be redefined")
             if s["value"].get("block", False):
@@ -712,7 +807,8 @@ def transform(cg, mc):
             merged = None if relation or cond != None or on != None or spread != None else _merge_operands(s["value"], name, cx["reactive"], relations)
             lone_block = not relation and s["value"].get("block", False)
             deps, has_self = _top_uses(cx, defined, s["value"], name, reader = reader,
-                                       triggers = {tr["id"]: True for tr in on} if on != None else None, so_far = lone_block)
+                                       triggers = {tr["id"]: True for tr in on} if on != None else None, so_far = lone_block,
+                                       first_none = s.get("start", False))
             # (a lone block reading itself: computed field by field, _so_far)
             so_far = lone_block and has_self
             if on != None:
@@ -783,39 +879,37 @@ def transform(cg, mc):
                     out.append({"kind": "expr", "pos": posn, "x": init})
                 defined[name + ERRORS] = True
             else:
-                if strict and not redef:
-                    # its relation of errors (with contagious None)
+                if not redef:
+                    # its relation of errors
                     init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(name + ERRORS, posn)], posn)
                     out.append({"kind": "expr", "pos": posn, "x": init})
                     defined[name + ERRORS] = True
                 if on != None:
-                    # not computed on the first run (nothing has fired): it is
+                    # not computed on startup (nothing has fired): it is
                     # a None that says so, until a trigger fires (_r_on)
                     trig = {"kind": "tuple", "pos": posn, "elems": [_str(tr["id"], posn) for tr in on]}
                     out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_on_def", [_name(STATE, posn), _str(name, posn), trig], posn)})
                     unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
                     out.append(_assign(_value_ref(name, posn), unfired, s["colon"]))
+                    if s.get("start", False):
+                        # (a `return on t:` block's: computed when the
+                        # instance is made, on startup, too)
+                        v = _copy(s["value"])
+                        if so_far:
+                            v = _so_far(v, name)
+                        v = _prelude_call("_r_on", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), v], posn)
+                        v = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), v,
+                                                      _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+                        out.append(_assign(_value_ref(name, posn), v, s["colon"]))
             if relation or on != None:
                 pass
             else:
                 if keyed:
                     out.append(_tid_stmt(name, deps, False, posn))
                 value = _so_far(_copy(s["value"]), name) if so_far else s["value"]
-                if required:
-                    value = _if_ready(value, required, _name("%prelude._unset", posn))
-                if strict:
-                    # what it reads may be unset (a None it may not hold
-                    # left it so): then it isn't computed, and is unset too
-                    # (_r_skip); else a None its definition doesn't allow
-                    # leaves it unset
-                    lone = [d for d in deps if d != name and not relations.get(d, False)]
-                    if lone:
-                        names = {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in lone]}
-                        test = _prelude_call("_r_set", [_name(STATE, posn), names], posn)
-                        skip = _prelude_call("_r_skip", [_name(STATE, posn), _str(name, posn)], posn)
-                        value = {"kind": "cond", "test": test, "then": value, "else_": skip, "pos": posn}
-                    value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value,
-                                                      _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+                # (an unhandled None on startup makes it fail: _r_init)
+                value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value,
+                                                  _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
                 if redef:
                     redef_value = value  # assigned once its node is in place
                 else:
@@ -845,19 +939,8 @@ def transform(cg, mc):
                 thunk = (body, _str(name, posn))
         elif k == "expr":
             deps, _ = _top_uses(cx, defined, s["x"], observer = True)
-            # observers read relations' lists, which are always set
-            required = [d for d in deps if unset.get(d, False) and not relations.get(d, False)]
-            lone = [d for d in deps if not relations.get(d, False)]
-            if required:
-                out.append({"kind": "expr", "pos": s["pos"], "x": _if_ready(s["x"], required, _none(s["pos"]))})
-            elif strict and lone:
-                # (not run while a variable it reads is unset: _r_init)
-                p = s["pos"]
-                names = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in lone]}
-                test = _prelude_call("_r_set", [_name(STATE, p), names], p)
-                out.append({"kind": "expr", "pos": p, "x": {"kind": "cond", "test": test, "then": s["x"], "else_": _none(p), "pos": p}})
-            else:
-                out.append(s)
+            required = []
+            out.append(s)
             if deps:
                 thunk = ([{"kind": "expr", "x": _copy(s["x"]), "pos": s["pos"]}], _none(s["pos"]))
         else:
@@ -897,6 +980,15 @@ def transform(cg, mc):
             args = [_name(VALUES, p), _name(NODES, p), _name(STATE, p), _str(s["name"], p), redef_value]
             out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_redefine", args, s["colon"])})
     p = stmts[-1]["pos"]
+    # its globals: a None from an error left in one makes startup fail
+    gs = _global_checks(stmts, reactive)
+    if gs:
+        entries = []
+        for g, lits in gs:
+            ld = {"kind": "dict", "entries": [(_str(k, p), _name("True", p)) for k in sorted(lits)], "colons": [p for _ in lits], "pos": p}
+            entries.append((_str(g, p), {"kind": "tuple", "elems": [_name(g, p), ld], "pos": p}))
+        d = {"kind": "dict", "entries": entries, "colons": [p for _ in entries], "pos": p}
+        out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_globals", [_name(STATE, p), d], p)})
     out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_freeze", [], p)})
     out.append(_input_call(0, p))
     main["stmts"] = out
@@ -907,6 +999,16 @@ def transform(cg, mc):
 # shared field ending in "id", or its id); any other change (what fields
 # with triggers, or the field del, read) recomputes every member; a member
 # whose field del is True is deleted (_r_rel).
+
+def _no_field_on(block, main):
+    """No field of struct block `block` (nested ones included) has
+    triggers of its own (`f on t: ...`)."""
+    for a in block.get("args", []):
+        if a.get("on") != None:
+            _err(main, a["pos"], "a field of a struct block can't have triggers (on): give them to the definition " +
+                                 "(`x on t:`, `a name on t:`), or make the field a definition of a component (`return on t:`)")
+        if a["value"].get("block", False):
+            _no_field_on(a["value"], main)
 
 def _no_del(block, main, where):
     """A struct block's field del is only a relation's (top level)."""
@@ -951,8 +1053,6 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     relations = cx["relations"]
     head = s.get("on")
     if head != None:
-        if not strict:
-            _err(main, posn, "relation " + name + " has triggers (on), which need contagious None (not --nocontagiousnone)")
         for tr in head:
             if tr["id"] == name:
                 _err(main, tr["pos"], "relation " + name + " can't be its own trigger")
@@ -1035,6 +1135,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in own]},
             {"kind": "tuple", "pos": p, "elems": [_str(tr["id"], p) for tr in trig]} if trig != None else _none(p),
             {"kind": "tuple", "pos": p, "elems": [_str(g, p) for g in sdeps]} if sdeps != None else _none(p),
+            _name("True" if a.get("start", False) else "False", p),
         ]})
     # conditions (`a name on t if c1, c2:`): one that mentions a trigger
     # selects the members its event updates (_r_rel); one that mentions
@@ -1168,8 +1269,8 @@ def _field_order(main, block, self, extra = {}):
     those in extra[f] (a join's: see _rel_def), else in source order. Fields
     reading each other (a cycle) are an error: a field reads its own
     previous value, but every other field as computed in this update.
-    The exception, as at top level: a field with triggers of its own
-    (`f on t: ...`, in a relation with triggers) reads a field after it
+    The exception, as at top level: a field with triggers of its own (a
+    component's definition, in a relation of instances) reads a field after it
     in the block as it was before the update, so that one comes after
     it. Only the block's own fields are ordered; a nested block's fields
     are computed in order."""
@@ -1313,13 +1414,6 @@ def _cycle(active, name):
             path.append(d)
     return None
 
-def _if_ready(e, required, otherwise):
-    """`e if %prelude._r_ready(%reactive, required) else otherwise`."""
-    posn = e["pos"]
-    names = {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in required]}
-    test = _prelude_call("_r_ready", [_name(VALUES, posn), names], posn)
-    return {"kind": "cond", "test": test, "then": e, "else_": otherwise, "pos": posn}
-
 def _marked_none(e):
     """Does definition (or field) e allow None: is it `... ?? None`, or
     None itself? (With contagious None, any other one that is None makes
@@ -1385,7 +1479,26 @@ def _none_inside(x):
         return _none_inside(x["x"])
     return len([v for k, v in x.items() if k != "pos" and _none_inside(v)]) > 0
 
-def _state_dict(reactive, relations, whens, need, posn):
+def _literal_nones(x, out):
+    """Add to out "line:col" for each None written in AST x (not in a
+    lambda's body: what a function returns isn't written on the spot)."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _literal_nones(v, out)
+        return
+    if t != "dict":
+        return
+    if x.get("kind") == "name" and x.get("id") == "None" and type(x.get("pos")) == "tuple":
+        out[str(x["pos"][0]) + ":" + str(x["pos"][1])] = True
+        return
+    if x.get("kind") == "lambda":
+        return
+    for k, v in x.items():
+        if k != "pos":
+            _literal_nones(v, out)
+
+def _state_dict(reactive, relations, whens, need, posn, path):
     """{"lineno": 0, "relations": {name: shape, ...}, "whens": {name: True,
     ...}, "tid": None, "wself": None, "trigger": None, "changed": {}}: the
     runtime's state
@@ -1410,6 +1523,10 @@ def _state_dict(reactive, relations, whens, need, posn):
                 x = _shape(v, p) if v.get("block", False) or v.get("kind") == None else {"kind": "tuple", "pos": p, "elems": []}
             elif what == "nullable":
                 x = _nullable_tuple(v, p)
+            elif what == "literals":
+                lits = {}
+                _literal_nones([v, reactive[n].get("match", [])], lits)
+                x = {"kind": "dict", "entries": [(_str(k, p), _name("True", p)) for k in sorted(lits)], "colons": [p for _ in lits], "pos": p}
             else:
                 x = _name("True", p)
             es.append((_str(n, p), x))
@@ -1420,7 +1537,11 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("whens", posn), table(whens, None)),
         (_str("shapes", posn), table(reactive, "shape")),
         (_str("nullable", posn), table(reactive, "nullable")),
-        (_str("unset", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("literals", posn), table(reactive, "literals")),
+        (_str("file", posn), _str(path, posn)),
+        (_str("started", posn), _name("False", posn)),
+        (_str("effect_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
+        (_str("printed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("abort", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("reported", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
@@ -1492,6 +1613,11 @@ def imports(mc, m):
     #     succeeded, else 1 after printing its error with a traceback
     import_func(m, "host", "read_line", [I32], [I32], as_name = "host_read_line")
     import_func(m, "host", "try_call", [V], [I32], as_name = "host_try_call")
+    # report_error(ptr, len) -> 1 after printing the kept traceback of the
+    #     error with that key, else 0; len -1 forgets them
+    # txn(op): effects held (0), done (1) or dropped (2)
+    import_func(m, "host", "report_error", [I32, I32], [I32], as_name = "host_report_error")
+    import_func(m, "host", "txn", [I32], [], as_name = "host_txn")
 
 def runtime(mc, m):
     if not mc["ext"].get("reactive", False):
@@ -1531,6 +1657,35 @@ def runtime(mc, m):
         if_(get("n"), ret(gget("False"))),
         gget("True"),
     ])
+    add_func(m, "rt_report_error", [("v", V)], [V], locals = [("a", U8A), ("n", I32), ("i", I32)], body = [
+        if_(is_("NoneType", get("v")), [
+            drop(call("host_report_error", i32(0), i32(-1))),
+            ret(gget("None")),
+        ]),
+        set("a", field("Str", "b", as_("Str", get("v")))),
+        set("n", arr_len(get("a"))),
+        if_(op("i32.gt_s", get("n"), i32(65536)), set("n", i32(65536))),
+        set("i", i32(0)),
+        while_(op("i32.lt_s", get("i"), get("n")), [
+            get("i"), arr_get_u("U8", get("a"), get("i")), ("i32.store8", 0),
+            set("i", op("i32.add", get("i"), i32(1))),
+        ], label = "copy"),
+        if_(call("host_report_error", i32(0), get("n")), ret(gget("True"))),
+        gget("False"),
+    ])
+    add_func(m, "rt_txn", [("v", V)], [V], [
+        call("host_txn", op("i31.get_s", as_("i31", get("v")))),
+        gget("None"),
+    ])
+    add_func(m, "rt_catch_all", [("v", V)], [V], locals = [("old", I32)], body = [
+        set("old", gget("catch_all")),
+        gset("catch_all", op("i31.get_s", as_("i31", get("v")))),
+        call("rt_int", op("i64.extend_i32_s", get("old"))),
+    ])
+    add_func(m, "rt_r_exit", [("v", V)], [V], [
+        call("host_exit", op("i31.get_s", as_("i31", get("v")))),
+        gget("None"),
+    ])
     add_func(m, "rt_reactive_call0", [("f", V)], [], [
         drop(call("rt_call", get("f"), arr_new_default("Vals", i32(0)), null("eq"))),
     ], export = "reactive_call0")
@@ -1566,8 +1721,8 @@ def _reactive_input(values, nodes, state, before):
     sync point; see the top of the file). A bad line is reported on stderr
     and ignored. If recomputing fails, the error is reported and every
     reactive variable gets its value back."""
-    if before == 0 and state["init_nones"]:
-        _r_report_init(nodes, state)   # (the first run is over)
+    if before == 0 and not state["started"]:
+        _r_startup(nodes, state)   # (startup is over: it fails, or is done)
     while True:
         line = _read_line(before)
         if line == None:
@@ -1614,23 +1769,28 @@ def _r_alarms(values, nodes, state, assigns):
 
 def _r_transact(values, nodes, state, assigns, depth):
     """Apply assigns and recompute what depends on them (_reactive_update),
-    as a whole or not at all. If it fails (an error that isn't caught, or
-    with --rollback any error), every reactive variable gets its value
-    back. With contagious None, if a variable gets a None its definition
-    doesn't allow (_r_bad), the update stops there and is undone too; then
-    the variable's relation of errors, xError, gets a member for each such
+    as a whole or not at all: a transaction. It fails on an error that
+    isn't caught (one in a statement, which has no value to become a None),
+    and on an unhandled None: a variable that gets a None its definition
+    doesn't make explicit (_r_bad, _r_reject), or a None given to
+    write_file (_r_write_file). Then every reactive variable gets its value
+    back, the files written are dropped, and, for each unhandled None, the
+    error it came from is printed with its traceback (_r_report); the
+    variable's relation of errors, xError, gets a member for each such
     None, as an update of its own (depth 1), and what reads it is
     recomputed. (If that one fails as well, nothing more is done: it is
     reported on standard error.) Observers run only once an update has
-    succeeded, each with the values it left."""
+    succeeded, each with the values it left; the files written are
+    written once they have run."""
     saved = dict(values)
     state["before"] = saved  # (forward references read it: _r_prev)
-    saved_unset = dict(state["unset"])
     state["abort"] = []
+    state["effect_nones"] = []
     state["reported"] = {}
+    state["printed"] = {}
     state["split"] = []
-    errors = _n_errors()  # (ext/none.star: with --rollback, caught errors undo the update)
     observers = []
+    _txn(0)
     ok = _try(lambda: _reactive_update(values, nodes, state, assigns, observers))
     splits = state["split"]  # (the updates this one makes: _r_spread)
     state["split"] = []
@@ -1641,32 +1801,33 @@ def _r_transact(values, nodes, state, assigns, depth):
     state["wself"] = None
     state["trigger"] = None
     state["over"] = {}
-    if not ok or aborted or _n_failed(errors):
+    if ok and not aborted and not state["effect_nones"]:
+        # (an observer that fails undoes the update, as an error in the
+        # update does)
+        ok = _try(lambda: [_n_try(f) for f in observers])
+    effects = state["effect_nones"]
+    state["effect_nones"] = []
+    if not ok or aborted or effects:
+        _txn(2)
         values.clear()
         values.update(saved)
-        state["unset"].clear()
-        state["unset"].update(saved_unset)
-    if not ok or _n_failed(errors):
+        for x in effects:
+            _r_print_none(state, x, "<stdin>:" + str(state["lineno"]) + ": update not applied: write_file got None")
+        if aborted:
+            if depth > 0:
+                for name, _, _, f, _ in aborted:
+                    _eprint("update of " + name + "'s errors not applied: " + (f or name) + " is None")
+            else:
+                _r_report(nodes, state, aborted)
+        _report_error(None)
+        if aborted and depth == 0 and ok:
+            _r_transact(values, nodes, state, [
+                (name + "Error", struct(**{name + "_id": mid, "trigger": trigger, "field": f, "value": x}))
+                for name, mid, trigger, f, x in aborted
+            ], depth + 1)
         return False
-    if aborted:
-        if depth > 0:
-            for name, _, _, f, _ in aborted:
-                _eprint("update of " + name + "'s errors not applied: " + (f or name) + " is None")
-            return False
-        _r_report(nodes, state, aborted)
-        _r_transact(values, nodes, state, [
-            (name + "Error", struct(**{name + "_id": mid, "trigger": trigger, "field": f, "value": x}))
-            for name, mid, trigger, f, x in aborted
-        ], depth + 1)
-        return False
-    # (an observer that fails undoes the update, as an error in the update
-    # does: without contagious None, or with --rollback)
-    if not _try(lambda: [_n_try(f) for f in observers]) or _n_failed(errors):
-        values.clear()
-        values.update(saved)
-        state["unset"].clear()
-        state["unset"].update(saved_unset)
-        return False
+    _txn(1)
+    _report_error(None)
     return _r_splits(values, nodes, state, splits)
 
 _R_SPLIT_DEPTH = 100  # splits whose items make splits, at most this deep
@@ -1711,25 +1872,28 @@ def _r_spread(values, state, name, items):
 
 def _r_report(nodes, state, aborted):
     """An update was not applied (aborted: what _r_bad and _r_input_bad
-    noted). Report each None on standard error, unless the program reads
-    the variable's relation of errors (then that is how it is told), or
-    _r_input_bad already said why, or the None is an error's (printed
-    with its traceback when it happened): else nothing would show that
-    the line did nothing."""
+    noted). Report each None on standard error: an error's with its
+    traceback (_r_print_none); any other unless the program reads the
+    variable's relation of errors (then that is how it is told), or
+    _r_input_bad already said why: else nothing would show that the line
+    did nothing."""
     read = {}
     for _, _, deps, _ in nodes:
         for d in deps:
             read[d] = True
     for name, _, trigger, f, x in aborted:
-        if read.get(name + "Error", False) or (not f and state["reported"].get(name, False)):
+        if not f and state["reported"].get(name, False):
+            continue  # (_r_input_bad said why)
+        origin = _n_origin(x)  # (ext/none.star)
+        if origin and origin[0] == "error":
+            _r_print_none(state, x, "")
+            continue
+        if read.get(name + "Error", False):
             continue
         what = name + "." + f if f else name
         msg = "<stdin>:" + str(state["lineno"]) + ": update not applied: " + what + " would be None"
         if trigger and trigger != name:
             msg += " (after a change of " + trigger + ")"
-        origin = _n_origin(x)  # (ext/none.star)
-        if origin and origin[0] == "error":
-            continue
         if origin:
             kind, id, file, line, col = origin
             if kind == "self":
@@ -1785,7 +1949,6 @@ def _reactive_update(values, nodes, state, assigns, observers):
             if _r_bad(values, state, name, v):
                 return
             values[name] = v
-            state["unset"].pop(name, None)
         changed[name] = True
     for name, f, deps, required in nodes[:]:  # a copy: an error would leave nodes marked as iterated
         hit = False
@@ -1793,17 +1956,11 @@ def _reactive_update(values, nodes, state, assigns, observers):
             if changed.get(d, False):
                 hit = True
                 break
-        if not hit or not _r_ready(values, required):
+        if not hit:
             continue
-        # (_n_try: with contagious None, an error in f is printed and gives
-        # None; without, it is plain f(), and the error ends the update)
+        # (_n_try: an error in f gives a None that carries it)
         if name == None:
-            if _r_set(state, deps):
-                observers.append(f)
-            continue
-        if not _r_set(state, [d for d in deps if d != name]):
-            # (with contagious None: what it reads isn't set yet, so it
-            # isn't computed: it would read a None its type doesn't have)
+            observers.append(f)
             continue
         state["trigger"] = [d for d in deps if changed.get(d, False)][0]  # for _r_reject
         v = _n_try(f)
@@ -1819,7 +1976,6 @@ def _reactive_update(values, nodes, state, assigns, observers):
         elif name in state["on"] and not state["kept"]:
             changed[name] = True  # it fired: an event, even with the same value
         values[name] = v
-        state["unset"].pop(name, None)
 
 def _r_bad(values, state, name, v):
     """With contagious None: does v, lone variable name's new value, have a
@@ -1827,7 +1983,7 @@ def _r_bad(values, state, name, v):
     Then the update fails: each such None is noted in state["abort"], as
     (name, the id of v if it has one, the trigger, the field, the None)."""
     nones = []
-    _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones)
+    _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones, lambda x, p: _r_explicit(state, name, x, True))
     if name in state["on"]:
         # (`name on ...`: a field whose trigger hasn't fired yet is None)
         nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
@@ -1836,13 +1992,6 @@ def _r_bad(values, state, name, v):
     mid = getattr(v, "id", None) if type(v) == "struct" else None
     state["abort"] += [(name, mid, state["trigger"], f, x) for f, x in nones]
     return True
-
-def _r_skip(state, name):
-    """Lone variable name's value on the first run when a variable its
-    definition reads is unset: name is unset too, and its definition isn't
-    evaluated (_r_init)."""
-    state["unset"][name] = True
-    return None
 
 def _r_input_bad(values, state, name, v):
     """With contagious None: is v, given to reactive variable name on
@@ -1980,17 +2129,11 @@ def _r_mismatch(old, new, path):
 
 def _r_init(state, name, v, file, line):
     """v, the value of lone variable name's definition (at file:line) on
-    the first run: if it has a None its definition doesn't allow (_r_bad),
-    name is unset until an update computes it, and what reads it isn't run
-    till then (it reads as v, the None, in the definitions computed on this
-    run). The Nones are noted for _r_report_init."""
-    if state["unset"].get(name, False):
-        return v              # not computed: it reads an unset variable (_r_skip)
+    startup. An unhandled None in it (_r_bad) is noted: once startup is
+    over, the program fails (_r_startup)."""
     nones = []
-    _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones)
-    if nones:
-        state["unset"][name] = True
-        state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
+    _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones, lambda x, p: _r_explicit(state, name, x, True))
+    state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
     return v
 
 def _r_why_event(origin):
@@ -2003,41 +2146,150 @@ def _r_at(file, line, col):
     """file:line:col, or file:line if the column isn't known (0)."""
     return file + ":" + str(line) + (":" + str(col) if col else "")
 
-def _r_report_init(nodes, state):
-    """At the end of the first run: report on stderr each variable that a
-    None left unset (_r_init), unless the program reads its relation of
-    errors, or the None is a relation's that has no member yet (that is
-    waiting for input, by design: see "Atomic updates"), or an error's
-    (printed with its traceback when it happened). Else nothing shows why
-    the observers reading it never ran."""
-    read = {}
-    for _, _, deps, _ in nodes:
-        for d in deps:
-            read[d] = True
+def _r_start(state):
+    """Startup begins: it is a transaction, in which every error becomes
+    a None, and files written are held (till _r_startup)."""
+    _catch_all(1)
+    _txn(0)
+
+def _r_startup(nodes, state):
+    """Startup is over: if it left an unhandled None (in a reactive
+    variable: _r_init; in a global: _r_globals; given to write_file:
+    _r_write_file), report each, the error it came from with its
+    traceback, and end the program (exit status 1); else write the files
+    it wrote."""
+    state["started"] = True
+    _catch_all(0)
+    failed = False
     for name, f, x, file, line in state["init_nones"]:
-        origin = _n_origin(x)  # (ext/none.star)
-        if read.get(name + "Error", False) or (origin and origin[0] in ("relation", "error", "unfired")):
-            continue
+        failed = True
         what = name + "." + f if f else name
-        msg = file + ":" + str(line) + ": " + name + " is unset: " + what + " would be None"
+        if name == "%global":
+            msg = file + ": startup failed: global " + f + " holds a None"
+        elif name == "%write_file":
+            msg = file + ": startup failed: write_file got None"
+        else:
+            msg = file + ":" + str(line) + ": startup failed: " + what + " would be None"
+        origin = _n_origin(x)
+        if origin and origin[0] == "error":
+            if name == "%global":
+                _eprint(msg + ":")
+                msg = ""
+            _r_print_none(state, x, msg)
+            continue
         if origin and origin[0] == "self":
-            msg += ": it reads its own previous value, and there is none on the first run"
+            msg += ": it reads its own previous value, and there is none on startup"
+        elif origin and (origin[0] == "absent" or origin[0] == "unfired"):
+            msg += ": " + _r_why_event(origin)
         elif origin:
             msg += ": " + ("None" if origin[0] == "literal" else origin[0] + " " + str(origin[1])) + " at " + _r_at(origin[2], origin[3], origin[4])
         _eprint(msg)
     state["init_nones"] = []
+    if failed:
+        _txn(2)
+        _exit(1)
+    _txn(1)
+    _report_error(None)
 
-def _r_set(state, names):
-    """Are none of names unset (_r_init)?"""
-    for n in names:
-        if state["unset"].get(n, False):
+def _r_print_none(state, x, msg):
+    """Report unhandled None x: if it came from an error, the error's
+    traceback (once per transaction), else msg (if any)."""
+    origin = _n_origin(x)
+    if origin and origin[0] == "error":
+        _, message, file, line, col = origin
+        key = file + ":" + str(line) + ":" + str(col) + ": " + message
+        if state["printed"].get(key, False):
+            return
+        state["printed"][key] = True
+        if _report_error(key) or not file:
+            return  # (no place: the runtime made it, and said why)
+        _eprint((msg + ": " if msg else "") + (_r_at(file, line, col) + ": " if file else "") + message)
+        return
+    if msg:
+        _eprint(msg)
+
+def _r_explicit(state, name, x, lone):
+    """Is None x, in the value of reactive variable name (lone: a lone
+    variable, not a relation's member), an explicit one, which it may
+    hold? It is if it is a literal None written in name's definition
+    (not one that came another way: from a global, a function), if name
+    is lone and x comes from a relation with no member, or if it is a
+    trigger's that hasn't fired (or didn't fire in this update). (A None
+    the definition allows with `?? None` is explicit too: _r_nones
+    doesn't ask.)"""
+    t = _n_trace(x)
+    if not t:
+        return False
+    kind = t[-1][0]
+    if kind == "unfired" or kind == "absent":
+        return True
+    if kind == "relation":
+        return lone
+    if kind == "literal":
+        if [e for e in t if e[0] == "function"]:
             return False
-    return True
+        _, _, file, line, col = t[-1]
+        return file == state["file"] and (str(line) + ":" + str(col)) in state["literals"].get(name, {})
+    return False
+
+def _r_globals(state, gs):
+    """End of the main module's top level, on startup: gs, {name: (value,
+    {"line:col": True} for the literal Nones of the statements that assign
+    or change it)} for its globals (those assigned at top level, but those
+    whose assignment says `?? None`). An unhandled None in one, at any
+    depth, makes startup fail (_r_startup): one that isn't a literal None
+    written in those statements."""
+    for g, vl in gs.items():
+        x = _r_global_none(state, vl[0], vl[1], 0)
+        if x != _unset:
+            state["init_nones"].append(("%global", g, x, state["file"], 0))
+
+def _r_global_none(state, v, lits, depth):
+    """An unhandled None in v (at any depth), else _unset: lits, the
+    literal Nones that are explicit there ("line:col")."""
+    if _n_none(v):
+        t = _n_trace(v)
+        if t and t[-1][0] == "literal" and not [e for e in t if e[0] == "function"]:
+            _, _, file, line, col = t[-1]
+            if file == state["file"] and (str(line) + ":" + str(col)) in lits:
+                return _unset
+        return v
+    if depth > 50:
+        return _unset
+    ty = type(v)
+    parts = []
+    if ty == "struct":
+        parts = [getattr(v, f) for f in dir(v)]
+    elif ty == "list" or ty == "tuple" or ty == "set":
+        parts = list(v)
+    elif ty == "dict":
+        for k, x in v.items():
+            parts.append(k)
+            parts.append(x)
+    for x in parts:
+        r = _r_global_none(state, x, lits, depth + 1)
+        if r != _unset:
+            return r
+    return _unset
+
+def _r_write_file(state, path, data):
+    """write_file(path, data) in a reactive program: a None given to it
+    (unhandled: an effect leaves the transaction) fails the transaction
+    (startup, or an update: _r_transact); else the file is written once
+    the transaction succeeds (the host holds it till then)."""
+    if _n_none(path) or _n_none(data):
+        x = path if _n_none(path) else data
+        if state["started"]:
+            state["effect_nones"].append(x)
+        else:
+            state["init_nones"].append(("%write_file", "", x, state["file"], 0))
+        return None
+    return write_file(path, data)
 
 # ---- triggers (`x on t1, t2: expr`): x is recomputed only in an update in
 # which a trigger changed; in expr, a trigger that didn't reads as None, and
 # a value that is None (or, for a struct block, a field) because of one
-# keeps x's value (or the field's); x isn't computed on the first run, and
+# keeps x's value (or the field's); x isn't computed on startup, and
 # reads as None until it is (but as the identity in its own definition)
 
 def _r_prev(values, state, name):
@@ -2217,7 +2469,8 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps, sel):
     the member keyed by its id. A change of others recomputes every
     member. fields: ((field, function, what it reads (its triggers, if it
     has some), its triggers or None, the fields of name it reads or None
-    for any), ...); a member whose field del is True is deleted
+    for any, whether it reads itself as None the first time: a `return
+    on t:` block's), ...); a member whose field del is True is deleted
     (_r_rel_member). explicit: the triggers were given (`on`), so a lone one
     reads as a trigger (None in a member it didn't make). A member
     recomputed by a trigger goes to the end of the list; the current
@@ -2231,7 +2484,7 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps, sel):
     work = {}       # key -> the triggers that fired for it
     order = []      # the keys, in the order they came
     events = {}     # key -> {trigger (a relation): its member that fired for it} (a selection)
-    own_id = len([f for f, _, _, _, _ in fields if f == "id"]) > 0
+    own_id = len([f for f, _, _, _, _, _ in fields if f == "id"]) > 0
     gone = {}
     for t in triggers:
         if not changed.get(t, False):
@@ -2310,10 +2563,6 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps, sel):
             if k != None:
                 work[k] = work[None]
         prev = have.get(k) if k != None else None
-        if k != None and not _n_on() and _r_unmatched(values, state, name, deps, k):
-            if prev != None:
-                new.append(prev)   # (what it reads has no member for it yet)
-            continue
         if k == None:
             top += 1
             mid = top
@@ -2346,7 +2595,7 @@ def _r_rel(values, state, name, triggers, others, fields, explicit, deps, sel):
 def _r_own_id(values, state, name, fields, fired, triggers):
     """The id a new member of relation name gives itself (its field id,
     computed as for a new member), or None if it has no such field."""
-    for f, fn, _, _, _ in fields:
+    for f, fn, _, _, _, _ in fields:
         if f == "id":
             saved = state["changed"]
             view = dict(saved)
@@ -2401,24 +2650,32 @@ def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, 
             view.pop(t, None)
     cur = {}
     hidden = values.get(name + "{}", {}).get(mid, {}) if prev != None else {}
-    for f, _, _, _, _ in fields:
+    firsts = False
+    for f, _, _, _, _, first in fields:
         if f in hidden:
             cur[f] = hidden[f]
+        elif prev != None and hasattr(prev, f):
+            cur[f] = getattr(prev, f)
+        elif first:
+            # (a definition of a `return on t:` block reads itself as None
+            # the first time: component.star)
+            cur[f] = _r_unfired(name + "." + f, "", 0)
+            firsts = True
         else:
-            cur[f] = getattr(prev, f) if prev != None and hasattr(prev, f) else _identity
+            cur[f] = _identity
     redone = {}
     state["changed"] = view
     if fired and explicit:
         state["over"] = _r_unfired_over(state, state["over"], fired, triggers)
     state["tid"] = tid
-    state["wself"] = _r_member_of(mid, cur, True) if prev != None else _identity
-    for f, fn, deps, trig, sdeps in fields:
+    state["wself"] = _r_member_of(mid, cur, True) if prev != None or firsts else _identity
+    for f, fn, deps, trig, sdeps, first in fields:
         if prev != None or not _is_id(state["wself"]):
             # the member so far (in its own definition, a field that hasn't
             # fired yet reads as the identity, as a variable with triggers
-            # does)
+            # does; but as None in a `return on t:` block's)
             view_self = dict(cur)
-            if _r_unfired_none(cur[f]):
+            if _r_unfired_none(cur[f]) and not first:
                 view_self[f] = _identity
             state["wself"] = _r_member_of(mid, view_self, True)
         if trig != None:
@@ -2467,7 +2724,7 @@ def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, 
         if d:
             return (m, False)
     nones = []
-    _r_nones(full, state["relations"][name], "", state["nullable"].get(name, ()), nones)
+    _r_nones(full, state["relations"][name], "", state["nullable"].get(name, ()), nones, lambda x, p: p != "" and _r_explicit(state, name, x, False))
     nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
     if nones:
         state["abort"] += [(name, mid, state["trigger"], f, x) for f, x in nones]
@@ -2489,8 +2746,8 @@ def _r_merge(values, state, name, names):
     """The value of `name : a ?? b ?? ...` (names: the operands, lone
     reactive variables): a merge of events. In an update, the first of
     the operands that changed in it that isn't None; if each of those is
-    None, name keeps its value (and so doesn't count as changed). On the
-    first run, when nothing has changed yet, it is plain `??`: the first
+    None, name keeps its value (and so doesn't count as changed). On
+    startup, when nothing has changed yet, it is plain `??`: the first
     that isn't None, else the last."""
     changed = state["changed"]
     fresh = [n for n in names if changed.get(n, False)]
@@ -2513,13 +2770,6 @@ def _unset():
 
 def _is_unset(x):
     return type(x) == "builtin_function_or_method" and x == _unset
-
-def _r_ready(values, names):
-    """Are the variables names all set?"""
-    for n in names:
-        if _is_unset(values[n]):
-            return False
-    return True
 
 def _r_apply(values, state, name, v, changed):
     """v, what relation name's update (_r_rel) gave: whether it changed
@@ -2702,10 +2952,8 @@ def _r_read(values, state, name, reader, file, line, col):
     """Relation name, read in a definition (at file:line:col): in that of
     relation reader (without a condition), its member for the update's
     key (_r_member); else, or if the update has no key, its current
-    member. With contagious None, if there is none (it is empty, or no
-    member matches), a None that says so (provenance: ("relation", name,
-    file, line, col)); without, _unset (the update skips such a definition:
-    _r_unmatched)."""
+    member. If there is none (it is empty, or no member matches), a None
+    that says so (provenance: ("relation", name, file, line, col))."""
     if name in state["over"]:
         return state["over"][name]  # (the event of a trigger with a condition, or a join's candidate)
     if reader != None:
@@ -2716,41 +2964,34 @@ def _r_read(values, state, name, reader, file, line, col):
     tid = state["tid"]
     if reader != None and tid != None and not _is_unset(v):
         v = _r_member(values, state, name, reader, tid)
-    if _is_unset(v) and _n_on():
+    if _is_unset(v):
         return _n_tag(None, "relation", name, file, line, col)
     return v
-
-def _r_unmatched(values, state, name, deps, tid):
-    """Without contagious None: does a relation that relation name's
-    definition reads have no member for its member keyed tid (_r_read)?"""
-    for d in deps:
-        if d != name and d in state["relations"] and _is_unset(_r_member(values, state, d, name, tid)):
-            return True
-    return False
 
 def _r_relation(values, name):
     """Relation name, empty."""
     values[name + "[]"] = []
     values[name] = _unset
 
-def _r_nones(v, shape, path, nullable, out):
-    """Append to out (field, the None) for each None among the fields of
-    v, a new value of a reactive variable (shape: its block's fields,
-    ((name, shape of a nested block), ...), see _shape; a nested block's
-    fields are "outer.inner"); if v itself is None, ("", v); except where
-    the definition allows a None: the paths in nullable (_nullable). (Only
-    with contagious None: without, _n_none is always false.)"""
+def _r_nones(v, shape, path, nullable, out, ok = None):
+    """Append to out (field, the None) for each unhandled None among the
+    fields of v, a new value of a reactive variable (shape: its block's
+    fields, ((name, shape of a nested block), ...), see _shape; a nested
+    block's fields are "outer.inner"); if v itself is None, ("", v);
+    except where the None is explicit: where the definition allows one
+    (`?? None`: the paths in nullable, _nullable), or where ok(None, path)
+    says so (_r_explicit)."""
     if _is_id(v):
         # a self-reference with no previous value, left as it is (`f:
         # x.f` in a new member of x): nothing computed it
-        v = _n_tag(None, "self", path, "", 0) if _n_on() else v
+        v = _n_tag(None, "self", path, "", 0)
     if _n_none(v):
-        if path not in nullable:
+        if path not in nullable and not (ok != None and ok(v, path)):
             out.append((path, v))
         return
     for f, sub in shape:
         if hasattr(v, f):
-            _r_nones(getattr(v, f), sub, path + "." + f if path else f, nullable, out)
+            _r_nones(getattr(v, f), sub, path + "." + f if path else f, nullable, out, ok)
 
 def _r_reject(values, state, name, members):
     """Should members, the new members of relation name, not be applied,
@@ -2766,7 +3007,7 @@ def _r_reject(values, state, name, members):
     found = []
     for v in members:
         nones = []
-        _r_nones(v, shape, "", nullable, nones)
+        _r_nones(v, shape, "", nullable, nones, lambda x, p: p != "" and _r_explicit(state, name, x, False))
         mid = getattr(v, "id", None)
         if _n_none(mid):
             mid = _r_rel_id(values, state, name)
@@ -2892,6 +3133,13 @@ def _r_unit(op, other):
     if op == "&":
         return other if t == "set" else -1
     return 1  # * / // %
+
+def _r_self_first(values, name):
+    """A self-reference in a `return on t:` block's definition: its
+    previous value, or, the first time, a None (not the identity)."""
+    if name not in values or _is_unset(values[name]):
+        return _r_unfired(name, "", 0)
+    return values[name]
 
 def _r_self(values, name):
     if name not in values or _is_unset(values[name]) or _r_is_unfired(values[name], name):

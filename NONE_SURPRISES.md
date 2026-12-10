@@ -9,15 +9,16 @@ doesn't fit"); this file lists only what it doesn't.
 **When a None appears.** Contagious None turns errors into None in two
 situations:
 
-- **Update**: while a reactive program applies a line of input, *every*
-  error becomes a None.
-- **Anywhere**: in any program with contagious None (the first run, and
-  non-reactive programs compiled with `--contagiousnone`), only errors
-  caused by a None, and Nones that are passed along, are silent.
+- **Reactive programs**: on startup and while a line of input is
+  applied, *every* error becomes a None.
+- **Anywhere else**: in a non-reactive program compiled with
+  `--contagiousnone`, only errors caused by a None, and Nones that are
+  passed along, are silent.
 
-A None that reaches a reactive definition that doesn't allow it (no `??
-None`) makes the update fail, into `xError`, so reactive variables stay
-as typed. The cases below are about the defs, locals, parameters and
+An unhandled None (one that isn't explicit: EXTENSIONS.md, "Errors in a
+reactive program") that reaches a reactive definition makes the update
+fail, into `xError`, or startup fail, so reactive variables stay as
+typed. The cases below are about the defs, locals, parameters and
 observer expressions that run along the way.
 
 Every case was seen in a run: the types are the checker's output
@@ -82,7 +83,7 @@ cost every program for ints almost none has.
 
 A value from standard input must be of the type of the value it replaces
 (EXTENSIONS.md, "Input that doesn't fit"). Where that value says nothing,
-anything that isn't None goes: an unset variable, an empty list or dict
+anything that isn't None goes: a variable holding None, an empty list or dict
 (its elements), the first member of an implicit relation. A value of the
 wrong type then makes what observers and the defs they call do with it
 fail, which gives None:

@@ -23,7 +23,7 @@ The workarounds:
 
 - **c11_map_viewer** (11.2.1): a fetch can't be cancelled (the book
   disposes of the promises for tiles no longer needed), and a program
-  can't make a call on its first run, so it asks to be woken at once
+  can't make a call on startup, so it asks to be woken at once
   (an alarm) and makes its first calls then.
 - **c12_fridgets** (12.7): the widgets are components, but the layout
   and the focus are wiring at top level, not composed through a widget
@@ -113,7 +113,7 @@ How the primitives map:
   are applied together and observers run once, after all of them. Given
   as two lines, they are two transactions, and the flicker shows, as two
   separate `send()`s would in Sodium.
-- **Missed first event**: the first run evaluates the whole program
+- **Missed first event**: startup evaluates the whole program
   before any input is read, which is Sodium's initialization in one
   transaction, with no API.
 - **Messy state**: a fold triggered by the events,
@@ -173,7 +173,7 @@ How the primitives map:
   the identity, so `count + 1` counts from 0 with no initial value).
 - **Referential transparency** is enforced rather than asked for:
   functions can't refer to reactive variables (a compile error), the
-  module is frozen after the first run (an update that mutates a global
+  module is frozen after startup (an update that mutates a global
   fails), and the type checker rejects definitions that mutate what
   they didn't make. Struct blocks give unique IDs for free (each value's
   `id` is the previous one's + 1), which Sodium builds from a StreamLoop,
@@ -289,15 +289,12 @@ with two constructs:
   ends itself on mouse-up: flatMapLatest's takeUntil). Where the natural
   description is a condition (the selected channel), it takes an event
   to make the instance and the condition's negation to end it.
-- **Many of a kind, created at run time** (the zombies): a relation with
-  a trigger, `a char on arrival:`, and a field `del` (a zombie in a
-  hole). A member per
-  arrival, each with its own fields stepped on each tick
-  (`body on arrival, tick: ...`), reading all the others as they were
+- **Many of a kind, created at run time** (the zombies): a relation of
+  instances, `a char on arrival: character(tick)`, whose component's
+  `return on tick:` block gives each member its own fields, set on
+  arrival and stepped on each tick, reading all the others as they were
   before the tick (`[c for c in char]`, Sodium's snapshot of the scene),
-  and removed when `del` is True. (The same logic can be a component,
-  `a zombie on spawn: new_zombie(...)`, with state of its own:
-  tests/extensions/reactive_relation_instances.star.) A bite is a change of the kind
+  and a field `del` (a zombie in a hole): removed when it is True. A bite is a change of the kind
   field, which picks the logic: the switch is data, not a replaced
   graph, but the logic stays per character.
 - **sample** is an observer, which runs after each update with the
@@ -324,7 +321,7 @@ with state of its own). The big merges of 7.6 don't arise.
 
 - **send and listen** are input lines and observers. Listing 8.5's
   trap (listening outside a transaction misses the current value) can't
-  happen: an observer runs on the first run with the current value, then
+  happen: an observer runs on startup with the current value, then
   after each update. The book's rules for listeners (no `send` inside
   one, no blocking) hold by construction.
 - **updates** is `x on y` (y's steps, not its current value); **value**
@@ -422,7 +419,7 @@ message".
   conjured from a constant, isn't needed: the list of tiles is a value).
   The workaround is in two places: a fetch can't be cancelled (a call
   made is made; a tile that arrives after scrolling away is kept), and
-  no call can be made on the first run (definitions with triggers and
+  no call can be made on startup (definitions with triggers and
   relations aren't computed then), so the program asks to be woken at
   once and makes its first calls then.
 - **Unit testing**: a component is tested alone, inputs in and outputs
@@ -514,7 +511,7 @@ floats while dragged; a click with a small wobble isn't a drag) work.
   of the last (`player on player_ev`), so there's no observable moment
   between tracks; the book's "conservative way", a thread, can't be
   written.
-- Initialization in one transaction (14.4) is the first run; the
+- Initialization in one transaction (14.4) is startup; the
   junction (14.5) is c12_junction; cells replacing mutable variables
   (14.6) is the whole model.
 - Converting "in small chunks", with a bridge between imperative and FRP
@@ -581,7 +578,7 @@ reactive variable's type (15.7, visualization and debugging).
   may not be fails as a whole (reported on stderr). That makes failure
   safe but makes "absent" a sentinel or a `??` everywhere it flows
   (c04_lifecycle).
-- **No cancellation of I/O**, and **no I/O on the first run** (a
+- **No cancellation of I/O**, and **no I/O on startup** (a
   program asks to be woken: c11_map_viewer).
 - **Splits aren't atomic** (as in Sodium): the items are separate
   updates.
@@ -591,9 +588,8 @@ reactive variable's type (15.7, visualization and debugging).
 - **Contagious None and familiar idioms**: `x or default` stays None,
   `x == None` doesn't compile, `type(None)` is None; `??` is the spelling.
 - **A plain reader of an event** (a definition with triggers that hasn't
-  fired) is None until it fires: such a reader is unset on the first
-  run, and an update in which it's still None is rejected; write
-  `x ?? default`.
+  fired) is None until it fires (an explicit None, so observers run
+  with it); write `x ?? default` for a value till then.
 - **Shadowing a builtin** with a reactive variable turns its uses into
   self-references (`reversed : ... reversed(...)`).
 - **Partial updates** of struct blocks keep a field whose dependencies
