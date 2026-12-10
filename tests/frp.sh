@@ -10,7 +10,8 @@
 # stderr exactly <name>.err (else empty). A test whose first line is
 # "# error: <text>" must instead fail to compile with that text. Each
 # that compiles must type check (host/typecheck.mjs), or, if it has a
-# line "# typecheck: <text>", fail to with that text.
+# line "# typecheck: <text>", fail to with that text (and then its
+# compiled Wasm is run, which host/run.mjs doesn't check: tests/wasm_of.mjs).
 # Each has a line
 #   # frp: <book section> <verdict>
 # where the verdict is one of
@@ -58,7 +59,9 @@ for src in tests/frp/*.star; do
   fi
   input=/dev/null
   [ -f "tests/frp/$name.in" ] && input="tests/frp/$name.in"
-  if ! node host/run.mjs "$src" < "$input" > "out/frp/$name.got" 2> "out/frp/$name.goterr"; then
+  prog=$src
+  [ -n "$twant" ] && node host/run.mjs --compile "$src" && prog=$(node tests/wasm_of.mjs "$src")
+  if ! node host/run.mjs "$prog" < "$input" > "out/frp/$name.got" 2> "out/frp/$name.goterr"; then
     echo "frp/$name: FAILED"; sed 's/^/    /' "out/frp/$name.goterr"; fail=1; continue
   fi
   experr=/dev/null

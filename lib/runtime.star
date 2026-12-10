@@ -273,7 +273,8 @@ def _declare(m, test = False):
     add_type(m, "Big", struct_type([("neg", I32, False), ("mag", I32A, False)]))
     add_type(m, "Str", struct_type([("hash", I32, True), ("b", U8A, False)]))
     add_type(m, "Tuple", struct_type([("items", VALS, False)]))
-    add_type(m, "List", struct_type([("len", I32, True), ("items", VALS, True), ("frozen", I32, True)]))
+    add_type(m, "List", struct_type([("len", I32, True), ("items", VALS, True), ("frozen", I32, True), ("id", I32, True)]))
+    # (id: the identity _ident gives the list or dict, once it is asked for; 0 until then)
     add_type(m, "Dict", struct_type([
         ("len", I32, True),  # live entries
         ("used", I32, True),  # entries used, including tombstones
@@ -282,6 +283,7 @@ def _declare(m, test = False):
         ("hashes", I32A, True),
         ("index", I32A, True),
         ("frozen", I32, True),
+        ("id", I32, True),
     ]))
     add_type(m, "Buf", struct_type([("len", I32, True), ("b", U8A, True)]))
     add_type(m, "Set", struct_type([("d", DICT, False)]))
@@ -2117,6 +2119,7 @@ def _dicts(m):
             arr_new_default("I32A", i32(4)),
             arr_new("I32A", i32(-1), i32(8)),
             i32(0),  # not frozen
+            i32(0),  # (id)
         ),
     ])
 
@@ -2483,7 +2486,7 @@ def _lazy(m):
     ])
 
 def _sequences(m):
-    add_func(m, "rt_list_new", [("cap", I32)], [LIST], [new("List", i32(0), arr_new_default("Vals", get("cap")), i32(0))])
+    add_func(m, "rt_list_new", [("cap", I32)], [LIST], [new("List", i32(0), arr_new_default("Vals", get("cap")), i32(0), i32(0))])
 
     add_func(m, "rt_list_append", [("l", LIST), ("v", V)], [], locals = [
         ("items", VALS),
@@ -2631,6 +2634,7 @@ def _generic(m):
             op("i32.add", L("len", a), L("len", b)),
             call("rt_vals_concat", L("items", a), L("len", a), L("items", b), L("len", b)),
             i32(0),
+            i32(0),
         ))),
         if_(both("Tuple", a, b), ret(new(
             "Tuple",
@@ -2658,7 +2662,7 @@ def _generic(m):
             if_(is_("Bytes", a), ret(str_bytes(call("rt_str_repeat", bstr(a), b)))),
             if_(is_("List", a), [
                 set("arr", call("rt_vals_repeat", L("items", a), L("len", a), b)),
-                ret(new("List", arr_len(get("arr")), get("arr"), i32(0))),
+                ret(new("List", arr_len(get("arr")), get("arr"), i32(0), i32(0))),
             ]),
             if_(is_("Tuple", a), ret(new("Tuple", call("rt_vals_repeat", T(a), arr_len(T(a)), b)))),
         ]),

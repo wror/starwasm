@@ -98,6 +98,30 @@ T_ANY = con("Any")
 # no difference.
 ANY_SOME = {"k": "con", "name": "Any", "args": [], "at": None, "some": True}
 
+def any_of(of, some = False, at = None):
+    """An Any made from values of types `of` (getattr of a struct with a
+    computed name, struct(**kw), a or b of different types, a module of
+    functions), and nothing else: unified as Any, but a function in those
+    types may be in it, which the constraint data (a reactive variable's
+    value) looks for (unify.star, _data). Made from nothing (of == []), it
+    is data: what unrepr gives, what standard input gives (shown, and
+    annotated, as Data). An Any without `of` (T_ANY) may be anything, a
+    function too."""
+    out = {"k": "con", "name": "Any", "args": [], "at": at, "of": of}
+    if some:
+        out["some"] = True
+    return out
+
+def _any_none(a):
+    """Any a, or None: an Any that may be None, made from what a is."""
+    if "of" not in a:
+        return T_ANY
+    if not a.get("some", False):
+        return a
+    out = dict(a)
+    out.pop("some")
+    return out
+
 def is_some_any(t):
     return t["k"] == "con" and t["name"] == "Any" and t.get("some", False)
 
@@ -115,7 +139,7 @@ def resolve(t):
     if t["k"] == "con" and t["name"] == "opt":
         a = resolve(t["args"][0])
         if a["k"] == "con" and a["name"] == "Any":
-            return T_ANY  # (Any | None: Any, which may be None)
+            return _any_none(a)  # (Any | None: Any, which may be None)
         if a["k"] == "con" and (a["name"] == "opt" or a["name"] == "None"):
             return a
     return t
@@ -131,7 +155,7 @@ def resolve_label(l):
 def mk_opt(t, at = None):
     r = resolve(t)
     if r["k"] == "con" and r["name"] == "Any":
-        return T_ANY
+        return _any_none(r)
     if r["k"] == "con" and (r["name"] == "opt" or r["name"] == "None"):
         return r
     return con("opt", [t], at)
@@ -269,6 +293,10 @@ def _show(t, nm, prec):
     if k == "con":
         name = t["name"]
         args = t["args"]
+        if name == "Any" and (t.get("of") == [] or t.get("data", False)):
+            # (data: an Any with no function in it, any_of; or one made from
+            # values found to be data, unify.star's _data)
+            return "Data | None" if nm.get("contagious", False) and not t.get("some", False) else "Data"
         if name == "Any" and nm.get("contagious", False) and not t.get("some", False):
             return "Any | None"
         if name == "opt":
@@ -357,6 +385,8 @@ def show_pred(p, nm):
         return "Sized"
     if k == "hashable":
         return "Hashable"
+    if k == "data":
+        return "Data"
     if k == "updates":
         return "Updates[" + a[0] + ", " + a[1] + "]"
     if k == "contains":
@@ -392,6 +422,8 @@ def describe_pred(p):
         return "something with a length"
     if k == "hashable":
         return "hashable (a dict key, a set element)"
+    if k == "data":
+        return "data (no function in it)"
     if k == "updates":
         return "a dict, or pairs (key, value), to update a dict from"
     if k == "contains":

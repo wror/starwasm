@@ -1,1 +1,1 @@
-task : struct(left = 2)
+task : struct(left = 2, done = 3)

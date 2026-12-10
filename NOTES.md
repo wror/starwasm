@@ -53,6 +53,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           not mutate; nones.star, where contagious None
                           gets past the types otherwise
     host/typecheck.mjs    runs it: node host/typecheck.mjs prog.star
+    host/check.mjs        runs it for typecheck.mjs, and for run.mjs (a program
+                          with reactive variables is checked before it runs;
+                          a check that passed is cached)
     template/             a template language in plain Starlark, independent
                           of everything else here (template/README.md)
     serve/serve.star      a reactive program over HTTP, as HTML
@@ -308,7 +311,8 @@ has warmed up the compiler.
   flags on, and `--descriptor_set=FILE` the proto module's descriptor set
   (to the compiler and the type checker). By default it adds
   `--contagiousnone` (unless `--nocontagiousnone`) and type checks each
-  input (`.check on`; `--nocheck` turns that off); an unknown option
+  input (`.check on`; `--nocheck` turns that off, but for a session with
+  reactive variables, which is always checked); an unknown option
   prints the comment at the top of host/repl.mjs.
 - A failing input (compile or runtime error) is dropped, so state stays as
   before it; errors and tracebacks are mapped to `<input N>:line:col`,
@@ -336,7 +340,10 @@ has warmed up the compiler.
 - Cost of replay: slow computations entered earlier rerun on every input.
   The incremental alternative (one small module per input, importing the
   runtime and earlier globals) would need separate compilation support.
-- Commands: .help .history .reset .quit (.edit N in the browser).
+- Commands: .help .history .snapshot .reset .quit (.edit N in the
+  browser). .snapshot replaces the updates of reactive variables at the
+  end of the session with the state they leave (EXTENSIONS.md, "Reactive
+  variables"), taken in a worker thread: replays get cheaper.
 
 ### In a browser
 
@@ -361,6 +368,9 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   with its error. .reset clears it and the screen; tabs share it (the
   last save wins).
   tests/repl/browser_mode.mjs checks that a restored session.in is the same.
+  After .snapshot, the journal holds the snapshot in place of the updates
+  it replaced (a nested worker, web/snapshot_worker.js, takes it, so the
+  page's worker goes on meanwhile).
 - Type errors are marked in red in what is typed, with the type
   checker's message (and its notes) shown when the pointer is on a mark.
   Session.diagnose(line) in host/repl_core.mjs runs the checker on the
@@ -428,7 +438,9 @@ for value representation, hot operations, internals, and fast primitives.
   `_error(msg)` (fails as the builtin being called: "Error in split: ..."),
   `_error_plain(msg)` (attribute errors: "Error: int has no .x ..."),
   `_find/_rfind(s, sub, lo, hi)` (byte search in Wasm), `_bytes_to_str`,
-  `_frozen`. Everything else is ordinary Starlark.
+  `_frozen`, `_freeze`, `_ident` (a list's, dict's or set's identity: an
+  int kept in its `id` field, given the first time it is asked for, so
+  making one costs nothing more). Everything else is ordinary Starlark.
 - Tracebacks: prelude functions are "hidden" frames. A builtin that calls
   back into Starlark (min/max/sorted key=) shows as `<builtin>: in max`,
   like starlark-go. Attribute errors on method calls point at the ".".

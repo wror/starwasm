@@ -69,6 +69,29 @@ as in Python.
   only its own variables (CPython inlines comprehensions only inside
   functions; starwasm treats both alike).
 
+## unrepr()
+
+`unrepr(s)` is the value whose `repr()` is s: `unrepr(repr(v)) == v`, of
+the same type and with the same repr, for every value repr writes as a
+literal. Python has no such builtin (`ast.literal_eval` comes close).
+
+- Values: None, True, False; ints (any size, with a sign); floats as
+  repr writes them, `+inf`, `-inf` and `nan` included; strings and bytes
+  with repr's escapes (`\n`, `\t`, `\"`, `\\`, `\xNN`, `\uXXXX`,
+  `\UXXXXXXXX`, and octal; `\xNN` in a string is that byte, as repr
+  writes a string that isn't valid UTF-8), in double or single quotes;
+  lists, tuples (`(x,)` for one element), dicts, `set([...])`,
+  `struct(name = value, ...)` and `range(...)`. Spaces between tokens and
+  a trailing comma are allowed.
+- What repr writes as `<...>` (functions, builtins, methods) has no
+  literal form: an error, as is anything else that isn't such a value
+  ("Error in unrepr: unrepr: ... (at offset N)").
+- What it makes is new and not frozen, whatever the value repr was of.
+- Code: `unrepr` in lib/prelude.star (Starlark). Type: `(str) -> Any`
+  (typecheck/builtins.star). The snapshots of reactive programs are read
+  back with it (below). Tests: tests/extensions/unrepr.star,
+  unrepr_err.star.
+
 ## Reactive variables
 
     load("shapes.star", "area")
@@ -695,12 +718,22 @@ standard input.
   holds one (`bump = make_counter()`).
 
   Each error has notes down the chain of calls to the mutation itself.
-  Top-level expression statements (observers) are not checked: freezing
-  covers them at run time.
+  Observers (top-level expression statements that read a reactive
+  variable, rerun by updates) are held to the same rule: "an observer
+  (...) may mutate a collection that existed before it ran:
+  stash() is called with the value of reactive variable 'log' as its
+  parameter 'xs', which it mutates". Freezing would catch an observer
+  mutating a global at run time, but not one mutating a reactive value,
+  which isn't frozen: it would change the state behind the update's
+  back (and, being frozen nowhere, without a trace in the journal).
+  Other top-level statements run once, at startup, and may mutate
+  globals. Builtins whose result is a number, string or bool (`len`,
+  `str`, ...) give no collection.
 
   Code: typecheck/mutation.star (run by `check_module` in
   typecheck/infer.star). Tests: tests/types/mutation.star,
-  err_mutation.star, modules/journal.star.
+  err_mutation.star, observer.star, err_observer.star,
+  modules/journal.star.
 - Input lines: `name : value`, several separated by `;` (`name = value`
   is refused: "want : after name"); blank lines and `#` comments are
   ignored. A line is one update, so it gives a lone variable at most one
@@ -1054,6 +1087,64 @@ standard input.
   and the program stops (an internal error, exit status 3) without
   applying it. Programs without reactive variables never open FILE. Code:
   `journaled` in host/run.mjs; test: tests/journal.sh.
+- Snapshots: a line `.snapshot` on standard input (not an update: it isn't
+  journaled, nor counted in `<stdin>` line numbers) records the
+  program's state in FILE.snapshot, and the journal goes on from there:
+  a restart restores the snapshot, then replays the lines after it, so
+  it doesn't replay (nor print again) what came before. `.snapshot` may
+  be given any number of times; each replaces the snapshot before it.
+  - It doesn't hold up the updates: the journal so far is renamed to a
+    segment, FILE.<n>, a new FILE takes the lines after it, and a worker
+    thread runs the program's module again, apart (its output dropped,
+    and no files written), on the old snapshot and the segments up to n,
+    then asks it for its state, writes that to FILE.snapshot.tmp, renames
+    it to FILE.snapshot and removes those segments. Meanwhile the program
+    goes on reading and applying lines; snapshots asked for meanwhile are
+    taken in turn. When standard input ends, the program waits for the
+    snapshots asked for. A snapshot that fails is reported on stderr
+    ("run.mjs: snapshot of FILE failed: ..."), and its segments stay.
+  - On start: FILE.snapshot's state, then the segments it doesn't hold
+    (left by a crash before a snapshot was written), in order, then
+    FILE. FILE.snapshot's first line, `starwasm snapshot 1 <n>`, says
+    which segments it holds: one it holds that a crash left behind is
+    ignored, and removed. So each step can be cut short, and the state is
+    the same as with one run on all the input, never restarted, and as
+    with a restart replaying the whole journal (tests/snapshot.sh checks
+    the three).
+  - The state: the program prints it, and restores it, on commands from
+    the host, lines that start with a NUL byte (the host never passes on
+    such a line of standard input: it is dropped, with a message):
+    `\0dump` prints `\0snapshot ` and the state, `\0restore <state>` puts
+    it back (`_r_command` in compiler/ext/reactive.star, "snapshots"). The
+    state is `repr` of a dict: the reactive values (every variable, each
+    relation's members and their hidden fields), the number of input lines
+    read so far (positions count them), and what repr doesn't write: the
+    provenance of each None in the values (a path to it and its trace),
+    which lists, dicts and sets are frozen, where the runtime's own
+    marks are (a relation with no member yet), and links: a list, dict or
+    set reached in more than one place (two variables, or two members,
+    holding one list; a list that holds itself) is written once, and the
+    other places link to it, so it comes back as one, shared as before
+    (a cycle too: tests/extensions/reactive_snapshot_shared.star). A
+    frozen one is written at each place, linked only inside itself: it
+    can't change, so sharing it makes no difference. It is read back with
+    `unrepr` (above). The rest of the runtime's state is the top level's,
+    run again on a restart, or set afresh by each update. A function
+    can't get into the state: the type checker, which run.mjs runs first
+    (there is no way around it), rejects a program that could put one in
+    a reactive variable's value ("Static types": a reactive variable's
+    value is data), and standard input gives only literals. The run time
+    doesn't look again (walking every new value cost more than the rest
+    of an update did). A value with no literal form (a function in a
+    program the checker didn't see: a .wasm file run as it is; a `time`
+    value, a proto message) fails the snapshot ("... holds a function"),
+    as does one nested more than 1000 deep. A
+    snapshot with a reactive variable the program doesn't have (the
+    program has changed) fails the restart; a variable the snapshot
+    doesn't have keeps its value from startup.
+  - Without `--journal`, `.snapshot` is refused (a message on stderr).
+  Code: `journaled`, `snapshotter` and `takeSnapshot` in host/run.mjs;
+  test: tests/snapshot.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -1080,6 +1171,25 @@ standard input.
   literals change only when assigned, which isn't echoed. An expression
   typed at the prompt is evaluated once, like any other, even if it reads
   reactive variables (it can't be saved in `_`, though).
+- `.snapshot` in the REPL (terminal or browser) replaces the updates at the
+  end of the session, back to the last input of code, with the state they
+  leave (a snapshot, as above), so that a replay of the session doesn't
+  run them again, and the browser's localStorage keeps the snapshot
+  instead of them. The updates before an input of code stay: that input
+  saw the state they left (`c : b * 2` read b then), which a later
+  snapshot doesn't hold; a replay restores each snapshot at the sync point
+  where those updates were. The snapshot is taken apart, in another
+  thread (host/repl_apart.mjs; in the browser, web/snapshot_worker.js),
+  by a replay of the session up to there, while what is typed meanwhile
+  runs; it then takes the place of the updates (unless an input before it
+  was edited meanwhile, or .reset), each replacing any snapshot before it
+  there, and the REPL says so ("snapshot: 3 updates replaced by the state
+  after them"). Its place in the session is shown by .history
+  (`# <input 4> snapshot: the state after 3 updates`), and an input
+  before it can no longer be edited. Code: `Session.snapshot` in
+  host/repl_core.mjs; test: tests/repl/snapshot.mjs (the state, and what
+  later inputs print, the same with or without snapshots, before and
+  after a restore from the journal; with a live program and replayed).
 - Code: compiler/ext/reactive.star (hooks transform, imports, runtime,
   prelude; parser.star parses `name : expr` as a "reactive" statement). Nearly all of it is Starlark:
   - At compile time, on the AST: the checks above, then a rewrite of the
@@ -1655,8 +1765,25 @@ places where the types don't fit, and writes what it inferred to
 `prog.starit`. The programmer may state types in a third file,
 `prog.start`: the program is then checked against them. The program
 itself is never touched (it stays plain Starlark that starlark-go runs),
-and the compiler doesn't use the types: checking is a separate, optional
-step.
+and the compiler doesn't use the types. Checking is a separate step,
+optional but for a program with reactive variables, for which it is
+mandatory, as contagious None is: the run time relies on what the
+checker proves, that a reactive variable's value is data (below: "A
+reactive variable's value is data") and that nothing that updates run
+mutates a reactive variable's value in place ("Mutation", under
+"Reactive variables"), and doesn't check it again. `node host/run.mjs`
+checks such a program before running it, and doesn't run it if it has
+type errors (it prints them, then "run.mjs: not run: it has type
+errors", exit status 1); a check that passed is cached next to the
+program's compiled Wasm (host/check.mjs). starserve checks the program
+it serves the same way, with its templates' forms and its descriptor
+set ("Serving reactive programs"; run.mjs's `--forms=DIR`), and the REPL
+checks every input of a session with reactive variables (whatever
+`.check` says). A `.wasm` file is run as it is: tests of what the run
+time does with a program that has type errors (its backstops: freezing,
+the snapshot's own check) run its compiled Wasm
+(tests/extensions/*.star with a line `# option:unchecked`;
+tests/wasm_of.mjs).
 
     # inventory.star
     def restock(item, n):
@@ -1897,6 +2024,39 @@ types (but see None below) and no classes; types are structural.
   `dispatch`, `solve_binop`, `attr_type`, `flow`; `watch`;
   `maybe_any`), typecheck/types.star (`ANY_SOME`), typecheck/main.star
   (`check`).
+- **A reactive variable's value is data**: it (a relation's member, too)
+  may not hold a function (a def, a lambda, a builtin, a bound method such
+  as `"x".upper`, a member of the `math`, `time` or `proto` module), nor
+  a proto message type, anywhere in it: in an element, a dict key or
+  value, a field. It is kept in snapshots as its `repr`, which a function
+  has none of. The error is where the function would get in (`f : double`:
+  "f would hold a function, (x: _) -> _: ... keep a name instead, and
+  look the function up where it is called"); keep `op : "double"` and
+  call `OPS[op](n)`. An `Any` the checker knows nothing about may be
+  anything, a function too, so it can't be there either ("u is Any,
+  which may be anything, a function too (nothing is known about it):
+  ... give it a type (a .start annotation: Data, for any data), or make
+  it from values that are data"; reported only if there is no other
+  error, as a type error leaves an Any behind). Where the checker knows
+  what an Any is made from, it follows that: `getattr(x, name)` with a
+  name it doesn't know is one of x's fields (or the default),
+  `struct(**kw)` holds kw's values, `a or b` and `a ?? b` of different
+  types are a or b, and a module's members are functions (but `math.pi`,
+  `math.e`). Such an Any, and what comes out of it (its fields,
+  elements), holds a function if what it is made from may: "i may hold a
+  function, (x: _) -> _ (it is Any, made from a value that holds one:
+  field double of it)". An Any made from nothing else is data, and is
+  shown (and annotated) as `Data`: what `unrepr` gives, what standard
+  input gives (a field of an implicit relation, what nothing in the
+  program constrains in a reactive value: `xs : []` is `list[Data]`), a
+  module's value that isn't a function; so is one made only from data
+  (`getattr` of a struct of data). A call's result is data. The bound is
+  `Data` too. Tests: tests/types/reactive_data.star,
+  err_reactive_data.star, err_reactive_any.star. Code:
+  typecheck/unify.star (`data_pred`, `_data`, `_any_with`), types.star
+  (`any_of`, `_any_none`), infer.star (`_reactive_data`, `_some_any`,
+  `_sp_unrepr`, `_pin`), stubs.star (`Data`), builtins.star (`MODULES`),
+  main.star (`_check`: `st["later"]`).
 - **Numbers**: an `int` is accepted where a `float` is wanted. An int
   literal is an `int` unless it is put where a float is kept: after `total
   = 0`, `total += 1.5` makes `total` a float; `[1, 2.5]` is a
@@ -1921,7 +2081,8 @@ types (but see None below) and no classes; types are structural.
   RShift`, and `RAdd[A, R]` etc. for the right operand), and, with
   contagious None, `Contagious` (a None in it makes the call None: see
   "Fallible operations"), `Hashable` (a dict key or set element that
-  the def makes) and `Updates[K, V]` (what `dict.update` and `dict` take: a dict
+  the def makes), `Data` (no function in it: a reactive variable's
+  value) and `Updates[K, V]` (what `dict.update` and `dict` take: a dict
   with keys K and values V, or pairs of them). One exception
   keeps common code simple: an operand of unknown type next to a number
   is taken to be a number. Next to an int it is either kind, and so is
@@ -2104,10 +2265,13 @@ of different types from one input to the next.
 - `.types` prints the types of everything defined so far, as a `.starit`
   file would have them.
 - `.check on` checks each input before it runs: one with type errors is
-  reported and not run (so not kept). `.check off` runs everything. In
-  the terminal REPL checking is on from the start (`--nocheck`: off); in
-  the browser it starts off. Updates of reactive variables (`x : 5`) are
-  not checked.
+  reported and not run (so not kept). `.check off` runs everything, but
+  in a session with reactive variables, or for an input that defines
+  one: those are always checked, as host/run.mjs checks a program with
+  reactive variables ("Static types"). In the terminal REPL checking is
+  on from the start (`--nocheck`: off); in the browser it starts off.
+  Updates of reactive variables (`x : 5`) are not checked: they are
+  literals, which the program checks.
 - Modules that the session `load()`s are checked with their `.start`
   files, if they have any; the session itself has none.
 - Protocol buffers: `node host/repl.mjs --descriptor_set=set.binpb` gives
@@ -2313,7 +2477,9 @@ reads no other becomes a line of the program's standard input.
   posting to a name the program neither defines nor reads fields of is
   a warning, at the start.
 - Checking the types: `node host/typecheck.mjs --forms=DIR prog.star`
-  (DIR: the templates; starserve's default is the program's directory)
+  (DIR: the templates; starserve's default is the program's directory;
+  starserve does this before it starts, and doesn't serve a program with
+  type errors; there is no way around it)
   types an implicit relation that the forms post to from them (`id`,
   the fields, `time`; a field read that no form sends is an error:
   "struct has no field 'note'; it has 'id', 'symbol', 'qty', 'price',

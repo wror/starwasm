@@ -255,6 +255,29 @@ func main() {
 		}
 		root = filepath.Dir(filepath.Dir(exe))
 	}
+	// The program is type checked first (node host/typecheck.mjs, with
+	// the templates' forms and the descriptor set), and not served if it
+	// has type errors; there is no way around it, as in host/run.mjs.
+	// This checks it as written, for the errors to name it; run.mjs then
+	// checks the program derived from it (serve.star's start), which it
+	// runs, with the same forms (cached: a second check is quick).
+	run = append(run, starlark.String("--forms="+templates))
+	{
+		argv := []string{filepath.Join(root, "host", "typecheck.mjs"), "--print", "--forms=" + templates}
+		if descriptorSet != "" {
+			argv = append(argv, "--descriptor_set="+descriptorSet)
+		}
+		cmd := exec.Command("node", append(argv, program)...)
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			if _, ok := err.(*exec.ExitError); !ok {
+				fmt.Fprintln(os.Stderr, "starserve: type check:", err)
+				os.Exit(1)
+			}
+			fmt.Fprintln(os.Stderr, "starserve: not serving: the program has type errors")
+			os.Exit(1)
+		}
+	}
 
 	// serve/serve.star, as bin/starhost --recursion would run it (it loads
 	// the compiler's parser, which is recursive).

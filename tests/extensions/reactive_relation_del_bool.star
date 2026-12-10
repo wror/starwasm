@@ -1,10 +1,12 @@
 # A relation's field del must be a bool: anything else fails the update
 # (reported, and recorded in the relation's errors).
+# (A program can't say so, the type checker sees to that: an input can.)
 a task:
     left: 0
+    done: False
 
 a todo on task:
     left: task.left
-    del: task.left            # an int, not a bool
+    del: task.done            # given an int, not a bool, by the input
 
 print("todo", [t.left for t in todo], "| errors", [e.field for e in todoError])

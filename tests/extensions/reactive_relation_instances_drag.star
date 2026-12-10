@@ -16,4 +16,4 @@ def dragging(mouse, x0, y0):
     return struct(moves = moves ?? 0, by = pos, del = mouse.kind == "up")
 
 a d on press: dragging(mouse, press.x, press.y)
-print("drag:", d[0] if d else "(not dragging)")
+print("drag:", repr(d[0]) if d else "(not dragging)")

@@ -51,6 +51,7 @@ load(
     "BINOP_NAMES",
     "ANY_SOME",
     "T_ANY",
+    "any_of",
     "con",
     "field",
     "flatten",
@@ -418,7 +419,7 @@ def _parse_prim(p):
 
 SIMPLE = {"int": True, "float": True, "str": True, "bytes": True, "bool": True, "None": True, "Any": True, "range": True}
 ARITY = {"list": 1, "set": 1, "dict": 2}
-KNOWN = ["int", "float", "str", "bytes", "bool", "None", "Any", "range", "list", "set", "dict", "tuple", "struct", "Literal", "Optional", "Callable",
+KNOWN = ["int", "float", "str", "bytes", "bool", "None", "Any", "Data", "range", "list", "set", "dict", "tuple", "struct", "Literal", "Optional", "Callable",
          "type", "proto.Module", "proto.FileDescriptor", "proto.FieldDescriptor", "proto.RepeatedField", "proto.MapField"]
 # PEP 484's capitalized names for the builtin generic types
 SYNONYMS = {"List": "list", "Dict": "dict", "Set": "set", "Tuple": "tuple"}
@@ -439,6 +440,7 @@ PROTOS = {
     "SetItem": ("setitem", 2),
     "Sized": ("sized", 0),
     "Hashable": ("hashable", 0),
+    "Data": ("data", 0),
     "Updates": ("updates", 2),
     "Container": ("contains", 1),
     "Sliceable": ("slice", 1),
@@ -604,6 +606,9 @@ def to_type(cv, a):
                 _err(cv, tp["pos"], "the parameters of a type alias are plain type parameters")
             inner["tvars"][tp["name"]] = {"kind": "type", "val": to_type(cv, args[i])}
         return to_type(inner, alias["type"])
+    if name == "Data" and args == None:
+        # data: an Any with no function in it (types.star, any_of)
+        return any_of([], some = _some_any(cv), at = _at(cv, pos))
     if name in SIMPLE:
         if args != None:
             _err(cv, pos, name + " takes no type arguments")

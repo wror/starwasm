@@ -24,6 +24,7 @@ load(
     "types.star",
     "GENERIC",
     "T_ANY",
+    "any_of",
     "con",
     "describe_pred",
     "field",
@@ -183,6 +184,13 @@ def _pred_types(p):
 def bind(st, v, t, ctx):
     """Solve the unsolved variable v (of any kind) to t, then wake the
     constraints that were waiting for it."""
+    r = resolve(t)
+    if v["kind"] == "type" and v["lit"] == None and not v["num"] and r["k"] == "con" and r["name"] == "opt":
+        x = resolve(r["args"][0])
+        if x["k"] == "var" and x["id"] == v["id"]:
+            # v is v | None: v may be None, w | None (not a type that
+            # contains itself, below)
+            t = con("opt", [new_var(st, "type", v["level"])], r.get("at"))
     if not lower(st, t, v):
         if v["kind"] != "type" or v["lit"] != None or v["num"]:
             return failure(v, t, "the type would contain itself")
@@ -328,7 +336,7 @@ def _watch_fire(st, p, opt):
     elif opt:
         x["fails"] = True
 
-MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "slice": True, "hasattr": True, "hashable": True}
+MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "slice": True, "hasattr": True, "hashable": True, "data": True}
 
 def head(st, t):
     """t resolved, for code about to look at what kind of type it is: a
@@ -420,6 +428,21 @@ def unify(st, a0, b0, ctx):
     if ak == "fn" and bk == "fn":
         return unify_fn(st, a, b, a0, b0, ctx)
     return failure(a0, b0)
+
+def _any_with(a, t):
+    """Any a (in a join), which may now be a t as well: if t may hold a
+    function, an Any made from it too (types.star, any_of)."""
+    r = resolve(t)
+    if is_con(r, "Any") and "of" not in r:
+        return {"k": "con", "name": "Any", "args": [], "at": a.get("at"), "some": True} if a.get("some", False) else T_ANY  # (nothing known)
+    if "of" not in a:
+        return a
+    if is_con(r, "Any"):
+        return any_of(a["of"] + r["of"], some = a.get("some", False), at = a.get("at"))
+    if r["k"] == "con" and r["name"] in ["int", "float", "str", "bytes", "bool", "None", "range"]:
+        return a
+    out = any_of(a.get("of", []) + [t], some = a.get("some", False), at = a.get("at"))
+    return out
 
 def _bind_var(st, v, t, a0, b0, ctx):
     """Unify the unsolved variable v with t (a rigid variable, or not a
@@ -875,9 +898,9 @@ def join(st, a, b, ctx):
     if is_con(ra, "float") and is_con(rb, "int"):
         return ra
     if is_con(ra, "Any"):
-        return ra
+        return _any_with(ra, b)
     if is_con(rb, "Any"):
-        return rb
+        return _any_with(rb, a)
     if is_con(ra, "tuple") and is_con(rb, "tuple") and len(ra["args"]) == len(rb["args"]):
         return con("tuple", [join(st, ra["args"][i], rb["args"][i], ctx) for i in range(len(ra["args"]))], ra["at"])
     if ra["k"] == "rec" and rb["k"] == "rec":
@@ -954,8 +977,14 @@ def add_pred(st, p, ctx):
             msg, notes = describe_failure(st, c, p["args"][0], p["args"][1], err, p["op"])
             report(st, c, msg, extra + notes)
         return
+    if k == "data":
+        r = resolve(p["subj"])
+        if r["k"] == "var" and (r["num"] or r["lit"] != None):
+            return  # (a number's or a string's: data, and head would settle its type too soon)
     s = head(st, p["subj"])
     if s["k"] == "var":
+        if s["rigid"] and k == "data":
+            return  # (a type parameter: what it stands for is checked where it is used)
         if s["rigid"]:
             _rigid_pred(st, s, p, ctx)
         else:
@@ -973,6 +1002,76 @@ def _pred_error(st, p, ctx, msg):
         if role:
             msg = role + ": " + msg
     report(st, ctx, msg, notes)
+
+def data_pred(t, ctx, where):
+    """The constraint that a value of type t (where, e.g. "x": what the
+    message calls it) has no function in it: a reactive variable's value
+    (it is kept, in a snapshot, as its repr, which a function has none
+    of). An Any is taken to be data, except for what it is made from
+    (types.star, any_of)."""
+    p = pred("data", t, [], ctx)
+    p["where"] = where
+    p["via"] = None  # (inside an Any made from t: what holds that Any)
+    return p
+
+def _data(st, s, p, ctx):
+    """Solve constraint data (data_pred) for s, now known."""
+    where = p["where"]
+    via = p["via"]
+    k = s["k"]
+    inner = []  # (type, where)
+    if k == "fn" or is_con(s, TYPE):
+        what = ("a function, " if k == "fn" else "a type, ") + show(s)
+        if via == None:
+            msg = where + " would hold " + what
+        elif where == "it":
+            msg = via + " may hold " + what + " (it is Any, which may be one)"
+        else:
+            msg = via + " may hold " + what + " (it is Any, made from a value that holds one: " + where + ")"
+        _pred_error(st, p, ctx, msg + ": a reactive variable's value can't hold one (it is kept in snapshots, as its repr)" +
+                                ("; keep a name instead, and look the function up where it is called" if k == "fn" else ""))
+        return
+    if k == "rec" or k == "row":
+        for it in flatten(s["row"] if k == "rec" else s):
+            if it["k"] == "f":
+                l = resolve_label(it["label"])
+                inner.append((it["type"], "field " + (l["name"] if l["k"] == "lit" else "?") + " of " + where))
+            elif it["k"] == "var" and not it["rigid"]:
+                inner.append((it, where))
+    elif k == "con":
+        n = s["name"]
+        if n == "Any":
+            if "of" not in s:
+                # (nothing is known about it: it may be anything, a
+                # function too. Reported only if there is no other error,
+                # whose Any this may well be: st["later"], main.star's check)
+                msg = (via + " may hold " + where + ", which" if via != None and where != "it" else
+                       (via if via != None else where))
+                errors = st["errors"]
+                st["errors"] = st.setdefault("later", [])
+                _pred_error(st, p, ctx, msg + " is Any, which may be anything, a function too (nothing is known " +
+                                        "about it): a reactive variable's value can't hold one (it is kept in snapshots, " +
+                                        "as its repr); give it a type (a .start annotation: Data, for any data), or make " +
+                                        "it from values that are data")
+                st["errors"] = errors
+                return
+            if via == None:
+                via = where
+                where = "it"
+            inner = [(t, where) for t in s["of"]]
+            s["data"] = True  # (shown as Data: if one of them isn't, that is an error)
+        elif n == "opt":
+            inner = [(s["args"][0], where)]
+        elif n == "tuple":
+            inner = [(t, "element " + str(i) + " of " + where) for i, t in enumerate(s["args"])]
+        elif n in ["list", "set", "vtuple", REPEATED]:
+            inner = [(s["args"][0], "an element of " + where)]
+        elif n in ["dict", MAP]:
+            inner = [(s["args"][0], "a key of " + where), (s["args"][1], "a value in " + where)]
+    for t, w in inner:
+        q = data_pred(t, p["ctx"], w)
+        q["via"] = via
+        add_pred(st, q, ctx)
 
 def _rigid_pred(st, v, p, ctx):
     """Constraint p on a type parameter of an annotation: it must be one
@@ -1025,12 +1124,19 @@ def dispatch(st, s, p, ctx):
     pctx = p["ctx"]
     name = s["name"] if s["k"] == "con" else s["k"]
     args = p["args"]
+    if k == "data":
+        _data(st, s, p, ctx)
+        return
     if name == "Any":
         # (with contagious None: what comes out of an Any, its elements,
-        # items, slices, methods, is an Any that may be None)
+        # items, slices, methods, is an Any that may be None; of one made
+        # from types that may hold a function, one made from them too)
         out = {"iter": 0, "getitem": 1, "slice": 0, "hasattr": 0}.get(k)
-        if st.get("contagious") and out != None and resolve(args[out])["k"] == "var":
-            unify(st, args[out], T_ANY, pctx)
+        if out != None and resolve(args[out])["k"] == "var":
+            if "of" in s:
+                unify(st, args[out], any_of(s["of"], at = pctx), pctx)
+            elif st.get("contagious"):
+                unify(st, args[out], T_ANY, pctx)
         return
     if name == "opt" and k in ["among", "ordered"] and st.get("contagious"):
         # contagious None: checked on what the value is otherwise
@@ -1561,7 +1667,12 @@ def attr_type(st, t, name, ctx, level):
     if k == "con":
         n = s["name"]
         if n == "Any":
-            return T_ANY
+            # (a field of a value made from types that may hold a function
+            # may be one: _data)
+            if "of" not in s:
+                return T_ANY
+            # (a module's member that isn't a function, math.pi: data)
+            return any_of([] if name in s.get("plain", []) else s["of"], at = ctx)
         if n == "opt":
             if st.get("contagious"):
                 # contagious None: None.name is None

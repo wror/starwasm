@@ -36,6 +36,7 @@ export function helpText({ web = false } = {}) {
   .type expr      name or expression
   .types          all types so far
   .check on|off   types on each line
+  .snapshot       keep the state, not the updates
   .reset          start over
 ${web ? "  .edit N         change input N (or click it)\n" : "  .quit           exit (or end of input)\n"}  x : 5           new value for reactive x (or a struct block)
 
@@ -179,7 +180,7 @@ function reactiveDefs(text) {
   return defs;
 }
 
-const codeOf = (entries) => entries.filter((c) => !c.update);
+const codeOf = (entries) => entries.filter((c) => !c.update && !c.snapshot);
 
 function reactiveNames(entries) {
   // (a relation x also defines xError, its relation of errors)
@@ -189,6 +190,8 @@ function reactiveNames(entries) {
   // nothing defines; the first update of one is found by the compiler's
   // "cannot assign to reactive variable", see submit).
   for (const c of entries) if (c.update) names.add(/^[A-Za-z_]\w*/.exec(c.src)[0]);
+  // (and so did the updates a snapshot replaced)
+  for (const c of entries) if (c.snapshot) for (const n of c.names) names.add(n);
   return names;
 }
 
@@ -457,11 +460,48 @@ function literalsOnly(u, l, c) {
 const nameOf = (line) => /^[A-Za-z_]\w*/.exec(line)[0];
 // standard input's "x is computed from other reactive variables (...): it
 // can't be given a new value" (x's definition reads others: never updated)
-// An accepted input as typed (an update's src is the line sent).
-const src0 = (c) => (c.update ? c.typed ?? c.src : c.src);
+// An accepted input as typed (an update's src is the line sent; a
+// snapshot's, what it holds).
+const src0 = (c) => (c.update ? c.typed ?? c.src : c.snapshot ? snapshotNote(c) : c.src);
+const snapshotNote = (c) => `# snapshot: the state after ${c.lines} update${c.lines === 1 ? "" : "s"} (.snapshot)`;
 
 // What a split run (Session.run) prints after each input.
 const ENTRY_END = "\u241e starwasm: end of input \u241e";
+
+// Standard input for a replay of entries: each update is due at the first
+// sync point past the code entered before it (read_line's `before` in
+// wasmhost.mjs), and so is a snapshot's state, as a command to restore it.
+function inputQueue(entries) {
+  const queue = [];
+  let lines = 0; // lines of code so far
+  for (const c of entries) {
+    if (c.update) queue.push({ src: c.src, after: lines });
+    else if (c.snapshot) queue.push({ src: "\0restore " + c.snapshot, after: lines });
+    else lines += c.code.split("\n").length;
+  }
+  return queue;
+}
+
+// Run a program on queue, here, as runDetached would in another thread
+// (see Session): {status, stdout, err}.
+export function runApart(bytes, queue, readFile) {
+  const out = [];
+  let err = "";
+  queue = queue.slice();
+  const status = runModule(loadModule(bytes), {
+    stdout: (b) => out.push(b.slice()),
+    stderr: (t) => (err += t),
+    readFile,
+    writeFile: () => {}, // (the session wrote them)
+    readLine: (before) => {
+      if (!(queue.length && (before === 0 || queue[0].after < before))) return null;
+      const q = queue.shift();
+      if (q.mark) out.push(encoder.encode(ENTRY_END + "\n"));
+      return encoder.encode(q.src);
+    },
+  });
+  return { status, stdout: concatText(out), err };
+}
 
 const isDerived = (err, name) => err.includes(`${name} is computed from other reactive variables (`);
 
@@ -589,7 +629,7 @@ const KEYWORDS = ["and", "break", "continue", "def", "elif", "else", "for", "if"
   "pass", "return", "while", "None", "True", "False"];
 // Builtins left out of completion (they can still be typed).
 const HIDDEN = new Set(["read_file", "write_file"]);
-const COMMANDS = [".help", ".history", ".type", ".types", ".check", ".reset", ".quit"];
+const COMMANDS = [".help", ".history", ".type", ".types", ".check", ".snapshot", ".reset", ".quit"];
 
 // Is line a command (".help" ...)? A "." then a letter starts no Starlark
 // statement (".5" is a float: not one).
@@ -690,6 +730,14 @@ function callAt(s, at) {
  *                 input (host/repl.mjs). Without it, such a program runs to
  *                 its end like any other, and each update replays the
  *                 session.
+ *   runDetached(bytes, queue) (optional): run a program apart, in another
+ *                 thread, so that this one goes on meanwhile (.snapshot):
+ *                 with standard input from queue as run() gives it to
+ *                 startProgram ({src, after, mark}: when an entry with
+ *                 mark is given to the program, ENTRY_END and "\n" go to
+ *                 its stdout first), files read with readFile and none
+ *                 written. A promise of {status, stdout, err}. Without it,
+ *                 the program runs here, before .snapshot returns.
  *   onChange()    (optional): called when the inputs accepted change, e.g.
  *                 to save journal() (web/: in the browser's localStorage)
  *   checker()     (optional): the type checker (typecheck/main.star
@@ -707,6 +755,24 @@ export class Session {
     this.buffer = []; // lines of an unfinished input
     this.checking = false; // .check on
     this.checkerModule = null;
+    this.compiled = null; // the last session compiled: {code, bytes}
+    this.snapshots = Promise.resolve(); // the snapshots asked for, done in turn
+    this.mutex = Promise.resolve(); // (exclusive)
+  }
+
+  // Run fn when what runs exclusively before it is done: what changes
+  // the inputs accepted (submit, edit, restore) and a snapshot taking the
+  // place of some of them, which mustn't come in the middle of one.
+  async exclusive(fn) {
+    const before = this.mutex;
+    let release;
+    this.mutex = new Promise((resolve) => (release = resolve));
+    await before;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
   }
 
   protoFlags() {
@@ -892,12 +958,18 @@ export class Session {
 
   // Accepted inputs: code {src: as typed, code: as compiled, offset: line in
   // `code` where the user's text starts}, or updates of reactive variables
-  // {src: the line sent as standard input, typed: as typed, update: true}.
+  // {src: the line sent as standard input, typed: as typed, update: true},
+  // or snapshots, which replace the updates before them back to the last
+  // input of code {snapshot: the state after them, as the program printed
+  // it (compiler/ext/reactive.star, "snapshots"), lines: how many lines of
+  // standard input it stands for, names: the reactive variables they
+  // updated, num: the last one's number} (see snapshot()).
 
   // Map a position in the session file back to "<input N>:line:col".
   mapPositions(text, entries, path = this.sessionPath) {
     const chunks = codeOf(entries);
-    const updates = entries.filter((c) => c.update);
+    // (lines of standard input that a snapshot replaced: no input)
+    const updates = entries.flatMap((c) => (c.update ? [c] : c.snapshot ? Array(c.lines).fill(null) : []));
     // (a message about a whole line has no column: "<stdin>:3: ..."; the
     // column of one that has is in the line sent, a block's joined:
     // mapped back to where it is in what was typed)
@@ -956,7 +1028,7 @@ export class Session {
   // as it is, without outputs.
   async run(chunks, split = false) {
     if (split === true) {
-      const marked = chunks.map((c) => (c.update ? c : { ...c, code: c.code + `\nprint(${JSON.stringify(ENTRY_END)})` }));
+      const marked = chunks.map((c) => (c.update || c.snapshot ? c : { ...c, code: c.code + `\nprint(${JSON.stringify(ENTRY_END)})` }));
       const r = await this.run(marked, "marked");
       if (!r.ok) return this.run(chunks);
       const pieces = r.stdout.split(ENTRY_END + "\n");
@@ -964,31 +1036,10 @@ export class Session {
       if (pieces.length !== chunks.length + 1 || pieces[chunks.length] !== "") return this.run(chunks);
       return { ...r, stdout: pieces.join(""), outputs: pieces.slice(0, -1) };
     }
-    const code = codeOf(chunks).map((c) => c.code).join("\n") + "\n";
-    this.writeFile(this.sessionPath, encoder.encode(code));
-    let cerr = "";
-    const status = runModule(this.compiler, {
-      progArgs: ["--repl", ...this.dialectFlags, ...this.protoFlags(), this.sessionPath, this.wasmPath], // --repl: `_` may be rebound
-      stderr: (t) => (cerr += t),
-      readFile: this.readFile,
-      writeFile: this.writeFile,
-    });
-    if (status !== 0) {
-      // The compiler reports "Error in fail: fail: <file>:L:C: msg" after a
-      // traceback through its own source; show just the message.
-      const m = /Error in fail: fail: (.*)/.exec(cerr);
-      return { ok: false, compile: true, stdout: "", error: this.mapPositions(m ? m[1] : cerr.trim(), chunks) + "\n" };
-    }
-    // Standard input for a replay: each update is due at the first sync
-    // point past the code entered before it (read_line's `before` in
-    // wasmhost.mjs).
-    const queue = [];
-    let lines = 0; // lines of code so far
-    for (const c of chunks) {
-      if (c.update) queue.push({ src: c.src, after: lines });
-      else lines += c.code.split("\n").length;
-    }
-    const bytes = this.readFile(this.wasmPath);
+    const compiled = this.compile(chunks);
+    if (compiled.error !== undefined) return { ok: false, compile: true, stdout: "", error: compiled.error };
+    const queue = inputQueue(chunks);
+    const bytes = compiled.bytes;
     if (this.startProgram && !split && reactiveNames(chunks).size > 0) {
       const prog = this.startProgram(bytes, queue);
       const r = await prog.pending;
@@ -1019,13 +1070,121 @@ export class Session {
     return { ok: rs === 0 && rerr === "", compile: false, stdout: this.mapValues(concatText(out), chunks), error: this.mapPositions(rerr, chunks), warning: this.mapPositions(warning, chunks) };
   }
 
+  // Compile the code of entries: {bytes} or {error}. reuse: the bytes of
+  // the last compile, if it was of the same code (else the compiler runs
+  // again: a file that the session load()s may have changed since).
+  compile(entries, reuse = false) {
+    const code = codeOf(entries).map((c) => c.code).join("\n") + "\n";
+    if (reuse && this.compiled?.code === code) return this.compiled;
+    this.writeFile(this.sessionPath, encoder.encode(code));
+    let cerr = "";
+    const status = runModule(this.compiler, {
+      progArgs: ["--repl", ...this.dialectFlags, ...this.protoFlags(), this.sessionPath, this.wasmPath], // --repl: `_` may be rebound
+      stderr: (t) => (cerr += t),
+      readFile: this.readFile,
+      writeFile: this.writeFile,
+    });
+    if (status !== 0) {
+      // The compiler reports "Error in fail: fail: <file>:L:C: msg" after a
+      // traceback through its own source; show just the message.
+      const m = /Error in fail: fail: (.*)/.exec(cerr);
+      return { error: this.mapPositions(m ? m[1] : cerr.trim(), entries) + "\n" };
+    }
+    this.compiled = { code, bytes: this.readFile(this.wasmPath) };
+    return this.compiled;
+  }
+
   dropLive() {
     if (this.live) this.live.terminate();
     this.live = null;
   }
 
+  /**
+   * .snapshot: replace the updates at the end of the session (back to the
+   * last input of code) with the state they leave, a snapshot, so that
+   * replaying the session no longer replays them (nor what they printed),
+   * and journal() (the browser's localStorage) holds it instead of them.
+   * The state is the program's own (compiler/ext/reactive.star,
+   * "snapshots"): the session up to here is run apart (runDetached, in
+   * another thread), meanwhile the session goes on; then the snapshot
+   * takes the place of those updates, unless the session before it
+   * changed meanwhile (an input edited, .reset). Updates before an input
+   * of code stay: that input saw the state they left, which a later
+   * snapshot doesn't hold. Snapshots are taken one at a time, in the order
+   * asked for; each one replaces any before it at the end of the
+   * session. An input before a snapshot can't be edited any more (its
+   * effects are in it).
+   */
+  snapshot() {
+    this.snapshots = this.snapshots.then(() => this.takeSnapshot()).catch((e) => this.err(`snapshot failed: ${e.message}\n`));
+    return this.snapshots;
+  }
+
+  async takeSnapshot() {
+    const upto = this.history.slice();
+    let start = upto.length;
+    while (start > 0 && (upto[start - 1].update || upto[start - 1].snapshot)) start--;
+    const replaced = upto.slice(start);
+    if (!replaced.some((c) => c.update)) {
+      this.out("nothing to snapshot: no updates since the last input of code" + (replaced.length ? " or snapshot" : "") + "\n");
+      return;
+    }
+    const compiled = this.compile(upto, true);
+    if (compiled.error !== undefined) throw new Error(compiled.error.trim());
+    // the session up to here, the first input replaced marked, then the
+    // state printed
+    const queue = inputQueue(upto);
+    const first = upto.slice(0, start).reduce((n, c) => n + (c.update || c.snapshot ? 1 : 0), 0);
+    queue[first] = { ...queue[first], mark: true };
+    queue.push({ src: "\0dump", after: Infinity });
+    const r = this.runDetached ? await this.runDetached(compiled.bytes, queue) : runApart(compiled.bytes, queue, this.readFile);
+    const at = r.stdout.lastIndexOf("\0snapshot ");
+    if (r.status !== 0 || at < 0 || !r.stdout.endsWith("\n")) {
+      throw new Error(this.mapPositions(r.err.trim().split("\n").pop() || `the session's program ended (exit status ${r.status}) before its state was printed`, upto));
+    }
+    const state = r.stdout.slice(at + "\0snapshot ".length, -1);
+    await this.exclusive(() => this.putSnapshot(upto, start, replaced, state, r.stdout.slice(0, at)));
+  }
+
+  // The snapshot (takeSnapshot) takes the place of the inputs replaced, at
+  // start in upto: if the session still begins with upto. printed: what
+  // the session up to there printed, with ENTRY_END where those inputs
+  // start.
+  putSnapshot(upto, start, replaced, state, printed) {
+    if (upto.some((c, i) => this.history[i] !== c)) {
+      this.err("snapshot dropped: the session changed meanwhile\n");
+      return;
+    }
+    // what the session prints now: without what those updates printed
+    const [before, after] = this.mapValues(printed, upto).split(ENTRY_END + "\n");
+    if (this.printed.startsWith(before + after)) this.printed = before + this.printed.slice(before.length + after.length);
+    const entry = {
+      snapshot: state,
+      lines: replaced.reduce((n, c) => n + (c.snapshot ? c.lines : 1), 0),
+      names: [...new Set(replaced.flatMap((c) => (c.snapshot ? c.names : [nameOf(c.src)])))],
+      num: replaced[replaced.length - 1].num,
+    };
+    this.history.splice(start, replaced.length, entry);
+    this.onChange?.();
+    this.out(`snapshot: ${entry.lines} update${entry.lines === 1 ? "" : "s"} replaced by the state after ${entry.lines === 1 ? "it" : "them"}\n`);
+  }
+
+  // Is an input src after `history` type checked? With .check on; and
+  // always in a session with reactive variables, or for an input that
+  // defines one: the run time relies on what the checker proves (a
+  // reactive variable's value is data; observers don't mutate reactive
+  // values), as host/run.mjs's does, and there is no way around it.
+  // (Updates, `x : value`, are literals: the program checks them.)
+  checksAll(history, src = "") {
+    return this.checking || reactiveNames(history).size > 0 || reactiveDefs(src).length > 0;
+  }
+
   /** Run one complete input (src: its lines joined by "\n"). */
-  async submit(src) {
+  submit(src) {
+    return this.exclusive(() => this.submitNow(src));
+  }
+
+  async submitNow(src) {
     // (nothing but blank lines and comments: as an empty line, nothing
     // to run; as an expression it would be `()`)
     if (src.split("\n").every((l) => stripComment(l)?.trim() === "")) return;
@@ -1056,8 +1215,9 @@ export class Session {
     }
     const candidates = this.candidates(src, num, history, asUpdate);
 
-    if (this.checking && !candidates[0].update) {
-      // .check on: an input with type errors is not run
+    if (this.checksAll(history, src) && !candidates[0].update) {
+      // .check on (or reactive variables): an input with type errors is
+      // not run
       const t = await this.typecheck(history, [], checkedCode(src, num));
       if (!t.ok) return this.err(t.error);
     }
@@ -1138,10 +1298,17 @@ export class Session {
    * Returns {ok: true, transcript} (see transcript()), or {ok: false,
    * error}: the session is left as it was.
    */
-  async edit(num, src) {
+  edit(num, src) {
+    return this.exclusive(() => this.editNow(num, src));
+  }
+
+  async editNow(num, src) {
     const at = this.history.findIndex((c) => c.num === num);
     if (at < 0) return { ok: false, error: `there is no input ${num} in the session (.history lists them)\n` };
     if (this.buffer.length) return { ok: false, error: "an input is being typed: finish it first\n" };
+    if (this.history.slice(at).some((c) => c.snapshot)) {
+      return { ok: false, error: `input ${num} is in a snapshot, or before one, which holds the state it left: it can't be changed\n` };
+    }
     const before = this.history.slice(0, at), after = this.history.slice(at + 1);
     src = src.replace(/\s+$/, "");
     let result, accepted = null;
@@ -1196,9 +1363,14 @@ export class Session {
    * Returns null, or the error if the session no longer runs (say, after a
    * change of the compiler), leaving this session empty.
    */
-  async restore(j) {
-    const ok = (c) => c && typeof c.src === "string" && Number.isInteger(c.num) &&
-      (c.update === true || (typeof c.code === "string" && Number.isInteger(c.offset)));
+  restore(j) {
+    return this.exclusive(() => this.restoreNow(j));
+  }
+
+  async restoreNow(j) {
+    const ok = (c) => c && Number.isInteger(c.num) && (typeof c.snapshot === "string"
+      ? Number.isInteger(c.lines) && Array.isArray(c.names) && c.names.every((n) => typeof n === "string")
+      : typeof c.src === "string" && (c.update === true || (typeof c.code === "string" && Number.isInteger(c.offset))));
     if (!j || !Array.isArray(j.history) || !j.history.every(ok) || !Number.isInteger(j.inputNum)) return "not a journal\n";
     if (j.history.length === 0) return null;
     const r = await this.run(j.history);
@@ -1233,10 +1405,17 @@ export class Session {
     } else if (/^\.check(\s|$)/.test(cmd)) {
       const arg = cmd.slice(6).trim();
       if (arg === "on" || arg === "off") this.checking = arg === "on";
+      const always = !this.checking && this.checksAll(this.history);
       this.out(arg === "on" || arg === "off" || arg === ""
-        ? `type checking of inputs is ${this.checking ? "on" : "off"}\n` : "usage: .check on|off\n");
+        ? `type checking of inputs is ${this.checking || always ? "on" : "off"}${always ? " (always, with reactive variables)" : ""}\n` : "usage: .check on|off\n");
     } else if (cmd === ".history") {
-      for (const c of this.history) this.out(`# <input ${c.num}>${c.update ? " (update)" : ""}\n${c.src.replace(/\s+$/, "")}\n`);
+      for (const c of this.history) {
+        if (c.snapshot) this.out(`# <input ${c.num}> ${snapshotNote(c).slice(2)}\n`);
+        else this.out(`# <input ${c.num}>${c.update ? " (update)" : ""}\n${c.src.replace(/\s+$/, "")}\n`);
+      }
+    } else if (cmd === ".snapshot") {
+      // (in the background: what is typed meanwhile runs meanwhile)
+      this.snapshot();
     } else {
       this.out(this.help ?? HELP);
     }

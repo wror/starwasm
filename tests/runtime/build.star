@@ -33,7 +33,7 @@ def mul(a, b):
     return call("rt_mul", a, b)
 
 def lst(*e):
-    return new("List", i32(len(e)), arr_fixed("Vals", *e), i32(0))
+    return new("List", i32(len(e)), arr_fixed("Vals", *e), i32(0), i32(0))
 
 def tup(*e):
     return new("Tuple", arr_fixed("Vals", *e))

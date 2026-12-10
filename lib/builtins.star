@@ -317,7 +317,7 @@ def _slicing(m):
             arr_set("Vals", get("out"), get("k"), arr_get("Vals", get("items"), op("i32.wrap_i64", op(
                 "i64.add", get("a"), op("i64.mul", op("i64.extend_i32_s", get("k")), get("st")))))),
         ]),
-        if_(is_("List", get("x")), ret(new("List", get("cnt"), get("out"), i32(0)))),
+        if_(is_("List", get("x")), ret(new("List", get("cnt"), get("out"), i32(0), i32(0)))),
         new("Tuple", get("out")),
     ])
 
@@ -419,7 +419,7 @@ def _conversions(m):
     add_func(m, "rt_list_of", [("x", V)], [V], locals = [("t", VALS)], body = [
         call("rt_want_iterable", x, S(m, "list")),
         set("t", _items(call("rt_iter", x))),
-        new("List", arr_len(get("t")), call("rt_vals_concat", get("t"), arr_len(get("t")), arr_new_default("Vals", i32(0)), i32(0)), i32(0)),
+        new("List", arr_len(get("t")), call("rt_vals_concat", get("t"), arr_len(get("t")), arr_new_default("Vals", i32(0)), i32(0)), i32(0), i32(0)),
     ])
 
     # enumerate(x, start = 0); start null when omitted
@@ -1191,7 +1191,7 @@ def _sorting(m):
             set("sw", get("vs")), set("vs", get("tv")), set("tv", get("sw")),
             set("w", op("i32.shl", get("w"), i32(1))),
         ]),
-        new("List", get("n"), get("vs"), i32(0)),
+        new("List", get("n"), get("vs"), i32(0), i32(0)),
     ])
 
 def _freezing(m):
@@ -1305,6 +1305,25 @@ def _intrinsics(m):
         i32(0),
     ])
     add_func(m, "rt_frozen", [("x", V)], [V], [call("rt_bool", op("i32.and", call("rt_flags", get("x")), i32(1)))])
+    # _freeze(x): deep-freeze x (as a module's values are once it has run); returns x
+    add_func(m, "rt_freeze_v", [("x", V)], [V], [call("rt_freeze", get("x")), get("x")])
+    # _ident(x): a list's, dict's or set's identity, an int > 0 no other
+    # value of those has (two references to the same one give the same);
+    # 0 for any other value
+    add_func(m, "rt_ident", [("x", V)], [V], locals = [("d", ref("Dict", True))], body = [
+        if_(is_("List", get("x")), [
+            if_(eqz(field("List", "id", as_("List", get("x")))),
+                setfield("List", "id", as_("List", get("x")), call("rt_next_id"))),
+            ret(call("rt_int", op("i64.extend_i32_u", field("List", "id", as_("List", get("x")))))),
+        ]),
+        if_(is_("Set", get("x")), set("x", field("Set", "d", as_("Set", get("x"))))),
+        if_(is_("Dict", get("x")), [
+            set("d", as_("Dict", get("x"))),
+            if_(eqz(field("Dict", "id", get("d"))), setfield("Dict", "id", get("d"), call("rt_next_id"))),
+            ret(call("rt_int", op("i64.extend_i32_u", field("Dict", "id", get("d"))))),
+        ]),
+        call("rt_int", i64(0)),
+    ])
     add_func(m, "rt_iterating", [("x", V)], [V], [call("rt_bool", op("i32.shr_u", call("rt_flags", get("x")), i32(1)))])
 
     # A loop over x starts (delta 2) or ends (-2): count it in x's flags,

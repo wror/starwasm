@@ -20,6 +20,9 @@
 # EXTENSIONS.md ("Static types") documents the type system and the
 # language of the two files.
 #
+# --reactive_only: a program without reactive variables isn't checked
+# (host/run.mjs checks the ones with: their values must be data).
+#
 # --descriptor_set=FILE: the binary FileDescriptorSet the program is
 # compiled and run with (as bin/starhost's and the compiler's): the
 # proto module's values are then typed from its schema (proto.star).
@@ -226,7 +229,7 @@ def names(st, mod):
             out.append(n)
     return out
 
-def check(path, starts, all_starts, repl = False, contagious = None, pool = None, forms = []):
+def check(path, starts, all_starts, repl = False, contagious = None, pool = None, forms = [], reactive_only = False):
     """Check the program at path. Returns (st, module record). contagious:
     check for contagious None (EXTENSIONS.md, "Fallible operations"):
     True, False, or None for the default, on if the program defines
@@ -240,14 +243,15 @@ def check(path, starts, all_starts, repl = False, contagious = None, pool = None
     (infer.star, _form_inputs)."""
     widen = {}
     for _ in range(8):
-        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms)
+        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only)
         if len(st["widen"]) == len(widen):
             break
         widen = st["widen"]
     return st, mod
 
-def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = []):
+def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False):
     st = {
+        "reactive_only": reactive_only,
         "pb": pool,
         "forms": None,
         "widen": dict(widen),
@@ -279,7 +283,12 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = []):
         st["forms"], errors = form_types(files)
         for file, pos, msg in errors:
             st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": []})
-    return st, check_module(st, path)
+    mod = check_module(st, path)
+    if not st["errors"]:
+        # (a reactive variable's value that may hold a function, being Any:
+        # unify.star's _data, once there is no other error to blame)
+        st["errors"] = st.get("later", [])
+    return st, mod
 
 def main():
     printing = False
@@ -295,6 +304,7 @@ def main():
     pool = None
     forms = []
     files = []
+    reactive_only = False
     for a in argv:
         if a == "--print":
             printing = True
@@ -318,6 +328,8 @@ def main():
             pool = decode_pool(read_file(a[len("--descriptor_set="):]))
         elif a.startswith("--form="):
             forms.append(a[len("--form="):])
+        elif a == "--reactive_only":
+            reactive_only = True
         elif a == "--contagiousnone" or a == "--nocontagiousnone":
             contagious = a == "--contagiousnone"
         elif a.startswith("--"):
@@ -327,7 +339,9 @@ def main():
     if len(files) != 1:
         fail("usage: typecheck/main.star [--print] [--start=FILE]... [--descriptor_set=FILE] [--form=FILE]... <program.star>")
     path = files[0]
-    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms)
+    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only)
+    if mod.get("skipped", False):
+        return  # (--reactive_only, and the program has no reactive variables: not checked)
     if attrs != None or params != None or probe != None or listing:
         # for completion: answered whatever type errors there are
         if params != None or probe == "--params-probe":

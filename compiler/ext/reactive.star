@@ -1727,6 +1727,9 @@ def _reactive_input(values, nodes, state, before):
         line = _read_line(before)
         if line == None:
             return
+        if line.startswith("\x00"):
+            _r_command(values, state, line[1:])  # (from the host: not a line of standard input)
+            continue
         state["lineno"] += 1
         p = {"s": line, "i": 0, "err": None, "depth": 0, "lineno": state["lineno"]}
         assigns = _r_line(p, values, nodes, state)
@@ -1743,6 +1746,198 @@ def _reactive_input(values, nodes, state, before):
             (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], p["ats"][i][""] + 1))
             for i in range(len(assigns))
         ], 0)
+
+# ---- snapshots
+#
+# A host (host/run.mjs --journal, the REPL's .snapshot) keeps a program's
+# state as a snapshot plus the lines of standard input after it, instead
+# of all of them. It sends commands as lines that start with a NUL byte
+# (it never passes on such a line of standard input), between updates:
+#   "\x00dump"            print the state: a NUL byte, "snapshot ", then
+#                         repr({"lineno": ..., "values": ..., "nones": ...,
+#                         "frozen": ..., "marks": ..., "links": ...})
+#                         (_r_dump), one line
+#   "\x00restore <text>"  put back the state that text (dump's, after
+#                         "snapshot ") holds (_r_restore)
+# The state is what updates change: the reactive values (%reactive: the
+# variables, each relation's members and its members' hidden fields) and
+# the number of input lines read (positions in messages and in the
+# provenance of Nones count them). What repr doesn't write is noted beside
+# the values: the provenance of each None in them (ext/none.star's trace;
+# "nones": [(path, trace)]), which lists, dicts and sets are frozen
+# ("frozen": [path]: deep-frozen, as a global's value is once the top
+# level has run), and the runtime's marks, which aren't values (_unset,
+# _identity: "marks": [(path, name)], written as None), and where a list,
+# dict or set is reached again (in a value that holds itself, or in two
+# places): it is written once, where it is first reached, and each other
+# place holds a link to it ("links": [(path, first)], written as None), so
+# it comes back as one list, dict or set, as it was (a cycle too). (One
+# that is frozen is written out at each place, except inside itself: it
+# can't change, so it makes no difference whether two places hold one or
+# two, and then the text is the same however the state was reached,
+# though one a global holds, say, is a copy after a restart.) A path
+# is the variable's name, then an index, key or field name for each level
+# down.
+# (A None that is a dict key or a set's element keeps no provenance.)
+# The rest of the runtime's state is the same however the state was
+# reached: the top level's (run again on a restart), or set afresh by
+# each update.
+
+_R_DATA = {"NoneType": True, "bool": True, "int": True, "float": True, "string": True, "bytes": True,
+           "list": True, "tuple": True, "dict": True, "set": True, "struct": True, "range": True}
+_R_DUMP_DEPTH = 1000
+
+def _r_command(values, state, cmd):
+    if cmd == "dump":
+        print("\x00snapshot " + _r_dump(values, state))
+    elif cmd.startswith("restore "):
+        _r_restore(values, state, cmd[len("restore "):])
+    else:
+        fail("unknown command from the host: " + repr(cmd))
+
+def _r_dump(values, state):
+    """The state as text (see above); fails if a value has no literal
+    form (a function, a library object)."""
+    out = {"nones": [], "frozen": [], "marks": [], "links": [], "seen": {}, "within": {}}
+    vs = {k: _r_walk(v, [k], out) for k, v in values.items()}
+    return repr({"lineno": state["lineno"], "values": vs, "nones": out["nones"], "frozen": out["frozen"],
+                 "marks": out["marks"], "links": out["links"]})
+
+def _r_path(path):
+    out = path[0]
+    for k in path[1:]:
+        out += "[" + repr(k) + "]"
+    return out
+
+def _r_marks():
+    return {"unset": _unset, "identity": _identity}
+
+def _r_walk(v, path, out):
+    """v as the snapshot writes it (the same value, or a copy if there is a
+    mark or a link in it): noting in out the Nones with a provenance in it
+    (at path), its frozen containers (the outermost), the runtime's marks
+    in it (_unset, _identity: written as None) and the lists, dicts and
+    sets in it reached before (out["seen"]: by _ident, where first
+    reached; written as None, and a link; a frozen one only within
+    itself: out["within"]). out None: v (a dict key, a set's element, a
+    provenance) only has to have a literal form."""
+    t = type(v)
+    if len(path) > _R_DUMP_DEPTH:
+        fail("snapshot: " + path[0] + " is nested more than " + str(_R_DUMP_DEPTH) + " deep")
+    if t == "builtin_function_or_method" and out != None:
+        for name, mark in _r_marks().items():
+            if v == mark:
+                out["marks"].append((path, name))
+                return None
+    if t not in _R_DATA:
+        fail("snapshot: " + _r_path(path) + " holds a " + t + ", which has no literal form")
+    if t == "NoneType":
+        trace = _n_trace(v)
+        if trace and out != None:
+            for e in trace:
+                _r_walk(e, path + ["%provenance"], None)
+            out["nones"].append((path, trace))
+        return v
+    if out != None and (t == "list" or t == "dict" or t == "set"):
+        id = _ident(v)
+        frozen = _frozen(v)
+        reached = out["within"] if frozen else out["seen"]
+        first = reached.get(id)
+        if first != None:
+            out["links"].append((path, first))
+            return None
+        reached[id] = path
+        if frozen:
+            x = _r_walk_in(v, t, path, out)
+            reached.pop(id)
+            return x
+    return _r_walk_in(v, t, path, out)
+
+def _r_walk_in(v, t, path, out):
+    if out == None:
+        inner = None
+    elif (t == "list" or t == "dict" or t == "set") and _frozen(v):
+        out["frozen"].append(path)
+        inner = dict(out, frozen = [])  # (inside, all is frozen)
+    else:
+        inner = out
+    marks = len(out["marks"]) + len(out["links"]) if out != None else 0
+    if t == "list" or t == "tuple":
+        items = [_r_walk(x, path + [i], inner) for i, x in enumerate(v)]
+        if out != None and len(out["marks"]) + len(out["links"]) > marks:
+            return items if t == "list" else tuple(items)
+    elif t == "dict":
+        items = {}
+        for k, x in v.items():
+            _r_walk(k, path + ["%key"], None)
+            items[k] = _r_walk(x, path + [k], inner)
+        if out != None and len(out["marks"]) + len(out["links"]) > marks:
+            return items
+    elif t == "set":
+        for x in v:
+            _r_walk(x, path + ["%element"], None)
+    elif t == "struct":
+        fields = {f: _r_walk(getattr(v, f), path + [f], inner) for f in dir(v)}
+        if out != None and len(out["marks"]) + len(out["links"]) > marks:
+            return struct(**fields)
+    return v
+
+def _r_restore(values, state, text):
+    """Put back the state that _r_dump wrote as text: each value it has
+    (one it doesn't have is kept: a variable defined after the place the
+    snapshot was taken at, in a REPL session; the entries of a variable
+    keep their place in %reactive, and those an update added come after,
+    in order, as they did). A value for a variable the program doesn't
+    have fails the restore (the program has changed), and the program
+    ends (exit status 1)."""
+    d = unrepr(text)
+    vs = d["values"]
+    # (an update may add an entry: a relation's members' hidden fields,
+    # name + "{}")
+    gone = [k for k in vs if k not in values and not (k.endswith("{}") and k[:-2] in values)]
+    if gone:
+        _eprint("snapshot not restored: it has reactive variables the program doesn't: " + ", ".join(gone))
+        _exit(1)
+    for path, trace in d["nones"]:
+        x = None
+        for e in reversed(trace):  # (oldest first)
+            x = _n_tag(x, *e)
+        vs[path[0]] = _r_plant(vs[path[0]], path, 1, x)
+    for path, name in d["marks"]:
+        vs[path[0]] = _r_plant(vs[path[0]], path, 1, _r_marks()[name])
+    for path, first in d.get("links", []):
+        vs[path[0]] = _r_plant(vs[path[0]], path, 1, _r_get(vs, first))
+    for path in d["frozen"]:
+        _freeze(_r_get(vs, path))
+    for k, v in vs.items():
+        values[k] = v
+    state["lineno"] = d["lineno"]
+
+def _r_get(vs, path):
+    """The value at path in vs."""
+    v = vs[path[0]]
+    for k in path[1:]:
+        v = getattr(v, k) if type(v) == "struct" else v[k]
+    return v
+
+def _r_plant(v, path, i, x):
+    """v with x at path[i:] (a new tuple or struct where one is on the way)."""
+    if i == len(path):
+        return x
+    k = path[i]
+    t = type(v)
+    if t == "list" or t == "dict":
+        v[k] = _r_plant(v[k], path, i + 1, x)
+        return v
+    if t == "tuple":
+        items = list(v)
+        items[k] = _r_plant(items[k], path, i + 1, x)
+        return tuple(items)
+    if t == "struct":
+        fields = {f: getattr(v, f) for f in dir(v)}
+        fields[k] = _r_plant(fields[k], path, i + 1, x)
+        return struct(**fields)
+    fail("snapshot: no " + _r_path(path[:i + 1]) + " to put a value at")
 
 def _r_alarms(values, nodes, state, assigns):
     """Time: in a program with a source `time` and a variable `alarm` (the
@@ -2164,13 +2359,13 @@ def _r_startup(nodes, state):
     for name, f, x, file, line in state["init_nones"]:
         failed = True
         what = name + "." + f if f else name
+        origin = _n_origin(x)
         if name == "%global":
             msg = file + ": startup failed: global " + f + " holds a None"
         elif name == "%write_file":
             msg = file + ": startup failed: write_file got None"
         else:
             msg = file + ":" + str(line) + ": startup failed: " + what + " would be None"
-        origin = _n_origin(x)
         if origin and origin[0] == "error":
             if name == "%global":
                 _eprint(msg + ":")

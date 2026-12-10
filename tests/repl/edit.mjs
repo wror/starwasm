@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadModule } from "../../host/wasmhost.mjs";
 import { defaultCompiler } from "../../host/wasmcache.mjs";
+import { checker } from "../../host/check.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();
@@ -16,6 +17,7 @@ const session = new Session({
   compiler: loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler()),
   sessionPath: "session.star",
   wasmPath: "session.wasm",
+  checker, // (a session with reactive variables is always type checked)
   readFile: (p) => files.get(p) ?? readFileSync(p),
   writeFile: (p, data) => files.set(p, data),
   out: (t) => (shown += t),

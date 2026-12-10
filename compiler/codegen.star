@@ -157,6 +157,8 @@ BUILTINS = {
     "_rfind": (4, 4),
     "_bytes_to_str": (1, 1),
     "_frozen": (1, 1),
+    "_freeze": (1, 1),
+    "_ident": (1, 1),
     "_iterating": (1, 1),
     "_set_new": (0, 0),
     "_int_of": (1, 1),
@@ -233,6 +235,8 @@ SIMPLE_BUILTINS = {
     "_rfind": "rt_rfind",
     "_bytes_to_str": "rt_bytes_to_str",
     "_frozen": "rt_frozen",
+    "_freeze": "rt_freeze_v",
+    "_ident": "rt_ident",
     "_iterating": "rt_iterating",
     "_set_new": "rt_set_new",
     "_int_of": "rt_int_of",
@@ -539,7 +543,7 @@ def gen(mc, fc, e):
         return gen_name(mc, fc, e)
     if k == "list":
         elems = [gen(mc, fc, x) for x in e["elems"]]
-        return new("List", i32(len(elems)), arr_fixed("Vals", *elems), i32(0))
+        return new("List", i32(len(elems)), arr_fixed("Vals", *elems), i32(0), i32(0))
     if k == "tuple":
         return new("Tuple", arr_fixed("Vals", *[gen(mc, fc, x) for x in e["elems"]]))
     if k == "dict":
