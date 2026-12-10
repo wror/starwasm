@@ -609,3 +609,180 @@ def render_string(src, vars, read = None, name = "<string>", escape = True):
     only needed if the template includes files; `escape` is as for render.
     """
     return _run(name, vars, read, {name: _compile(name, src)}, escape)
+
+# ------------------------------------------------------------------- forms
+#
+# What the HTML forms of templates post: for each form with method="post"
+# and action="/name", the fields it sends and their types, as an input
+# element says them. bin/starserve converts a posted form with these
+# (serve/serve.star), and the type checker types the reactive variable a
+# form posts to from them (typecheck/, --form=FILE).
+
+_TEXT_TYPES = ["text", "search", "email", "url", "tel", "password", "hidden",
+               "date", "time", "datetime-local", "month", "week", "color"]
+_NOT_SENT = ["submit", "reset", "button", "image", "file"]
+
+def _attr(tag, name):
+    """[value] of attribute name of a tag (value None without "="), or None."""
+    for a in tag["attrs"]:
+        if a["name"].lower() == name:
+            return [a["value"]]
+    return None
+
+def _integral(s):
+    """Is s a whole number as an attribute writes it: 3, -2, +1, 1.0?"""
+    s = s.strip()
+    if s[:1] in ("+", "-"):
+        s = s[1:]
+    whole, dot, frac = s.partition(".")
+    if whole == "" or frac.strip("0") != "":
+        return False
+    for c in whole.elems():
+        if c not in "0123456789":
+            return False
+    return True
+
+def _input_kind(tag):
+    """(kind, optional) of what an element sends: kind is "str", "int",
+    "float" or "bool", optional whether it may send nothing (a number left
+    empty, no radio button checked), or None if it sends nothing at all."""
+    name = tag["name"]
+    required = _attr(tag, "required") != None
+    if name in ("select", "textarea"):
+        return "str", False
+    t = _attr(tag, "type")
+    t = (t[0] or "").lower() if t != None else "text"
+    if t in _NOT_SENT:
+        return None
+    if t == "checkbox":
+        return "bool", False  # (unchecked: not sent, which is False)
+    if t == "radio":
+        return "str", not required
+    if t == "number" or t == "range":
+        # A number input's values are min + n * step (step 1 unless said;
+        # "any": any number): whole numbers if both are.
+        step = _attr(tag, "step")
+        low = _attr(tag, "min")
+        whole = (step == None or (step[0] != None and _integral(step[0]))) and (low == None or (low[0] != None and _integral(low[0])))
+        return "int" if whole else "float", t == "number" and not required
+    return "str", False  # (text, and any type HTML doesn't know: text)
+
+def _pos_at(src, i):
+    """(line, column) of index i of src, from 1."""
+    return (src.count("\n", 0, i) + 1, i - src.rfind("\n", 0, i))
+
+def form_fields(name, src):
+    """The forms of template file name (its text src) that post to a
+    reactive variable: a list of {target (the action's name), file, line,
+    fields: {field: {kind, optional, line}}, edits (has a field id)}, and a list of errors, each
+    (file, line, message). Fields named id or <relation>.<field> (the
+    server's own), and elements that send nothing (buttons, disabled ones)
+    aren't fields."""
+    out = []
+    errors = []
+    n = len(src)
+    cur = None
+    i = 0
+    for _ in range(n + 1):
+        i = src.find("<", i)
+        if i < 0:
+            break
+        if src.startswith("<!--", i):
+            e = src.find("-->", i + 4)
+            i = n if e < 0 else e + 3
+            continue
+        if src.startswith("</form", i):
+            cur = None
+            i += 6
+            continue
+        tag = _parse_tag(src, i, n)
+        if tag == None:
+            i += 1
+            continue
+        pos = _pos_at(src, i)
+        i = tag["end"]
+        if tag["name"] in ("script", "style"):
+            e = src.lower().find("</" + tag["name"], i)
+            i = n if e < 0 else e
+            continue
+        if tag["name"] == "form":
+            cur = None
+            method = _attr(tag, "method")
+            action = _attr(tag, "action")
+            if method == None or (method[0] or "").lower() != "post" or action == None or action[0] == None:
+                continue
+            target = action[0].strip()
+            if not target.startswith("/") or _ident_end(target, 1, len(target)) != len(target) or len(target) == 1:
+                continue
+            cur = {"target": target[1:], "file": name, "pos": pos, "fields": {}, "edits": False}
+            out.append(cur)
+            continue
+        if cur == None or tag["name"] not in ("input", "select", "textarea"):
+            continue
+        fname = _attr(tag, "name")
+        if fname == None or fname[0] == None or _attr(tag, "disabled") != None:
+            continue
+        fname = fname[0]
+        if fname == "id":
+            cur["edits"] = True  # (the member it names keeps the fields the form hasn't)
+            continue
+        if _ident_end(fname, 0, len(fname)) != len(fname) or fname == "":
+            continue  # (id, a precondition a.b, or a name a template makes)
+        k = _input_kind(tag)
+        if k == None:
+            continue
+        kind, optional = k
+        had = cur["fields"].get(fname)
+        if had == None:
+            cur["fields"][fname] = {"kind": kind, "optional": optional, "pos": pos}
+        elif had["kind"] != kind:
+            errors.append((name, pos, "form field %s is %s here, but %s at line %d of the same form" % (fname, _a(kind), _a(had["kind"]), had["pos"][0])))
+        else:
+            had["optional"] = had["optional"] and optional  # (a radio group: required if one is)
+    return out, errors
+
+def _a(kind):
+    return {"str": "a str", "int": "an int", "float": "a float", "bool": "a bool"}[kind]
+
+def form_types(files):
+    """What the forms of templates post, by target: files is a list of
+    (name, text). Returns (targets, errors): targets maps the name a form
+    posts to to {fields: [(field, kind, optional)], at: {field: (file,
+    pos)}, forms: [(file, pos)]}. A field is optional if some form may
+    send nothing for it, or a form without an id (one that makes a new
+    member) doesn't have it. Forms that disagree on a field's kind are an
+    error, (file, pos, message)."""
+    by = {}
+    errors = []
+    for name, src in files:
+        fs, errs = form_fields(name, src)
+        errors.extend(errs)
+        for f in fs:
+            by.setdefault(f["target"], []).append(f)
+    out = {}
+    for target, forms in by.items():
+        kinds = {}
+        optional = {}
+        at = {}
+        order = []
+        for f in forms:
+            for fname, x in f["fields"].items():
+                if fname not in kinds:
+                    kinds[fname] = x["kind"]
+                    optional[fname] = x["optional"]
+                    at[fname] = (f["file"], x["pos"])
+                    order.append(fname)
+                elif kinds[fname] != x["kind"]:
+                    file, p = at[fname]
+                    errors.append((f["file"], x["pos"], "form field %s is %s here, but %s in the form of %s:%d (both post to /%s)" % (
+                        fname, _a(x["kind"]), _a(kinds[fname]), file, p[0], target)))
+                else:
+                    optional[fname] = optional[fname] or x["optional"]
+        for f in forms:
+            if not f["edits"]:
+                for fname in order:
+                    if fname not in f["fields"]:
+                        optional[fname] = True
+        out[target] = {"fields": [(fname, kinds[fname], optional[fname]) for fname in order], "at": at,
+                       "forms": [(f["file"], f["pos"]) for f in forms]}
+    return out, errors

@@ -23,11 +23,13 @@ starts=$(for f in tests/types/modules/*.start; do printf ' --start=%s' "$f"; don
 # the proto tests' schemas (tests/proto/README.md), for every program but
 # one whose first line names another: "# descriptor_set: FILE"
 ds0=--descriptor_set=tests/proto/test.binpb
+# a program whose first lines say "# forms: DIR" is checked with the forms
+# of DIR's templates (--forms=DIR; the interpreted checker: --form=FILE...)
 
 # interpreted <file.star> [--start=...]: prints what the driver would
 # (types on stdout; else diagnostics and the summary line)
 interpreted() {
-  if bin/starhost --recursion typecheck/main.star --print $ds "$@" > out/types.out 2> out/types.stderr; then
+  if bin/starhost --recursion typecheck/main.star --print $ds $forms "$@" > out/types.out 2> out/types.stderr; then
     cat out/types.out
   else
     cat out/types.out
@@ -41,10 +43,16 @@ for src in tests/types/*.star; do
   ds=$ds0
   own_ds=$(sed -n '1s/^# descriptor_set: //p' "$src")
   [ -n "$own_ds" ] && ds=--descriptor_set=$own_ds
+  forms=""; dforms=""
+  fdir=$(sed -n '1,3s/^# forms: //p' "$src")
+  if [ -n "$fdir" ]; then
+    forms=$(for f in "$fdir"/*.html; do printf ' --form=%s' "$f"; done)
+    dforms=--forms=$fdir
+  fi
   own=""
   [ -f "tests/types/$name.start" ] && own="--start=tests/types/$name.start"
   s1=0; interpreted $own $starts "$src" > "out/types_$name.interp" || s1=1
-  s2=0; node host/typecheck.mjs --print $ds "$src" > "out/types_$name.wasm" 2>&1 || s2=$?
+  s2=0; node host/typecheck.mjs --print $ds $dforms "$src" > "out/types_$name.wasm" 2>&1 || s2=$?
   if [ -f "tests/types/$name.err" ] || { [ $update = 1 ] && [ $s1 = 1 ]; }; then
     want="tests/types/$name.err"; ws=1
   else

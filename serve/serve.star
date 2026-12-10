@@ -6,7 +6,7 @@
 # here, and gives this file the means to run the reactive program and talk
 # to it:
 #
-#   read_file(path), write_file(path, data), is_file(path)
+#   read_file(path), write_file(path, data), is_file(path), list_dir(path)
 #   spawn(argv)     start the program (once); its standard output and
 #                   standard error come back, in order, through recv()
 #   send(line)      write a line to the program's standard input
@@ -28,7 +28,7 @@
 # earlier runs.)
 
 load("../compiler/parser.star", "parse_file")
-load("../template/template.star", "render")
+load("../template/template.star", "form_types", "render")
 
 MARK = "%serve "
 SYNC = "_serve_sync"
@@ -104,34 +104,86 @@ def _kind(default):
 def _is_block(v):
     return v["kind"] == "call" and v["fn"]["kind"] == "name" and v["fn"]["id"] == "struct"
 
-def analyze(src, filename):
+def _dotted(x, name):
+    """Does AST x read a field of name (name.f)?"""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "dot" and x["x"].get("kind") == "name" and x["x"]["id"] == name:
+            return True
+        for k, v in x.items():
+            if k != "pos" and _dotted(v, name):
+                return True
+    elif t == "list" or t == "tuple":
+        for v in x:
+            if _dotted(v, name):
+                return True
+    return False
+
+_KINDS = {"str": "string", "int": "int", "float": "float", "bool": "bool"}
+
+def analyze(src, filename, forms = {}):
     """The reactive variables of a program: name -> {"relation": is it one,
     "source": does its definition read no other reactive variable (then a
     POST can give it a value), "fields": for a source defined by a struct
     block, its fields, each (name, type, [default] or None) (nested blocks
     left out: they keep the block's values); for another source, None
-    (the form's field named like the variable is its value, of "type")}.
-    A relation x also has its relation of errors, xError."""
+    (the form's field named like the variable is its value, of "type"),
+    "form": what the forms posting to it say of their fields: name ->
+    (type, optional), or {}}. A relation x also has its relation of
+    errors, xError.
+    forms (template.star's form_types): a field whose value in the block
+    isn't a literal has the form's type; and a name the program doesn't
+    define but reads fields of in a relation's definition (an implicit
+    relation) that forms post to is a source, with the forms' fields and
+    time ("implicit")."""
     defs = {}
     for s in parse_file(src, filename):
         if s["kind"] == "reactive":
             defs[s["name"]] = s
+    implicit = {}
+    for name in forms:
+        if name not in defs and [s for s in defs.values() if s.get("relation", False) and (_dotted(s.get("when"), name) or _dotted(s["value"], name))]:
+            implicit[name] = True
+    known = dict(defs, **implicit)
     out = {}
     for name, s in defs.items():
         reads = []
-        _reads(s.get("when"), defs, reads)
-        _reads(s["value"], defs, reads)
+        _reads(s.get("when"), known, reads)
+        _reads(s["value"], known, reads)
         reads = [r for r in reads if r != name]
+        form = {f: (_KINDS[k], opt) for f, k, opt in forms.get(name, {"fields": []})["fields"]}
+        default = _literal(s["value"])
         info = {"relation": s.get("relation", False), "source": not reads and s.get("when") == None and s.get("on") == None,
-                "fields": None, "type": _kind(_literal(s["value"]))}
+                "fields": None, "type": _kind(default) if default != None or name not in form else form[name][0], "form": form}
         if _is_block(s["value"]):
-            info["fields"] = [(a["name"], _kind(_literal(a["value"])), _literal(a["value"]))
-                              for a in s["value"]["args"]
-                              if a["name"] != None and a["name"] != "id" and not _is_block(a["value"])]
+            info["fields"] = []
+            for a in s["value"]["args"]:
+                if a["name"] == None or a["name"] == "id" or _is_block(a["value"]):
+                    continue
+                d = _literal(a["value"])
+                kind = _kind(d) if d != None or a["name"] not in form else form[a["name"]][0]
+                info["fields"].append((a["name"], kind, d))
         out[name] = info
         if info["relation"]:
-            out[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string"}
+            out[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
+    for name in implicit:
+        t = forms[name]
+        form = {f: (_KINDS[k], opt) for f, k, opt in t["fields"]}
+        fields = [(f, _KINDS[k], None) for f, k, _ in t["fields"]]
+        if "time" not in form:
+            fields.append(("time", "string", None))
+        out[name] = {"relation": True, "source": True, "fields": fields, "type": "string", "form": form, "implicit": True}
+        out[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
     return out
+
+def _forms(dir):
+    """template.star's form_types of the templates (.html files) in dir;
+    fails if they disagree."""
+    files = [(n, read_file(dir + "/" + n)) for n in sorted(list_dir(dir)) if n.endswith(".html") and is_file(dir + "/" + n)]
+    forms, errors = form_types(files)
+    if errors:
+        fail("\n".join(["%s/%s:%d:%d: %s" % (dir, f, p[0], p[1], m) for f, p, m in errors]))
+    return forms
 
 def start(config):
     """Starts the program config["program"] (run by the command
@@ -140,11 +192,17 @@ def start(config):
     observe as well (serve/grpc.star's), each with its relation of errors."""
     path = config["program"]
     src = read_file(path)
-    reactives = analyze(src, path)
+    forms = _forms(config["templates"])
+    reactives = analyze(src, path, forms)
     for name in config.get("extra", []):
         if name not in reactives:
-            reactives[name] = {"relation": True, "source": True, "fields": None, "type": "string"}
-            reactives[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string"}
+            reactives[name] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
+            reactives[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
+    for name, t in forms.items():
+        if name not in reactives:
+            file, pos = t["forms"][0]
+            print("starserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
+                config["templates"], file, pos[0], pos[1], name))
     if not src.endswith("\n"):
         src += "\n"
     src += "%s : \"\"\n" % SYNC
@@ -389,7 +447,7 @@ def _post(server, req, name):
                 r, id, f, cur[-1][f] if cur and f in cur[-1] else "gone", form[k])
             status = 409
     if rel["fields"] == None:
-        if name not in form and error == None:
+        if (name not in form or _empty(rel, name, form[name])) and error == None:
             error = "%s is missing" % name
         elif error == None:
             v, bad = _convert(rel["type"], form[name])
@@ -399,12 +457,19 @@ def _post(server, req, name):
     else:
         args = ["id = " + _source(id)] if id != None else []
         for fname, kind, _ in rel["fields"]:
-            if fname in form:
+            if fname in form and _empty(rel, fname, form[fname]):
+                # (not sent, not even the member's: the block's value, or,
+                # for an implicit relation, a member without the field,
+                # which reads as None; standard input can't give a None)
+                continue
+            elif fname in form:
                 v, bad = _convert(kind, form[fname])
                 if bad != None:
                     if error == None:
                         error = "%s %s" % (fname, bad)
                     continue
+            elif kind == "bool" and rel["form"].get(fname) == ("bool", False):
+                v = False  # (a checkbox not checked)
             elif fname == "time":
                 v = req["time"]
             elif member != None and fname in member:
@@ -427,6 +492,12 @@ def _post(server, req, name):
     vars = vars if vars != None else dict(server["values"])
     vars["error"] = error
     return _page(server, page, vars, status)
+
+def _empty(rel, field, text):
+    """Is text, posted for a field, a number left empty that the forms
+    allow to be (one not required)?"""
+    kind, optional = rel["form"].get(field, ("string", False))
+    return optional and kind in ("int", "float") and text.strip() == ""
 
 def _query(text):
     """The parameters of a query string (already decoded by the host for

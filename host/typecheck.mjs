@@ -1,7 +1,7 @@
 // typecheck.mjs — check the types of Starlark programs (EXTENSIONS.md,
 // "Static types").
 //
-//   node host/typecheck.mjs [--print] [--descriptor_set=FILE] <file.star>...
+//   node host/typecheck.mjs [--print] [--descriptor_set=FILE] [--forms=DIR] <file.star>...
 //
 // For each program: infers its types, checking them against the
 // annotations in <file>.start if that file exists, and writes the
@@ -12,13 +12,19 @@
 // --descriptor_set=FILE: the binary FileDescriptorSet the programs are
 // run with (as for host/run.mjs): the proto module's values are then
 // typed from its schema.
+// --forms=DIR: the HTML templates the programs are served with
+// (bin/starserve's --templates; its default is the program's directory):
+// a reactive variable that their forms post to is typed from the forms'
+// fields (EXTENSIONS.md, "Serving reactive programs"). Given to the
+// checker as --form=FILE, one for each .html file of DIR.
 //
 // The checker itself is a Starlark program, typecheck/main.star: this
 // runs it compiled to Wasm (cached, as host/run.mjs does for any .star
 // program; see wasmcache.mjs). All this file adds is what Starlark can't
 // do: a missing .start file reads as an empty one, and the checker's
 // final fail() becomes the exit status.
-import { existsSync, readFileSync, writeSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeSync } from "node:fs";
+import { join } from "node:path";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import { loadModule, runModule } from "./wasmhost.mjs";
@@ -40,14 +46,27 @@ function write(fd, data) {
 }
 
 const CHECKER = fileURLToPath(new URL("../typecheck/main.star", import.meta.url));
-const USAGE = "usage: node host/typecheck.mjs [--print] [--descriptor_set=FILE] <file.star>...\n";
+const USAGE = "usage: node host/typecheck.mjs [--print] [--descriptor_set=FILE] [--forms=DIR] <file.star>...\n";
 
 function main() {
   const args = process.argv.slice(2);
-  const options = args.filter((a) => a.startsWith("--"));
+  let options = args.filter((a) => a.startsWith("--"));
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && !a.startsWith("--descriptor_set="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
+    return 2;
+  }
+  try {
+    options = options.flatMap((a) => {
+      if (!a.startsWith("--forms=")) return [a];
+      const dir = a.slice("--forms=".length);
+      return readdirSync(dir)
+        .filter((n) => n.endsWith(".html") && statSync(join(dir, n)).isFile())
+        .sort()
+        .map((n) => `--form=${join(dir, n)}`);
+    });
+  } catch (e) {
+    write(2, `typecheck.mjs: ${e.message}\n`);
     return 2;
   }
   let module;

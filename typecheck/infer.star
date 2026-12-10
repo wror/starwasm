@@ -222,6 +222,8 @@ def check_module(st, path, from_ctx = None):
     finish_scope(st, scope)
     if st["pb"] != None:
         _grpc_outputs(st, fc, scope)
+    if st.get("forms") != None:
+        _form_outputs(st, scope, stmts, path)
     default_pending(st, -1)
     for v in st.get("optional_fields", []):
         # (a field of an implicit relation read only before ??, of a type
@@ -450,6 +452,8 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                             (" (did you mean '" + h + "'?)" if h else ""))
     if where == "" and st["pb"] != None:
         _grpc_inputs(st, fc, scope)
+    if where == "" and st.get("forms") != None:
+        _form_inputs(st, scope, stmts, mod["path"])
 
 def _node_params(node):
     """The def's parameters as (name, star, has default, keyword-only)."""
@@ -3332,3 +3336,133 @@ def _grpc_outputs(st, fc, scope):
                         report(st, {"file": o["file"], "pos": o["pos"], "role": None},
                                back + " has no field '" + n + "': it has " + ("the reply's" if back.endswith("_reply") else "code, message") +
                                ", and " + name + "'s" + hint(n, list(call.keys()) + list(given.keys())))
+
+# ---- forms (EXTENSIONS.md, "Serving reactive programs"): with --form=FILE
+# (the HTML templates bin/starserve serves), a reactive variable that forms
+# post to is typed from their fields (template.star's form_types): an
+# input's type, step and min say int, float, bool or str, and one that may
+# send nothing (a number that isn't required) makes it T | None.
+
+def _form_at(t, f):
+    file, pos = t["at"][f]
+    return {"file": file, "pos": pos, "role": "form field " + f}
+
+def _unguarded_read(x, name, f):
+    """The position of a read of name.f in AST x other than in the left
+    operand of a ??, or None."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "dot" and x["x"].get("kind") == "name" and x["x"]["id"] == name and x["name"] == f:
+            return x["pos"]
+        if x.get("kind") == "binop" and x.get("op") == "??":
+            return _unguarded_read(x["y"], name, f)
+        for k, v in x.items():
+            if k != "pos":
+                p = _unguarded_read(v, name, f)
+                if p != None:
+                    return p
+    elif t == "list" or t == "tuple":
+        for v in x:
+            p = _unguarded_read(v, name, f)
+            if p != None:
+                return p
+    return None
+
+def _form_inputs(st, scope, stmts, path):
+    """Before inference: an implicit relation that forms post to has
+    members with exactly what bin/starserve sends: id, the forms' fields
+    and, unless a form has one, time (the request's)."""
+    defined = {}
+    for s in stmts:
+        if s["kind"] == "reactive":
+            defined[s["name"]] = True
+    for name, t in st["forms"].items():
+        b = scope["vars"].get(name)
+        if name in defined or b == None or b["kind"] != "relation":
+            continue
+        file, pos = t["forms"][0]
+        at = {"file": file, "pos": pos, "role": "what the form posting to /" + name + " gives it"}
+        fields = [field(lit("id"), con("int", [], at), at)]
+        for f, kind, optional in t["fields"]:
+            fat = _form_at(t, f)
+            ft = con(kind, [], fat)
+            fields.append(field(lit(f), mk_opt(ft, fat) if optional else ft, fat))
+        if "time" not in t["at"]:
+            fields.append(field(lit("time"), con("str", [], at), at))
+        unify_report(st, b["type"], rec(row(fields), at), at)
+        # a field that a member may lack must be read only before ??: the
+        # program needs the others (compiler/ext/reactive.star, _needed)
+        for f, kind, optional in t["fields"]:
+            if not optional or not st["contagious"]:
+                continue
+            for r in stmts:
+                if r["kind"] != "reactive" or not r.get("relation", False):
+                    continue
+                pos = _unguarded_read([r.get("when"), r["value"]], name, f)
+                if pos != None:
+                    file, fpos = t["at"][f]
+                    report(st, {"file": path, "pos": pos, "role": None},
+                           name + "." + f + " is read other than before a ??, but a member may not have it: " +
+                           "a form posting to /" + name + " may leave it out (" + kind + " | None); write `" + name + "." + f + " ?? default`",
+                           [{"file": file, "pos": fpos, "msg": "the form field"}])
+                    break
+
+def _literal_kind(e):
+    """The type of literal e ("int", "float", "str", "bool"), or None."""
+    k = e["kind"]
+    if k == "unop" and e["op"] in ("-", "+") and e["x"]["kind"] in ("int", "float"):
+        k = e["x"]["kind"]
+    if k in ("int", "float"):
+        return k
+    if k == "string":
+        return "str"
+    if k == "name" and e["id"] in ("True", "False"):
+        return "bool"
+    return None
+
+def _form_outputs(st, scope, stmts, fc_file):
+    """After inference: what forms post to a source that the program
+    defines must fit it: a struct block's fields (a field the block
+    doesn't have isn't sent; one left empty keeps the block's value), or
+    the variable itself, for a form field named like it."""
+    defs = {}
+    for s in stmts:
+        if s["kind"] == "reactive":
+            defs[s["name"]] = s
+    for name, t in st["forms"].items():
+        s = defs.get(name)
+        b = scope["vars"].get(name)
+        if s == None or b == None or b["kind"] not in ("relation", "var"):
+            continue
+        h = resolve(b["type"])
+        if h["k"] == "con" and h["name"] == "opt":
+            h = resolve(h["args"][0])
+        if not s["value"].get("block", False):
+            if name in t["at"] and h["k"] != "rec":
+                fat = _form_at(t, name)
+                fat["role"] = "what form field " + name + " sends to " + name
+                flow_report(st, con([k for f, k, _ in t["fields"] if f == name][0], [], fat), b["type"], fat)
+            continue
+        if h["k"] != "rec":
+            continue
+        have = {}
+        for it in flatten(h["row"]):
+            if it["k"] == "f" and resolve_label(it["label"])["k"] == "lit":
+                have[resolve_label(it["label"])["name"]] = it["type"]
+        values = {}
+        for a in s["value"]["args"]:
+            if a["name"] != None:
+                values[a["name"]] = a["value"]
+        for f, kind, _ in t["fields"]:
+            if f not in have or values.get(f) == None or values[f].get("block", False):
+                continue
+            fat = _form_at(t, f)
+            fat["role"] = "what form field " + f + " sends to " + name + "." + f
+            lk = _literal_kind(values[f])
+            if lk == None:
+                flow_report(st, con(kind, [], fat), have[f], fat)
+            elif kind != lk and not (kind == "int" and lk == "float"):
+                # (bin/starserve converts the text to the type of the
+                # block's literal: an int is a float, but not the other way)
+                report(st, fat, fat["role"] + ": expected " + lk + ", got " + kind,
+                       [{"file": fc_file, "pos": values[f]["pos"], "msg": lk + " is expected because of this (the value in the definition of '" + name + "')"}])

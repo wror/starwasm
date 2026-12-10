@@ -106,6 +106,25 @@ When no file is picked, a self-closing element (and the line form) expands
 to nothing, and an element with content is kept, with the two attributes
 removed and its content expanded: the content is the fallback.
 
+## Forms
+
+    load("template.star", "form_types")
+
+    targets, errors = form_types([("new.html", read_file("new.html"))])
+
+`form_types` reads what the HTML forms of templates post: for each form
+with `method="post"` and `action="/name"`, by name, the fields and the
+type of each, as the inputs say it (`str`, `int`, `float` or `bool`,
+and whether it may send nothing):
+
+    <input name="symbol" required>                              symbol: str
+    <input name="qty" type="number" min="1" step="1" required>  qty: int
+    <input name="price" type="number" min="0" step="any">       price: float, optional
+
+bin/starserve and the type checker use it to type what a form sends to
+a reactive program (EXTENSIONS.md, "Serving reactive programs", where
+the rules are). `form_fields(name, src)` gives the forms of one file.
+
 ## Tests
 
     template/test.sh [interpreter]     # default: bin/starhost

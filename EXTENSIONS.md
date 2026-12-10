@@ -2181,13 +2181,7 @@ template/README.md) next to the program. Every page sees every reactive
 variable of the program, and a form posted to a reactive variable that
 reads no other becomes a line of the program's standard input.
 
-    an order_request:         # what a form sends
-        symbol: "ZVZZT"
-        qty: 1
-        price: 1.0
-        time: ""
-
-    an order:
+    an order:                 # order_request: what the forms send
         clordid: str(order_request.id)
         symbol: order_request.symbol
         qty: order_request.qty
@@ -2227,6 +2221,58 @@ reads no other becomes a line of the program's standard input.
   send what it changes; without `id` the program gives a new one. A
   variable that isn't a struct block takes the form field named like it.
   Other form fields are not sent.
+- Types from the forms: the templates' forms (`<form method="post"
+  action="/name">`) say what they send to `name`, and of what type, by
+  their inputs:
+
+      <input name="symbol" required>                              symbol: str
+      <input name="qty" type="number" min="1" step="1" required>  qty: int
+      <input name="price" type="number" min="0" step="any">       price: float | None
+      <input name="urgent" type="checkbox">                       urgent: bool
+
+  A `number` (or `range`) input is an int if its `step` (1 unless
+  given) and `min` are whole numbers, else (`step="any"`, `step="0.01"`)
+  a float; a `number` that isn't `required` may be left empty: `T |
+  None`. A checkbox is a bool (not checked: False); radio buttons,
+  `select`, `textarea` and any other input are a str (radio buttons `|
+  None` unless required). Buttons, disabled inputs, `id` and
+  `<relation>.<field>` aren't fields. When several forms post to the
+  same name, a field that a form without an `id` lacks is `| None` too
+  (a form with an `id` edits a member, which keeps the fields the form
+  hasn't); forms that disagree on a field's type stop starserve at the
+  start. So the program needn't define what a form sends: in
+  examples/order/order.star, `order_request` is an implicit relation
+  (see "Relations" above), and its members have exactly the forms'
+  fields, `id`, and `time` (the request's, unless a form has a field
+  `time`): `struct[id: int, symbol: str, qty: int, price: float, time:
+  str]`. A number left empty isn't sent: the member doesn't have the
+  field (standard input can't give a None), which reads as None, so the
+  program says what it means instead: `price: order_request.price ??
+  0.0`. For a struct block, a field the forms type is converted to the
+  type of the block's literal, or, when the block's value isn't a
+  literal, to the forms'; one left empty keeps the block's value. A form
+  posting to a name the program neither defines nor reads fields of is
+  a warning, at the start.
+- Checking the types: `node host/typecheck.mjs --forms=DIR prog.star`
+  (DIR: the templates; starserve's default is the program's directory)
+  types an implicit relation that the forms post to from them (`id`,
+  the fields, `time`; a field read that no form sends is an error:
+  "struct has no field 'note'; it has 'id', 'symbol', 'qty', 'price',
+  'time'"; so is a read of a field that a member may lack other than
+  before a `??`, which would make the update fail: "payment_request.iban
+  is read other than before a ??, but a member may not have it"), and
+  checks what a form sends to a source the program
+  defines against it ("what form field qty sends to fill.qty: expected
+  int, got float", at the input, with a note at the block's value; an
+  int fits a float). (typecheck/main.star takes the files instead:
+  `--form=FILE`, one for each.) Code: template.star's `form_fields` and
+  `form_types` (the HTML), serve.star's `analyze` and `_post`,
+  typecheck/infer.star's `_form_inputs` and `_form_outputs`. Example:
+  examples/payment/, one relation made by either of two forms (card.html,
+  bank.html), which the page chooses between by a reactive variable,
+  `<div $if="method" $else="card.html bank.html"/>`. Tests:
+  tests/serve/forms/ (in tests/serve.sh), tests/types/forms.star,
+  err_forms.star.
 - Lost updates: a form field `<relation>.<field>` (say a hidden `<input
   name="order.version" value="$order.version">`) is a precondition: the
   relation's member with the posted `id` must still have that value (as
@@ -2240,7 +2286,7 @@ reads no other becomes a line of the program's standard input.
   starlark-go and calls its `handle(server, request)` for every request,
   one at a time. serve.star parses the program with the compiler's parser
   (to find the reactive variables, which read others, and the fields'
-  types), and runs it with `node host/run.mjs`, unchanged but for
+  types; and the templates, for their forms), and runs it with `node host/run.mjs`, unchanged but for
   observers added at the end (in a copy, `<name>.serve.star` next to it):
   one per reactive variable, printing it when it changes, and a counter,
   which each request sets after its line, so that its echo marks the end
@@ -2271,7 +2317,9 @@ reads no other becomes a line of the program's standard input.
   localhost by default: anyone who can reach it can post). Output lines
   of the program that start with `%serve ` are taken for the server's.
 - Tests: tests/serve.sh (the requests, with curl) and
-  tests/serve/order.out (the expected responses), on examples/order/.
+  tests/serve/order.out (the expected responses), on examples/order/;
+  tests/serve/forms.out, on tests/serve/forms/; tests/serve/payment.out,
+  on examples/payment/.
 
 ## gRPC
 
