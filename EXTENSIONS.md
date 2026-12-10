@@ -1119,9 +1119,18 @@ standard input.
     frozen one is written at each place, linked only inside itself: it
     can't change, so sharing it makes no difference. It is read back with
     `unrepr` (above). The rest of the runtime's state is the top level's,
-    run again on a restart, or set afresh by each update. A value with no
-    literal form (a function) can't be in a snapshot: it fails, as does
-    one nested more than 1000 deep. A
+    run again on a restart, or set afresh by each update. A function
+    can't get into the state: an update that would put one in a reactive
+    variable's value (anywhere in it) fails, as one that would leave an
+    unhandled None does ("<stdin>:3: update not applied: item.op[0]
+    would hold a function, ..."; on startup the program fails; the
+    variable's relation of errors gets a member whose value's provenance
+    is `("function", <its type>, "", 0, 0)`: `_r_function`,
+    tests/extensions/reactive_function.star), and the type checker
+    rejects what would ("Static types": a reactive variable's value is
+    data). A value with no literal form that is not a function (a `time`
+    value, a proto message) still fails the snapshot, as does one nested
+    more than 1000 deep. A
     snapshot with a reactive variable the program doesn't have (the
     program has changed) fails the restart; a variable the snapshot
     doesn't have keeps its value from startup.
@@ -1990,6 +1999,29 @@ types (but see None below) and no classes; types are structural.
   `dispatch`, `solve_binop`, `attr_type`, `flow`; `watch`;
   `maybe_any`), typecheck/types.star (`ANY_SOME`), typecheck/main.star
   (`check`).
+- **A reactive variable's value is data**: it (a relation's member, too)
+  may not hold a function (a def, a lambda, a builtin, a bound method such
+  as `"x".upper`, a member of the `math`, `time` or `proto` module), nor
+  a proto message type, anywhere in it: in an element, a dict key or
+  value, a field. It is kept in snapshots as its `repr`, which a function
+  has none of. The error is where the function would get in (`f : double`:
+  "f would hold a function, (x: _) -> _: ... keep a name instead, and
+  look the function up where it is called"); keep `op : "double"` and
+  call `OPS[op](n)`. `Any` is taken to be data, except where the checker
+  knows what it is made from: `getattr(x, name)` with a name it doesn't
+  know is one of x's fields (or the default), `struct(**kw)` holds kw's
+  values, `a or b` of different types is a or b, and a module's members
+  are functions (but `math.pi`, `math.e`). Such an Any, and what comes
+  out of it (its fields, elements), holds a function if what it is made
+  from may: "i may hold a function, (x: _) -> _ (it is Any, made from a
+  value that holds one: field double of it)". A call's result is data.
+  The bound is `Data`. What still gets through (a function stored in a
+  `list[Any]`, say) the runtime stops: an update that would put a
+  function in a reactive variable fails ("Snapshots", above). Tests:
+  tests/types/reactive_data.star, err_reactive_data.star. Code:
+  typecheck/unify.star (`data_pred`, `_data`, `_any_with`), types.star
+  (`any_of`), infer.star (`_reactive_data`, `_some_any`), builtins.star
+  (`MODULES`).
 - **Numbers**: an `int` is accepted where a `float` is wanted. An int
   literal is an `int` unless it is put where a float is kept: after `total
   = 0`, `total += 1.5` makes `total` a float; `[1, 2.5]` is a
@@ -2014,7 +2046,8 @@ types (but see None below) and no classes; types are structural.
   RShift`, and `RAdd[A, R]` etc. for the right operand), and, with
   contagious None, `Contagious` (a None in it makes the call None: see
   "Fallible operations"), `Hashable` (a dict key or set element that
-  the def makes) and `Updates[K, V]` (what `dict.update` and `dict` take: a dict
+  the def makes), `Data` (no function in it: a reactive variable's
+  value) and `Updates[K, V]` (what `dict.update` and `dict` take: a dict
   with keys K and values V, or pairs of them). One exception
   keeps common code simple: an operand of unknown type next to a number
   is taken to be a number. Next to an int it is either kind, and so is

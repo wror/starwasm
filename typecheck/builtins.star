@@ -12,7 +12,7 @@
 
 load("stubs.star", "declare_tparams", "new_scope", "parse_stubs", "to_params", "to_type")
 load("proto.star", "MEMBERS", "MODULE")
-load("types.star", "GENERIC", "con", "fn")
+load("types.star", "GENERIC", "T_ANY", "any_of", "con", "fn")
 
 FUNCTIONS = """
 def len[X: Sized](x: X) -> int
@@ -138,6 +138,9 @@ def _scheme(st, d, file):
     declare_tparams(cv, d["tparams"], GENERIC)
     return fn(to_params(cv, d["params"], None), to_type(cv, d["ret"]), {"file": file, "pos": d["pos"], "role": "builtin " + d["name"]})
 
+# the modules typed as Any, and their members that aren't functions
+MODULES = {"proto": [], "time": [], "math": ["pi", "e"]}
+
 def load_builtins(st):
     """Fill st["methods"] and st["owners"], and return the builtin
     functions and values: name -> ("def" | "var", type)."""
@@ -148,6 +151,12 @@ def load_builtins(st):
             out[d["name"]] = ("def", _scheme(st, d, file))
         else:
             out[d["name"]] = ("var", to_type(new_scope(st, file, {}, GENERIC), d["type"]))
+    for name, plain in MODULES.items():
+        # a module's members are functions (but these): its values are Any,
+        # as are their fields, but not data (unify.star, _data)
+        m = any_of([fn([], T_ANY, {"file": file, "pos": (0, 0), "role": "a member of module " + name})])
+        m["plain"] = plain
+        out[name] = ("var", m)
     methods = {}
     owners = {}
     for tyname, text in METHODS.items():

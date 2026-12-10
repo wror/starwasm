@@ -98,6 +98,17 @@ T_ANY = con("Any")
 # no difference.
 ANY_SOME = {"k": "con", "name": "Any", "args": [], "at": None, "some": True}
 
+def any_of(of, some = False, at = None):
+    """An Any made from values of types `of` (getattr of a struct with a
+    computed name, struct(**kw), a or b of different types, a module of
+    functions): shown and unified as Any, but a function in those types may
+    be in it, which the constraint data (a reactive variable's value)
+    looks for (unify.star, _data)."""
+    out = {"k": "con", "name": "Any", "args": [], "at": at, "of": of}
+    if some:
+        out["some"] = True
+    return out
+
 def is_some_any(t):
     return t["k"] == "con" and t["name"] == "Any" and t.get("some", False)
 
@@ -357,6 +368,8 @@ def show_pred(p, nm):
         return "Sized"
     if k == "hashable":
         return "Hashable"
+    if k == "data":
+        return "Data"
     if k == "updates":
         return "Updates[" + a[0] + ", " + a[1] + "]"
     if k == "contains":
@@ -392,6 +405,8 @@ def describe_pred(p):
         return "something with a length"
     if k == "hashable":
         return "hashable (a dict key, a set element)"
+    if k == "data":
+        return "data (no function in it)"
     if k == "updates":
         return "a dict, or pairs (key, value), to update a dict from"
     if k == "contains":

@@ -52,6 +52,7 @@ load(
     "ANY_SOME",
     "GENERIC",
     "T_ANY",
+    "any_of",
     "con",
     "field",
     "flatten",
@@ -74,6 +75,7 @@ load(
     "add_pred",
     "attr_type",
     "binop_pred",
+    "data_pred",
     "default_pending",
     "flow",
     "flow_report",
@@ -404,6 +406,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 st.setdefault("optional_fields", []).extend(vs)
                 t = rec(row([field(lit(f), mk_opt(vs[i]), at) for i, f in enumerate(optional)] + [new_var(st, "row", fc["scope"]["level"])]), at)
             _declare(scope, name, {"kind": "relation", "type": t, "pos": pos})
+            _reactive_data(st, fc, t, pos, "a member of " + name)
             if st["contagious"]:
                 # (the fields a member must have aren't None: _pin_committed)
                 st.setdefault("needed_fields", []).append((t, info["reactive"].get("needed", [])))
@@ -441,6 +444,8 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 report(st, {"file": cv["file"], "pos": ann_defs[name]["pos"], "role": None},
                        "'" + name + "' is not (only) a function in " + mod["path"] + ": declare it as `" + name + ": type`")
         _declare(scope, name, {"kind": "var", "type": t, "pos": pos, "declared": d != None})
+        if info["reactive"] != None:
+            _reactive_data(st, fc, t, pos, name)
     for kind, anns in [("variable", ann_vars), ("function", ann_defs)]:
         for name, d in anns.items():
             if name in bound:
@@ -456,6 +461,12 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         _grpc_inputs(st, fc, scope)
     if where == "" and st.get("forms") != None:
         _form_inputs(st, scope, stmts, mod["path"])
+
+def _reactive_data(st, fc, t, pos, where):
+    """A reactive variable's value (or a relation's member: t) has no
+    function in it (unify.star, data_pred)."""
+    ctx = _ctx(fc, pos, "the value of a reactive variable")
+    add_pred(st, data_pred(t, ctx, where), ctx)
 
 def _node_params(node):
     """The def's parameters as (name, star, has default, keyword-only)."""
@@ -803,10 +814,14 @@ def maybe_none(st, t):
     r = resolve(t)
     if is_con(r, "opt"):
         a = resolve(r["args"][0])
-        return ANY_SOME if is_con(a, "Any") else r["args"][0]
+        return _some_any(a) if is_con(a, "Any") else r["args"][0]
     if maybe_any(st, r):
-        return ANY_SOME
+        return _some_any(r)
     return None
+
+def _some_any(a):
+    """Any a, but not None (ANY_SOME, made from what a is: any_of)."""
+    return any_of(a["of"], some = True, at = a.get("at")) if a.get("of") else ANY_SOME
 
 def _narrowable(st, fc, e):
     """If e is a variable whose type is optional: (name, its type without
@@ -1800,11 +1815,11 @@ def _quiet_join(st, fc, a, b, op):
         y = rb["args"][0] if is_con(rb, "opt") else rb
         return mk_opt(_quiet_join(st, fc, x, y, op))
     if maybe_any(st, ra) or maybe_any(st, rb):
-        return T_ANY
+        return any_of([a, b])
     if ra["k"] != rb["k"] or (ra["k"] == "con" and (ra["name"] != rb["name"] or len(ra["args"]) != len(rb["args"]))):
-        return ANY_SOME  # (neither may be None: shown as Any)
+        return any_of([a, b], some = True)  # (neither may be None: shown as Any)
     if unify(st, a, b, _ctx(fc, (0, 0))) != None:
-        return ANY_SOME
+        return any_of([a, b], some = True)
     return a
 
 def _numeric(t):
@@ -2749,8 +2764,8 @@ def _sp_struct(st, fc, e):
         if a["star"] == "**":
             if st["contagious"]:
                 # fields that are only known at run time: any field read
-                # may be missing (and give None)
-                return T_ANY
+                # may be missing (and give None); they are kw's values
+                return any_of([t] + [it["type"] for it in items if it["k"] == "f"], at = _ctx(fc, e["pos"], "a struct made here"))
             # fields that are only known at run time: an open struct
             items.append(new_var(st, "row", fc["scope"]["level"]))
         elif a["star"] == "*" or a["name"] == None:
@@ -2783,12 +2798,14 @@ def _sp_getattr(st, fc, e):
             for it in [x for x in _fields(h) if x[0] == rn["lit"]]:
                 return join(st, it[1], dt, _ctx(fc, args[2]["value"]["pos"], "the default of getattr() and the field have different types"))
             return dt
-        return T_ANY
+        return any_of([xt, dt], at = _ctx(fc, e["pos"], "result of getattr()"))  # (any field of x's, or the default)
     if rn["k"] == "var" and rn["lit"] != None:
         # getattr(x, "name") is x.name
         return attr_type(st, xt, rn["lit"], _ctx(fc, npos, "field '" + rn["lit"] + "' is used here"), level)
     if is_con(rn, "str") or is_con(rn, "Any"):
-        return T_ANY  # any string: nothing is known about the field
+        # any string: nothing is known about the field, but that it is
+        # one of x's
+        return any_of([xt], at = _ctx(fc, e["pos"], "result of getattr()"))
     # a field name that is a value (the paper's first-class labels): x is
     # {L: T | R} and the name is an L
     label = new_var(st, "label", level)

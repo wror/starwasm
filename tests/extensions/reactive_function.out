@@ -1,0 +1,7 @@
+f 1 item []
+fError []
+fError [("pick", "", [("function", "function", "", 0, 0)])]
+fError [("pick", "", [("function", "function", "", 0, 0)]), ("pick", "", [("function", "builtin_function_or_method", "", 0, 0)])]
+f 1 item ["x"]
+fError [("pick", "", [("function", "function", "", 0, 0)]), ("pick", "", [("function", "builtin_function_or_method", "", 0, 0)]), ("pick", "", [("function", "builtin_function_or_method", "", 0, 0)])]
+f 5 item ["x"]

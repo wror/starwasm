@@ -2085,6 +2085,12 @@ def _r_report(nodes, state, aborted):
             continue
         if read.get(name + "Error", False):
             continue
+        if origin and origin[0] == "function":
+            msg = "<stdin>:" + str(state["lineno"]) + ": update not applied: " + _r_function_why(name, (f, origin[1]))
+            if trigger and trigger != name:
+                msg += " (after a change of " + trigger + ")"
+            _eprint(msg)
+            continue
         what = name + "." + f if f else name
         msg = "<stdin>:" + str(state["lineno"]) + ": update not applied: " + what + " would be None"
         if trigger and trigger != name:
@@ -2176,7 +2182,10 @@ def _r_bad(values, state, name, v):
     """With contagious None: does v, lone variable name's new value, have a
     None where its definition doesn't allow it (that isn't `... ?? None`)?
     Then the update fails: each such None is noted in state["abort"], as
-    (name, the id of v if it has one, the trigger, the field, the None)."""
+    (name, the id of v if it has one, the trigger, the field, the None).
+    So it does if v holds a function (_r_functions)."""
+    if _r_functions(values, state, name, v):
+        return True
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones, lambda x, p: _r_explicit(state, name, x, True))
     if name in state["on"]:
@@ -2198,7 +2207,10 @@ def _r_input_bad(values, state, name, v):
     relation lacks a field the program reads from it (state["need"]). Then
     the update fails, as for a None (_r_bad): each fault is noted in
     state["abort"], with a None that carries the reason. (Not for a
-    relation of errors, whose members hold a None.)"""
+    relation of errors, whose members hold a None.) So it does if v holds
+    a function (a split's item: _r_functions)."""
+    if _r_functions(values, state, name, v):
+        return True
     if not _n_on() or _n_none(v) or (name.endswith("Error") and name[:-5] in state["shapes"]):
         return False
     nullable = state["nullable"].get(name, ())
@@ -2325,11 +2337,75 @@ def _r_mismatch(old, new, path):
 def _r_init(state, name, v, file, line):
     """v, the value of lone variable name's definition (at file:line) on
     startup. An unhandled None in it (_r_bad) is noted: once startup is
-    over, the program fails (_r_startup)."""
+    over, the program fails (_r_startup). So does a function in it
+    (_r_function)."""
+    found = _r_function(v, "", {})
+    if found != None:
+        state["init_nones"].append((name, found[0], _n_tag(None, "function", found[1], "", 0, 0), file, line))
+        return v
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones, lambda x, p: _r_explicit(state, name, x, True))
     state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
     return v
+
+def _r_function(v, path, seen):
+    """Where in v, a value given to a reactive variable, the first function
+    is (a def, a lambda, a builtin, a bound method): (its path, as
+    _r_nones writes one, its type); None if there is none. (A function
+    can't be in a reactive variable's value: it has no literal form, so it
+    couldn't be kept in a snapshot. The type checker rejects what would
+    put one there: typecheck/unify.star, data_pred.)"""
+    t = type(v)
+    if t == "function" or t == "builtin_function_or_method":
+        for mark in _r_marks().values():
+            if v == mark:
+                return None
+        return (path, t)
+    if t == "list" or t == "dict" or t == "set":
+        id = _ident(v)
+        if id in seen:
+            return None  # (a value that holds itself)
+        seen[id] = True
+    if t == "list" or t == "tuple":
+        for i, x in enumerate(v):
+            found = _r_function(x, path + "[" + str(i) + "]", seen)
+            if found != None:
+                return found
+    elif t == "dict":
+        for k, x in v.items():
+            found = _r_function(k, path + "[" + repr(k) + "]", seen) or _r_function(x, path + "[" + repr(k) + "]", seen)
+            if found != None:
+                return found
+    elif t == "set":
+        for x in v:
+            found = _r_function(x, path + "[" + repr(x) + "]", seen)
+            if found != None:
+                return found
+    elif t == "struct":
+        for f in dir(v):
+            found = _r_function(getattr(v, f), path + "." + f if path else f, seen)
+            if found != None:
+                return found
+    return None
+
+def _r_function_why(name, found):
+    path, t = found
+    what = name + ("" if not path or path.startswith("[") else ".") + path
+    return what + " would hold a " + t + ", which a reactive variable's value can't (it has no literal form, to be kept in snapshots)"
+
+def _r_functions(values, state, name, v):
+    """Does v, a new value of reactive variable name (a relation's new
+    member), hold a function (_r_function)? Then the update fails, as for
+    an unhandled None (_r_bad): it is noted in state["abort"], with a None
+    that says where (provenance ("function", its type, ...): _r_report)."""
+    found = _r_function(v, "", {})
+    if found == None:
+        return False
+    mid = getattr(v, "id", None) if type(v) == "struct" else None
+    if _n_none(mid) and name in state["relations"]:
+        mid = _r_rel_id(values, state, name)
+    state["abort"].append((name, mid, state["trigger"], found[0], _n_tag(None, "function", found[1], "", 0, 0)))
+    return True
 
 def _r_why_event(origin):
     kind, id, file, line, col = origin
@@ -2359,13 +2435,16 @@ def _r_startup(nodes, state):
     for name, f, x, file, line in state["init_nones"]:
         failed = True
         what = name + "." + f if f else name
+        origin = _n_origin(x)
+        if origin and origin[0] == "function":
+            _eprint(file + ":" + str(line) + ": startup failed: " + _r_function_why(name, (f, origin[1])))
+            continue
         if name == "%global":
             msg = file + ": startup failed: global " + f + " holds a None"
         elif name == "%write_file":
             msg = file + ": startup failed: write_file got None"
         else:
             msg = file + ":" + str(line) + ": startup failed: " + what + " would be None"
-        origin = _n_origin(x)
         if origin and origin[0] == "error":
             if name == "%global":
                 _eprint(msg + ":")
@@ -2918,6 +2997,8 @@ def _r_rel_member(values, state, name, fields, mid, tid, prev, fired, triggers, 
             return None
         if d:
             return (m, False)
+    if _r_functions(values, state, name, full):
+        return None
     nones = []
     _r_nones(full, state["relations"][name], "", state["nullable"].get(name, ()), nones, lambda x, p: p != "" and _r_explicit(state, name, x, False))
     nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
@@ -3201,6 +3282,8 @@ def _r_reject(values, state, name, members):
     nullable = state["nullable"].get(name, ())
     found = []
     for v in members:
+        if _r_functions(values, state, name, v):
+            return True
         nones = []
         _r_nones(v, shape, "", nullable, nones, lambda x, p: p != "" and _r_explicit(state, name, x, False))
         mid = getattr(v, "id", None)
