@@ -4,7 +4,9 @@
 # compares the responses (status line, Location, body) with
 # tests/serve/order.out. Then restarts it on the same journal, and checks
 # that the orders are back. Then the same for tests/serve/forms/forms.star,
-# whose input is typed by its form (tests/serve/forms.out).
+# whose input is typed by its form (tests/serve/forms.out), and
+# examples/payment/, a relation made by either of two forms, which the
+# page chooses between (tests/serve/payment.out).
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "serve: skipped (no curl)"; exit 0
@@ -86,5 +88,28 @@ if cmp -s tests/serve/forms.out out/serve_forms.got; then
 else
   echo "serve forms: MISMATCH (expected vs got)"
   diff tests/serve/forms.out out/serve_forms.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
+# one relation, two forms: the page shows the one `method` names
+program=examples/payment/payment.star
+journal=out/serve_payment.journal
+rm -f "$journal"
+start
+{
+  req $u/
+  req -e $u/ -d 'method=card&amount=12.50&card=4242424242424242' $u/payment_request
+  req -e $u/ -d 'method=bank' $u/method
+  req $u/
+  req -e $u/ -d 'method=bank&amount=99&iban=DE89370400440532013000&reference=rent' $u/payment_request
+  req -e $u/ -d 'method=bank&amount=abc&iban=X' $u/payment_request
+  req $u/
+} > out/serve_payment.got
+stop
+if cmp -s tests/serve/payment.out out/serve_payment.got; then
+  echo "serve payment: ok ($(grep -c '^== ' out/serve_payment.got) requests)"
+else
+  echo "serve payment: MISMATCH (expected vs got)"
+  diff tests/serve/payment.out out/serve_payment.got | head -30 | sed 's/^/    /'
   exit 1
 fi

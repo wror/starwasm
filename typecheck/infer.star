@@ -453,7 +453,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     if where == "" and st["pb"] != None:
         _grpc_inputs(st, fc, scope)
     if where == "" and st.get("forms") != None:
-        _form_inputs(st, scope, stmts)
+        _form_inputs(st, scope, stmts, mod["path"])
 
 def _node_params(node):
     """The def's parameters as (name, star, has default, keyword-only)."""
@@ -3347,7 +3347,28 @@ def _form_at(t, f):
     file, pos = t["at"][f]
     return {"file": file, "pos": pos, "role": "form field " + f}
 
-def _form_inputs(st, scope, stmts):
+def _unguarded_read(x, name, f):
+    """The position of a read of name.f in AST x other than in the left
+    operand of a ??, or None."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "dot" and x["x"].get("kind") == "name" and x["x"]["id"] == name and x["name"] == f:
+            return x["pos"]
+        if x.get("kind") == "binop" and x.get("op") == "??":
+            return _unguarded_read(x["y"], name, f)
+        for k, v in x.items():
+            if k != "pos":
+                p = _unguarded_read(v, name, f)
+                if p != None:
+                    return p
+    elif t == "list" or t == "tuple":
+        for v in x:
+            p = _unguarded_read(v, name, f)
+            if p != None:
+                return p
+    return None
+
+def _form_inputs(st, scope, stmts, path):
     """Before inference: an implicit relation that forms post to has
     members with exactly what bin/starserve sends: id, the forms' fields
     and, unless a form has one, time (the request's)."""
@@ -3369,6 +3390,22 @@ def _form_inputs(st, scope, stmts):
         if "time" not in t["at"]:
             fields.append(field(lit("time"), con("str", [], at), at))
         unify_report(st, b["type"], rec(row(fields), at), at)
+        # a field that a member may lack must be read only before ??: the
+        # program needs the others (compiler/ext/reactive.star, _needed)
+        for f, kind, optional in t["fields"]:
+            if not optional or not st["contagious"]:
+                continue
+            for r in stmts:
+                if r["kind"] != "reactive" or not r.get("relation", False):
+                    continue
+                pos = _unguarded_read([r.get("when"), r["value"]], name, f)
+                if pos != None:
+                    file, fpos = t["at"][f]
+                    report(st, {"file": path, "pos": pos, "role": None},
+                           name + "." + f + " is read other than before a ??, but a member may not have it: " +
+                           "a form posting to /" + name + " may leave it out (" + kind + " | None); write `" + name + "." + f + " ?? default`",
+                           [{"file": file, "pos": fpos, "msg": "the form field"}])
+                    break
 
 def _literal_kind(e):
     """The type of literal e ("int", "float", "str", "bool"), or None."""

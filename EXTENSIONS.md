@@ -2258,13 +2258,19 @@ reads no other becomes a line of the program's standard input.
   types an implicit relation that the forms post to from them (`id`,
   the fields, `time`; a field read that no form sends is an error:
   "struct has no field 'note'; it has 'id', 'symbol', 'qty', 'price',
-  'time'"), and checks what a form sends to a source the program
+  'time'"; so is a read of a field that a member may lack other than
+  before a `??`, which would make the update fail: "payment_request.iban
+  is read other than before a ??, but a member may not have it"), and
+  checks what a form sends to a source the program
   defines against it ("what form field qty sends to fill.qty: expected
   int, got float", at the input, with a note at the block's value; an
   int fits a float). (typecheck/main.star takes the files instead:
   `--form=FILE`, one for each.) Code: template.star's `form_fields` and
   `form_types` (the HTML), serve.star's `analyze` and `_post`,
-  typecheck/infer.star's `_form_inputs` and `_form_outputs`. Tests:
+  typecheck/infer.star's `_form_inputs` and `_form_outputs`. Example:
+  examples/payment/, one relation made by either of two forms (card.html,
+  bank.html), which the page chooses between by a reactive variable,
+  `<div $if="method" $else="card.html bank.html"/>`. Tests:
   tests/serve/forms/ (in tests/serve.sh), tests/types/forms.star,
   err_forms.star.
 - Lost updates: a form field `<relation>.<field>` (say a hidden `<input
@@ -2312,7 +2318,8 @@ reads no other becomes a line of the program's standard input.
   of the program that start with `%serve ` are taken for the server's.
 - Tests: tests/serve.sh (the requests, with curl) and
   tests/serve/order.out (the expected responses), on examples/order/;
-  tests/serve/forms.out, on tests/serve/forms/.
+  tests/serve/forms.out, on tests/serve/forms/; tests/serve/payment.out,
+  on examples/payment/.
 
 ## gRPC
 
