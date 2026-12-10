@@ -2,7 +2,7 @@
 # Startup is a transaction: every error in it becomes a None, and it fails
 # (the program ends, exit status 1) if it leaves an unhandled None: in a
 # reactive variable (sale reads its own previous value, and there is none
-# yet; half gets a division's error), in a global (table), or given to
+# yet; half gets a division's error), in a global (table, found), or given to
 # write_file. Each is reported, an error with its traceback; what was
 # printed stays printed, and the file isn't written. The explicit Nones
 # are fine: a literal None written in the definition (maybe), `?? None`
@@ -23,5 +23,8 @@ an order:
 last : order.item
 table = {"x": 1 // 0}
 NAMES = {}
+found = NAMES.get("x")         # a None passed along: unhandled too
+flags = {"a": None}            # a literal None, written here: explicit
+flags["b"] = None
 write_file("out/reactive_startup_fail.txt", NAMES.get("file"))
 print("printed", safe, maybe, guess, last)

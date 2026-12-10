@@ -3,8 +3,9 @@ Traceback (most recent call last):
   tests/extensions/reactive_startup_fail.star:17:13: in <toplevel>
   tests/extensions/reactive_startup_fail.star:12:14: in ratio
 Error: floored division by zero
-tests/extensions/reactive_startup_fail.star: startup failed: write_file got None: builtin get at tests/extensions/reactive_startup_fail.star:26:45
-tests/extensions/reactive_startup_fail.star: startup failed: global table holds a None that came from an error:
+tests/extensions/reactive_startup_fail.star: startup failed: write_file got None: builtin get at tests/extensions/reactive_startup_fail.star:29:45
+tests/extensions/reactive_startup_fail.star: startup failed: global table holds a None:
 Traceback (most recent call last):
   tests/extensions/reactive_startup_fail.star:24:17: in <toplevel>
 Error: floored division by zero
+tests/extensions/reactive_startup_fail.star: startup failed: global found holds a None: builtin get at tests/extensions/reactive_startup_fail.star:26:9

@@ -1283,8 +1283,10 @@ nothing would be reported.
   (`sale : struct(n = 1) if phase == "POS" else sale` before a sale: it
   reads its own previous value, and there is none), in a global the
   main module assigns at top level (one whose assignment doesn't say
-  `?? None`; for globals, only a None from an error counts: a literal
-  is fine), or given to `write_file` makes startup fail: each is
+  `?? None`; a literal None written in a top-level statement that
+  assigns or changes it, `g = ...`, `g[k] = ...`, `g.append(...)`, is
+  explicit, as in a definition), or given to `write_file` makes startup
+  fail: each is
   reported (`prog.star:8: startup failed: sale would be None: it reads
   its own previous value, and there is none on startup`; an error's
   traceback), what was printed stays printed, the files written are

@@ -484,24 +484,47 @@ def _tid_stmt(name, deps, relation, posn):
     return _assign(target, _prelude_call("_r_tid", args, posn), posn)
 
 def _global_checks(stmts, reactive):
-    """The names of the globals that the main module assigns at top level
-    (not in an if or a loop; not those whose assignment says `?? None`),
-    which startup checks for a None from an error (_r_globals)."""
+    """[(name, its literal Nones)] for the globals that the main module
+    assigns at top level (not in an if or a loop; not those whose
+    assignment says `?? None`), which startup checks for an unhandled
+    None (_r_globals). A global's literal Nones ("line:col", _literal_nones)
+    are those written in the top-level statements that assign or change
+    it (`g = ...`, `g[k] = ...`, `g.append(...)`): a None that came from
+    one of them is explicit; any other (from an error, or passed along:
+    `{}.get(k)`, a function's) isn't."""
     names = []
     allowed = {}
+    lits = {}
     for s in stmts:
-        if s["kind"] != "assign":
+        touched = []
+        if s["kind"] == "assign":
+            ns = []
+            target_names(s["lhs"], ns)
+            touched = ns + _base_names(s["lhs"])
+            for n in ns:
+                if n.startswith("%") or reactive.get(n) != None:
+                    continue
+                if _says_none(s["rhs"]):
+                    allowed[n] = True
+                if n not in names:
+                    names.append(n)
+        elif s["kind"] == "expr" and s["x"].get("kind") == "call" and s["x"]["fn"].get("kind") == "dot":
+            touched = _base_names(s["x"]["fn"]["x"])
+        for n in touched:
+            _literal_nones(s, lits.setdefault(n, {}))
+    return [(n, lits.get(n, {})) for n in names if not allowed.get(n, False)]
+
+def _base_names(t):
+    """The name at the base of t (`g`, `g[k]`, `g.f[k]`), or []."""
+    for _ in range(100):
+        k = t.get("kind")
+        if k == "name":
+            return [t["id"]]
+        if k == "index" or k == "dot" or k == "slice":
+            t = t["x"]
             continue
-        ns = []
-        target_names(s["lhs"], ns)
-        for n in ns:
-            if n.startswith("%") or reactive.get(n) != None:
-                continue
-            if _says_none(s["rhs"]):
-                allowed[n] = True
-            if n not in names:
-                names.append(n)
-    return [n for n in names if not allowed.get(n, False)]
+        return []
+    return []
 
 def _says_none(x):
     """Does AST x have a `?? None` in it?"""
@@ -958,7 +981,10 @@ def transform(cg, mc):
     # its globals: a None from an error left in one makes startup fail
     gs = _global_checks(stmts, reactive)
     if gs:
-        entries = [(_str(g, p), _name(g, p)) for g in gs]
+        entries = []
+        for g, lits in gs:
+            ld = {"kind": "dict", "entries": [(_str(k, p), _name("True", p)) for k in sorted(lits)], "colons": [p for _ in lits], "pos": p}
+            entries.append((_str(g, p), {"kind": "tuple", "elems": [_name(g, p), ld], "pos": p}))
         d = {"kind": "dict", "entries": entries, "colons": [p for _ in entries], "pos": p}
         out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_globals", [_name(STATE, p), d], p)})
     out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_freeze", [], p)})
@@ -2127,7 +2153,7 @@ def _r_startup(nodes, state):
         failed = True
         what = name + "." + f if f else name
         if name == "%global":
-            msg = file + ": startup failed: global " + f + " holds a None that came from an error"
+            msg = file + ": startup failed: global " + f + " holds a None"
         elif name == "%write_file":
             msg = file + ": startup failed: write_file got None"
         else:
@@ -2195,37 +2221,41 @@ def _r_explicit(state, name, x, lone):
     return False
 
 def _r_globals(state, gs):
-    """End of the main module's top level, on startup: gs, {name: value}
-    for its globals (those assigned at top level, but those whose
-    assignment says `?? None`). A None in one, at any depth, that came
-    from an error is unhandled: startup fails (_r_startup)."""
-    for g, v in gs.items():
-        x = _r_error_none(v, 0)
+    """End of the main module's top level, on startup: gs, {name: (value,
+    {"line:col": True} for the literal Nones of the statements that assign
+    or change it)} for its globals (those assigned at top level, but those
+    whose assignment says `?? None`). An unhandled None in one, at any
+    depth, makes startup fail (_r_startup): one that isn't a literal None
+    written in those statements."""
+    for g, vl in gs.items():
+        x = _r_global_none(state, vl[0], vl[1], 0)
         if x != _unset:
             state["init_nones"].append(("%global", g, x, state["file"], 0))
 
-def _r_error_none(v, depth):
-    """A None in v (at any depth) whose trace has an error, else _unset."""
+def _r_global_none(state, v, lits, depth):
+    """An unhandled None in v (at any depth), else _unset: lits, the
+    literal Nones that are explicit there ("line:col")."""
     if _n_none(v):
-        if [e for e in _n_trace(v) if e[0] == "error"]:
-            return v
-        return _unset
+        t = _n_trace(v)
+        if t and t[-1][0] == "literal" and not [e for e in t if e[0] == "function"]:
+            _, _, file, line, col = t[-1]
+            if file == state["file"] and (str(line) + ":" + str(col)) in lits:
+                return _unset
+        return v
     if depth > 50:
         return _unset
-    t = type(v)
+    ty = type(v)
     parts = []
-    if t == "struct":
+    if ty == "struct":
         parts = [getattr(v, f) for f in dir(v)]
-    elif t == "list" or t == "tuple":
+    elif ty == "list" or ty == "tuple" or ty == "set":
         parts = list(v)
-    elif t == "dict":
+    elif ty == "dict":
         for k, x in v.items():
             parts.append(k)
             parts.append(x)
-    elif t == "set":
-        parts = list(v)
     for x in parts:
-        r = _r_error_none(x, depth + 1)
+        r = _r_global_none(state, x, lits, depth + 1)
         if r != _unset:
             return r
     return _unset
