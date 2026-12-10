@@ -1,8 +1,9 @@
 # In a lone struct block, a field reading another field of the block (by
-# name, or as x.f) reads it as computed so far in this computation: the
-# fields before it are as just computed, the others (itself, those after
-# it) as they were. And partial updates recompute a field when a field
-# before it that it reads changed, as for a relation's member.
+# name, or as x.f) reads it as just computed in this computation: fields
+# are computed after the fields they read, wherever those are in the
+# block; a field reads only itself as it was. And partial updates
+# recompute a field when a field that it reads changed, as for a
+# relation's member.
 
 request : struct(id = "", qty = 0)
 report : struct(id = "")
@@ -12,7 +13,7 @@ state:
     acked: (pending == report.id) ?? False
     # reads acked as just computed (not as it was)
     qty: request.qty if acked else 0
-    # reads a field after it: as it was
+    # reads a field after it: computed first, so as just computed too
     early: late + 0
     late: request.qty * 10
     # its own previous value
