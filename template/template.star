@@ -682,6 +682,7 @@ def form_fields(name, src):
     errors = []
     n = len(src)
     cur = None
+    select = None  # the options of the select being read
     i = 0
     for _ in range(n + 1):
         i = src.find("<", i)
@@ -694,6 +695,10 @@ def form_fields(name, src):
         if src.startswith("</form", i):
             cur = None
             i += 6
+            continue
+        if src.startswith("</select", i):
+            select = None
+            i += 8
             continue
         tag = _parse_tag(src, i, n)
         if tag == None:
@@ -711,11 +716,19 @@ def form_fields(name, src):
             action = _attr(tag, "action")
             if method == None or (method[0] or "").lower() != "post" or action == None or action[0] == None:
                 continue
-            target = action[0].strip()
+            target = action[0].strip().partition("?")[0]  # (the query is the server's: ?next=)
             if not target.startswith("/") or _ident_end(target, 1, len(target)) != len(target) or len(target) == 1:
                 continue
             cur = {"target": target[1:], "file": name, "pos": pos, "fields": {}, "edits": False}
             out.append(cur)
+            continue
+        if tag["name"] == "option" and select != None:
+            v = _attr(tag, "value")
+            if v == None or v[0] == None:  # (the option's text is its value)
+                e = src.find("<", i)
+                v = [src[i:n if e < 0 else e].strip()]
+            if v[0] not in select:
+                select.append(v[0])
             continue
         if cur == None or tag["name"] not in ("input", "select", "textarea"):
             continue
@@ -732,14 +745,192 @@ def form_fields(name, src):
         if k == None:
             continue
         kind, optional = k
+        checks = _checks(tag)
         had = cur["fields"].get(fname)
         if had == None:
-            cur["fields"][fname] = {"kind": kind, "optional": optional, "pos": pos}
+            cur["fields"][fname] = {"kind": kind, "optional": optional, "pos": pos, "checks": checks}
+            had = cur["fields"][fname]
         elif had["kind"] != kind:
             errors.append((name, pos, "form field %s is %s here, but %s at line %d of the same form" % (fname, _a(kind), _a(had["kind"]), had["pos"][0])))
         else:
             had["optional"] = had["optional"] and optional  # (a radio group: required if one is)
+            had["checks"]["required"] = had["checks"]["required"] or checks["required"]
+            if had["checks"]["options"] != None and checks["options"] != None:
+                had["checks"]["options"] = had["checks"]["options"] + [o for o in checks["options"] if o not in had["checks"]["options"]]
+        if tag["name"] == "select":
+            select = had["checks"]["options"]
     return out, errors
+
+def _number(s):
+    """The number attribute text s says, or None."""
+    s = s.strip() if s != None else ""
+    if s[:1] in ("+", "-"):
+        sign, s = s[0], s[1:]
+    else:
+        sign = ""
+    whole, dot, frac = s.partition(".")
+    for c in (whole + frac).elems():
+        if c not in "0123456789":
+            return None
+    if whole + frac == "":
+        return None
+    return float(sign + (whole or "0") + "." + (frac or "0"))
+
+def _checks(tag):
+    """What an element says a value must be (HTML's constraints), which the
+    server checks too (a browser can be bypassed): required, min, max
+    (numbers), minlength, maxlength (characters), type ("email", "url",
+    or None) and options (the values a select or radio button can send, or
+    None for any)."""
+    def num(a):
+        v = _attr(tag, a)
+        return _number(v[0]) if v != None else None
+    t = _attr(tag, "type")
+    t = (t[0] or "").lower() if t != None else ("select" if tag["name"] == "select" else "text")
+    if t == "radio":
+        v = _attr(tag, "value")
+        options = ["on" if v == None else v[0] or ""]
+    elif t == "select":
+        options = []  # (its options follow)
+    else:
+        options = None
+    return {
+        "required": _attr(tag, "required") != None and t != "checkbox",
+        "min": num("min") if t in ("number", "range") else None,
+        "max": num("max") if t in ("number", "range") else None,
+        "minlength": num("minlength"),
+        "maxlength": num("maxlength"),
+        "type": t if t in ("email", "url") else None,
+        "options": options,
+    }
+
+def _loosest(a, b):
+    """What both of two forms' checks of a field allow (a value either
+    form would let through is let through)."""
+    def opt(f, x, y):
+        return f(x, y) if x != None and y != None else None
+    return {
+        "required": a["required"] and b["required"],
+        "min": opt(min, a["min"], b["min"]),
+        "max": opt(max, a["max"], b["max"]),
+        "minlength": opt(min, a["minlength"], b["minlength"]),
+        "maxlength": opt(max, a["maxlength"], b["maxlength"]),
+        "type": a["type"] if a["type"] == b["type"] else None,
+        "options": opt(lambda x, y: x + [o for o in y if o not in x], a["options"], b["options"]),
+    }
+
+def _retag(src, start, tag, drop, add):
+    """The tag at src[start:tag["end"]] without its attributes named in
+    drop, and with the text of add before its end."""
+    out = []
+    at = start
+    for a in tag["attrs"]:
+        if a["name"].lower() in drop:
+            out.append(src[at:a["start"]])
+            at = a["end"]
+    end = tag["end"] - (2 if tag["selfclose"] else 1)
+    out.append(src[at:end])
+    out.extend(add)
+    out.append(src[end:tag["end"]])
+    return "".join(out)
+
+def refill(src, target, values, invalid = []):
+    """src, a rendered page, with its forms that post to /target showing
+    values (a dict of field name to posted text) instead of what they had,
+    and the fields named in invalid marked aria-invalid="true": so a form
+    sent back with what is wrong keeps what was typed. A text input gets
+    its value, a textarea its text, a select the option, radio buttons and
+    checkboxes are checked as they were sent (a checkbox not sent was not
+    checked). Hidden inputs keep theirs (the page's: a version is the
+    current one)."""
+    out = []
+    n = len(src)
+    i = 0
+    last = 0
+    cur = False
+    select = None  # [the posted value] of the select being read
+    for _ in range(n + 1):
+        i = src.find("<", i)
+        if i < 0:
+            break
+        if src.startswith("<!--", i):
+            e = src.find("-->", i + 4)
+            i = n if e < 0 else e + 3
+            continue
+        if src.startswith("</form", i):
+            cur = False
+            i += 6
+            continue
+        if src.startswith("</select", i):
+            select = None
+            i += 8
+            continue
+        tag = _parse_tag(src, i, n)
+        if tag == None:
+            i += 1
+            continue
+        start = i
+        i = tag["end"]
+        if tag["name"] in ("script", "style"):
+            e = src.lower().find("</" + tag["name"], i)
+            i = n if e < 0 else e
+            continue
+        if tag["name"] == "form":
+            method = _attr(tag, "method")
+            action = _attr(tag, "action")
+            cur = (method != None and (method[0] or "").lower() == "post" and action != None and
+                   (action[0] or "").strip().partition("?")[0] == "/" + target)
+            continue
+        if not cur:
+            continue
+        if tag["name"] == "option":
+            if select != None:
+                v = _attr(tag, "value")
+                if v == None or v[0] == None:
+                    e = src.find("<", i)
+                    v = [src[i:n if e < 0 else e].strip()]
+                out.append(src[last:start])
+                out.append(_retag(src, start, tag, ["selected"], [" selected"] if v[0] == select[0] else []))
+                last = i
+            continue
+        if tag["name"] not in ("input", "select", "textarea"):
+            continue
+        fname = _attr(tag, "name")
+        if fname == None or fname[0] == None or _attr(tag, "disabled") != None:
+            continue
+        fname = fname[0]
+        t = _attr(tag, "type")
+        t = (t[0] or "").lower() if t != None else "text"
+        if tag["name"] == "input" and (t == "hidden" or t in _NOT_SENT):
+            continue
+        drop = ["aria-invalid"]
+        add = [' aria-invalid="true"'] if fname in invalid else []
+        posted = values.get(fname)
+        content = None
+        if tag["name"] == "select":
+            select = [posted] if posted != None else None
+        elif tag["name"] == "textarea":
+            if posted != None:
+                e = src.lower().find("</textarea", i)
+                content = (n if e < 0 else e, _escape(posted))
+        elif t == "checkbox" or t == "radio":
+            v = _attr(tag, "value")
+            v = "on" if v == None else v[0] or ""
+            drop.append("checked")
+            if posted != None and (posted == v or (t == "checkbox" and _attr(tag, "value") == None)):
+                add.append(" checked")
+        elif posted != None:
+            drop.append("value")
+            add.append(' value="%s"' % _escape(posted))
+        out.append(src[last:start])
+        out.append(_retag(src, start, tag, drop, add))
+        last = i
+        if content != None:
+            out.append(content[1])
+            last = content[0]
+            i = content[0]
+    out.append(src[last:])
+    return "".join(out)
 
 def _a(kind):
     return {"str": "a str", "int": "an int", "float": "a float", "bool": "a bool"}[kind]
@@ -763,6 +954,7 @@ def form_types(files):
     for target, forms in by.items():
         kinds = {}
         optional = {}
+        checks = {}
         at = {}
         order = []
         for f in forms:
@@ -770,6 +962,7 @@ def form_types(files):
                 if fname not in kinds:
                     kinds[fname] = x["kind"]
                     optional[fname] = x["optional"]
+                    checks[fname] = x["checks"]
                     at[fname] = (f["file"], x["pos"])
                     order.append(fname)
                 elif kinds[fname] != x["kind"]:
@@ -778,11 +971,13 @@ def form_types(files):
                         fname, _a(x["kind"]), _a(kinds[fname]), file, p[0], target)))
                 else:
                     optional[fname] = optional[fname] or x["optional"]
+                    checks[fname] = _loosest(checks[fname], x["checks"])
         for f in forms:
             if not f["edits"]:
                 for fname in order:
                     if fname not in f["fields"]:
                         optional[fname] = True
+                        checks[fname] = dict(checks[fname], required = False)
         out[target] = {"fields": [(fname, kinds[fname], optional[fname]) for fname in order], "at": at,
-                       "forms": [(f["file"], f["pos"]) for f in forms]}
+                       "forms": [(f["file"], f["pos"]) for f in forms], "checks": checks}
     return out, errors

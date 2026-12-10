@@ -2083,6 +2083,16 @@ def _infer_binop_on(st, fc, e, a, b):
                 unify(st, r, mk_opt(new_var(st, "type", r["level"])), _ctx(fc, pos, "comparison with None"))
         return con("bool", [], _ctx(fc, pos, "a comparison"))
     if op in ["<", "<=", ">", ">="]:
+        for x, y in [(a, b), (b, a)]:
+            r = resolve(y)
+            if _numeric(x) and r["k"] == "var" and not r["num"] and r["lit"] == None:
+                # a number compared with what isn't known yet (`a * b > 1`):
+                # an int or a float, whichever it turns out to be (not
+                # unified with the int literal's type, which would make
+                # it an int)
+                ctx = _ctx(fc, pos, "operand of " + op)
+                add_pred(st, pred("among", y, [], ctx, ["int", "float"]), ctx)
+                return con("bool", [], _ctx(fc, pos, "a comparison"))
         if not (_numeric(a) and _numeric(b)):
             ctx = _ctx(fc, pos, "operands of " + op + " have different types")
             if unify_report(st, a, b, ctx):

@@ -19,9 +19,9 @@ HTTP/1.1 422 Unprocessable Entity
   <li>2 b 3 2.5 True 2026-11-13T12:00:00Z</li>
 </ul>
 <form method="post" action="/item">
-  <input name="name" required>
-  <input name="qty" type="number" required>
-  <input name="price" type="number" min="0" step="any">
+  <input name="name" required value="c">
+  <input name="qty" type="number" required aria-invalid="true" value="1.5">
+  <input name="price" type="number" min="0" step="any" value="">
   <input name="gift" type="checkbox">
   <button>Add</button>
 </form>
@@ -37,9 +37,9 @@ HTTP/1.1 422 Unprocessable Entity
   <li>2 b 3 2.5 True 2026-11-13T12:00:00Z</li>
 </ul>
 <form method="post" action="/item">
-  <input name="name" required>
-  <input name="qty" type="number" required>
-  <input name="price" type="number" min="0" step="any">
+  <input name="name" required value="c">
+  <input name="qty" type="number" required value="4">
+  <input name="price" type="number" min="0" step="any" aria-invalid="true" value="x">
   <input name="gift" type="checkbox">
   <button>Add</button>
 </form>

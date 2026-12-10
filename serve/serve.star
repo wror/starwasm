@@ -29,7 +29,7 @@
 
 load("../compiler/ext/field_template.star", "expand_field_templates")
 load("../compiler/parser.star", "parse_file")
-load("../template/template.star", "form_types", "render")
+load("../template/template.star", "form_types", "refill", "render")
 
 MARK = "%serve "
 SYNC = "_serve_sync"
@@ -155,7 +155,8 @@ def analyze(src, filename, forms = {}):
         form = {f: (_KINDS[k], opt) for f, k, opt in forms.get(name, {"fields": []})["fields"]}
         default = _literal(s["value"])
         info = {"relation": s.get("relation", False), "source": not reads and s.get("when") == None and s.get("on") == None,
-                "fields": None, "type": _kind(default) if default != None or name not in form else form[name][0], "form": form}
+                "fields": None, "type": _kind(default) if default != None or name not in form else form[name][0], "form": form,
+                "checks": forms.get(name, {}).get("checks", {})}
         if _is_block(s["value"]):
             info["fields"] = []
             for a in s["value"]["args"]:
@@ -166,15 +167,16 @@ def analyze(src, filename, forms = {}):
                 info["fields"].append((a["name"], kind, d))
         out[name] = info
         if info["relation"]:
-            out[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
+            out[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
     for name in implicit:
         t = forms[name]
         form = {f: (_KINDS[k], opt) for f, k, opt in t["fields"]}
         fields = [(f, _KINDS[k], None) for f, k, _ in t["fields"]]
         if "time" not in form:
             fields.append(("time", "string", None))
-        out[name] = {"relation": True, "source": True, "fields": fields, "type": "string", "form": form, "implicit": True}
-        out[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
+        out[name] = {"relation": True, "source": True, "fields": fields, "type": "string", "form": form, "implicit": True,
+                     "checks": t["checks"]}
+        out[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
     return out
 
 def _forms(dir):
@@ -220,7 +222,7 @@ def start(config):
     for name in config.get("extra", []):
         if name not in reactives:
             reactives[name] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
-            reactives[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
+            reactives[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
     for name, t in forms.items():
         if name not in reactives:
             file, pos = t["forms"][0]
@@ -435,19 +437,71 @@ def _back(req):
             return ref[len(prefix):]
     return "/"
 
+def _check(checks, text, v):
+    """What is wrong with the text a form field sent (v: its value, converted),
+    by what the forms say of the field (template.star's _checks), or None.
+    A browser checks these too, but a request needn't come from one."""
+    if checks == None:
+        return None
+    if checks["required"] and text.strip() == "":
+        return "is required"
+    if text == "":
+        return None
+    if checks["options"] != None and text not in checks["options"]:
+        return "must be one of " + ", ".join([repr(o) for o in checks["options"]])
+    if type(v) in ("int", "float"):
+        if checks["min"] != None and v < checks["min"]:
+            return "must be at least %s" % _num(checks["min"])
+        if checks["max"] != None and v > checks["max"]:
+            return "must be at most %s" % _num(checks["max"])
+    if type(v) == "string":
+        n = len(list(v.codepoints()))
+        if checks["minlength"] != None and n < checks["minlength"]:
+            return "must be at least %s characters" % _num(checks["minlength"])
+        if checks["maxlength"] != None and n > checks["maxlength"]:
+            return "must be at most %s characters" % _num(checks["maxlength"])
+        if checks["type"] == "email":
+            user, at, domain = v.partition("@")
+            if at == "" or user == "" or "." not in domain.strip(".") or " " in v or "@" in domain:
+                return "must be an email address"
+        if checks["type"] == "url" and (not (v.startswith("http://") or v.startswith("https://")) or " " in v.strip()):
+            return "must be a URL (http:// or https://)"
+    return None
+
+def _num(x):
+    return str(int(x)) if x == int(x) else str(x)
+
+def _next(req, server, name):
+    """Where a POST's answer goes: the query's next (a path of this server;
+    {id} in it is the id of the member the update made or changed, so
+    `action="/order_request?next=/edit?order={id}"` goes to the new order),
+    else the page it came from (_back)."""
+    nxt = req.get("query", {}).get("next", "")
+    if not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:
+        return _back(req)
+    if "{id}" in nxt:
+        members = server["values"].get(name)
+        id = members[-1].get("id") if type(members) == "list" and members and type(members[-1]) == "dict" else None
+        nxt = nxt.replace("{id}", str(id) if id != None else "")
+    return nxt
+
 def _post(server, req, name):
     """A form posted to reactive variable name, one whose definition reads
     no other (a source). For a struct block, the form's fields named like
-    the block's are converted to their types; `id`, if given, picks the
+    the block's are converted to their types and checked as the forms say
+    (_check); `id`, if given, picks the
     member of a relation it replaces (whose other fields are kept), and a
     field `time` the form doesn't have is the time of the request. Any other
     source takes the form field named like it. A field `<relation>.<field>`
     is a precondition: the relation's member with the posted id must still
-    have that value (else 409). Then redirects back (_back), or, if it
-    fails, renders the page it came from with `error` (422, or 409)."""
+    have that value (else 409). Then redirects (_next), or, if it
+    fails, renders the page it came from with `error` (422, or 409), its
+    form showing what was sent, the fields that are wrong marked."""
     rel = server["reactives"][name]
+    checks = rel.get("checks", {})
     form = req["form"]
-    error = None
+    problems = []
+    invalid = []
     status = 422
     id = form.get("id")
     if id != None:
@@ -460,37 +514,48 @@ def _post(server, req, name):
                 member = m
     for k in sorted(form):
         r, dot, f = k.partition(".")
-        if dot == "" or error != None:
+        if dot == "" or problems:
             continue
         if r not in server["reactives"] or not server["reactives"][r]["relation"]:
-            error = "%s is not a relation" % r
+            problems.append("%s is not a relation" % r)
             continue
         cur = [m for m in server["values"][r] if type(m) == "dict" and m.get("id") == id]
         if not cur or f not in cur[-1] or str(cur[-1][f]) != form[k]:
-            error = "%s %s was changed by someone else: %s is now %s, not %s" % (
-                r, id, f, cur[-1][f] if cur and f in cur[-1] else "gone", form[k])
+            problems.append("%s %s was changed by someone else: %s is now %s, not %s" % (
+                r, id, f, cur[-1][f] if cur and f in cur[-1] else "gone", form[k]))
             status = 409
+    def bad(field, what):
+        problems.append("%s %s" % (field, what))
+        invalid.append(field)
+    line = None
     if rel["fields"] == None:
-        if (name not in form or _empty(rel, name, form[name])) and error == None:
-            error = "%s is missing" % name
-        elif error == None:
-            v, bad = _convert(rel["type"], form[name])
-            if bad != None:
-                error = "%s %s" % (name, bad)
+        if name not in form or _empty(rel, name, form[name]):
+            bad(name, "is missing")
+        else:
+            v, wrong = _convert(rel["type"], form[name])
+            wrong = wrong or _check(checks.get(name), form[name], v)
+            if wrong != None:
+                bad(name, wrong)
             line = "%s : %s" % (name, _source(v))
     else:
         args = ["id = " + _source(id)] if id != None else []
         for fname, kind, _ in rel["fields"]:
+            c = checks.get(fname)
+            if fname not in form and member == None and c != None and c["required"]:
+                bad(fname, "is required")
+                continue
             if fname in form and _empty(rel, fname, form[fname]):
                 # (not sent, not even the member's: the block's value, or,
                 # for an implicit relation, a member without the field,
                 # which reads as None; standard input can't give a None)
+                if c != None and c["required"]:
+                    bad(fname, "is required")
                 continue
             elif fname in form:
-                v, bad = _convert(kind, form[fname])
-                if bad != None:
-                    if error == None:
-                        error = "%s %s" % (fname, bad)
+                v, wrong = _convert(kind, form[fname])
+                wrong = wrong or _check(c, form[fname], v)
+                if wrong != None:
+                    bad(fname, wrong)
                     continue
             elif kind == "bool" and rel["form"].get(fname) == ("bool", False):
                 v = False  # (a checkbox not checked)
@@ -502,12 +567,18 @@ def _post(server, req, name):
                 continue  # (the block's value)
             args.append("%s = %s" % (fname, _source(v)))
         line = "%s : struct(%s)" % (name, ", ".join(args))
-    if error == None:
-        _, log = _exchange(server, [line])
-        errors = [l for l in log if l.startswith("<stdin>:")]
-        if not errors:
-            return 303, {"Location": _back(req)}, ""
-        error = errors[-1]
+    if not problems:
+        changed, log = _exchange(server, [line])
+        failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
+        if not failed and not [l for l in log if l.startswith("<stdin>:")]:
+            return 303, {"Location": _next(req, server, name)}, ""
+        problems.append(_program_error(log))
+        for n in failed:  # (the field that would have been None: mark it, if the form has it)
+            m = server["values"][n][-1] if server["values"][n] else None
+            f = m.get("field", "") if type(m) == "dict" else ""
+            if f in form and f not in invalid:
+                invalid.append(f)
+    error = "; ".join(problems)
     back = _back(req)
     page = _template(server, back.partition("?")[0])
     if page == None:
@@ -515,7 +586,24 @@ def _post(server, req, name):
     vars, _ = _vars(server, _query(back.partition("?")[2]))
     vars = vars if vars != None else dict(server["values"])
     vars["error"] = error
-    return _page(server, page, vars, status)
+    status, headers, body = _page(server, page, vars, status)
+    return status, headers, refill(body, name, form, invalid)
+
+def _program_error(log):
+    """What the program said was wrong with an update, from what it printed
+    (log): the message of the error that failed it (`fail("...")`'s
+    text), or its `<stdin>:N: ...` report."""
+    for l in reversed(log):
+        if l.startswith("Error in fail: fail: "):
+            return l[len("Error in fail: fail: "):]
+        if l.startswith("Error: "):
+            return l[len("Error: "):]
+        if l.startswith("Error in "):
+            return l[len("Error in "):]
+    for l in reversed(log):
+        if l.startswith("<stdin>:"):
+            return l.partition(": ")[2] or l
+    return "the update was not applied"
 
 def _empty(rel, field, text):
     """Is text, posted for a field, a number left empty that the forms
@@ -552,10 +640,11 @@ def handle(server, req):
         r = server["reactives"].get(name)
         if r == None:
             return _status(404, "not found: POST to a reactive variable: " +
-                           ", ".join(["/" + n for n, x in sorted(server["reactives"].items()) if x["source"]]))
-        if not r["source"]:
+                           ", ".join(["/" + n for n, x in sorted(server["reactives"].items()) if x["source"] and x.get("errors_of") == None]))
+        if not r["source"] or r.get("errors_of") != None:
             allow = "GET, HEAD" if _template(server, path) != None else ""
-            return _status(405, "%s is computed from other reactive variables: it can't be posted to" % name, {"Allow": allow})
+            why = "holds the errors of " + r["errors_of"] if r.get("errors_of") != None else "is computed from other reactive variables"
+            return _status(405, "%s %s: it can't be posted to" % (name, why), {"Allow": allow})
         return _post(server, req, name)
     if method != "GET":
         return _status(405, "method not allowed", {"Allow": "GET, HEAD, POST"})
