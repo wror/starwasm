@@ -3,7 +3,10 @@
 # exp is its own assembly, which can differ from Go's portable exp, which
 # lib/math.star is, in the last bit. And amd64's log is its own assembly
 # too, wrong for subnormal x: log(5e-324) is -709.09..., not -744.44...;
-# those are left out.)
+# those are left out. sin, cos, tan, atan2 and hypot are printed to 7
+# digits too: Go's portable code for them differs in the last bit on
+# arm64, where Go fuses x*y + z into one instruction, and lib/math.star
+# follows amd64.)
 
 def show(*args):
     print(*[repr(a) for a in args])
@@ -23,7 +26,7 @@ def main():
 
     for x in VALS:
         show(x, math.fabs(x), math.round(x), math.sqrt(x), math.degrees(x), math.radians(x))
-        show(math.sin(x), math.cos(x), math.tan(x), math.asin(x), math.acos(x), math.atan(x))
+        show(g(math.sin(x)), g(math.cos(x)), g(math.tan(x)), math.asin(x), math.acos(x), math.atan(x))
         if x == 0 or not (-2.2250738585072014e-308 < x and x < 2.2250738585072014e-308):  # (not subnormal)
             show(math.asinh(x), math.acosh(x), math.atanh(x), math.log(x), math.log(x, 10), math.log(x, 2))
         show(g(math.exp(x)), g(math.sinh(x)), g(math.cosh(x)), g(math.tanh(x)), g(math.gamma(x)))
@@ -31,7 +34,7 @@ def main():
             show(math.floor(x), math.ceil(x), type(math.floor(x)), type(math.ceil(x)))
     for x in [0, 0.0, 1.5, -2, -2.5, 2.5, 1e-310, 7.25, inf, -inf, nan]:
         for y in [0, 0.0, -0.0, 1, -1, 0.5, 2, 3.5, -3.5, 1e-310, 1e300, inf, -inf, nan]:
-            show(x, y, math.copysign(x, y), math.mod(x, y), math.remainder(x, y), math.atan2(x, y), math.hypot(x, y), g(math.pow(x, y)))
+            show(x, y, math.copysign(x, y), math.mod(x, y), math.remainder(x, y), g(math.atan2(x, y)), g(math.hypot(x, y)), g(math.pow(x, y)))
 
     # pow's exact cases (repeated squaring)
     show(math.pow(2, 10), math.pow(2, -10), math.pow(-2, 3), math.pow(-2, -3), math.pow(1.5, 20), math.pow(10, 300), math.pow(10, 400), math.pow(10, -400), math.pow(-8, 1.0 / 3))

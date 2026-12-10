@@ -52,7 +52,7 @@ for src in tests/types/*.star; do
   own=""
   [ -f "tests/types/$name.start" ] && own="--start=tests/types/$name.start"
   s1=0; interpreted $own $starts "$src" > "out/types_$name.interp" || s1=1
-  s2=0; node host/typecheck.mjs --print $ds $dforms "$src" > "out/types_$name.wasm" 2>&1 || s2=$?
+  s2=0; node host/typecheck.mjs --print $ds $dforms "$src" > "out/types_$name.compiled" 2>&1 || s2=$?
   if [ -f "tests/types/$name.err" ] || { [ $update = 1 ] && [ $s1 = 1 ]; }; then
     want="tests/types/$name.err"; ws=1
   else
@@ -64,9 +64,9 @@ for src in tests/types/*.star; do
     diff "$want" "out/types_$name.interp" | head -20 | sed 's/^/    /'
     fail=1; continue
   fi
-  if [ $s2 != $ws ] || ! cmp -s "$want" "out/types_$name.wasm"; then
+  if [ $s2 != $ws ] || ! cmp -s "$want" "out/types_$name.compiled"; then
     echo "types/$name: MISMATCH (compiled checker, status $s2; expected vs got)"
-    diff "$want" "out/types_$name.wasm" | head -20 | sed 's/^/    /'
+    diff "$want" "out/types_$name.compiled" | head -20 | sed 's/^/    /'
     fail=1; continue
   fi
   if [ $ws = 1 ]; then

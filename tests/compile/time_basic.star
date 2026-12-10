@@ -20,7 +20,9 @@ def main():
     m = time.minute
     show(h + m, h - m, m - h, h * 3, 3 * h, h * -2, h / m, m / h, h / 7, h / -7, h / 2.5, h / -0.3, h // m, m // h, (time.second - h) // m, (m - h) // (m * 7), h // (m * -7))
     show(h < m, h > m, h <= h, h >= m, m < h, sorted([h, m, time.second, m - h]), max(h, m), min(h, m), {h: 1, m: 2}[time.minute * 60], h in {h: 1}, [h] == [m * 60])
-    show(time.hour * (1 << 62), time.hour * (1 << 40) + time.hour * (1 << 40), time.nanosecond * ((1 << 63) - 1) + time.nanosecond, time.second / 1e-30, time.second / float("inf"))
+    # (Not time.second / 1e-30: Go converts a float out of int64 range to
+    # -1 << 63 on amd64, which lib/time.star follows, but to (1 << 63) - 1 on arm64.)
+    show(time.hour * (1 << 62), time.hour * (1 << 40) + time.hour * (1 << 40), time.nanosecond * ((1 << 63) - 1) + time.nanosecond, time.second / 1e-9, time.second / float("inf"))
 
     # times: fields
     ts = [
