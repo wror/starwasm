@@ -43,4 +43,4 @@ show(poke, item)
 everyone : [i for i in item]
 print("everyone", [i.v.shared["b"][-1] for i in everyone], poke)
 
-# option:nocheck (it has type errors: this tests what the program does at run time)
+# option:unchecked (it has type errors: this tests what the run time does with it)

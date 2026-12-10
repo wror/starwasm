@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { MessageChannel, Worker } from "node:worker_threads";
 import { loadModule } from "../../host/wasmhost.mjs";
 import { defaultCompiler } from "../../host/wasmcache.mjs";
+import { checker } from "../../host/check.mjs";
 import { runApart, Session } from "../../host/repl_core.mjs";
 
 const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
@@ -70,6 +71,7 @@ function newSession(live) {
     sessionPath: "snapshot_session.star",
     wasmPath: "snapshot_session.wasm",
     dialectFlags: ["--contagiousnone"],
+    checker, // (a session with reactive variables is always type checked)
     readFile: (p) => files.get(p) ?? readFileSync(p),
     writeFile: (p, data) => files.set(p, data),
     out: (t) => (s.shown += t),

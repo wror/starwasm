@@ -14,11 +14,19 @@
 //                   compile with this compiler (e.g. out/stage2.wasm);
 //                   default: compiler/main.star, itself compiled when needed
 //   --compile       only compile (if needed), don't run: as python -m py_compile
-//   --nocheck       don't type-check it: a program with reactive variables
-//                   is checked first (typecheck/, as host/typecheck.mjs
-//                   does: a reactive variable's value must be data), and
-//                   not run if it has type errors (exit status 1); a check
-//                   that passed is cached (check.mjs)
+//   --forms=DIR     type-check it with the forms of DIR's templates (as
+//                   bin/starserve serves it: host/typecheck.mjs's --forms)
+//
+// A .star program with reactive variables is type checked first
+// (typecheck/, as host/typecheck.mjs does), and not run if it has type
+// errors (exit status 1); a check that passed is cached (check.mjs).
+// There is no way around it (as there is none around contagious None):
+// the run time relies on what the checker proves (a reactive variable's
+// value is data, no function in it; observers don't mutate reactive
+// values) and doesn't check it again. (A .wasm file is run as it is: one
+// compiled from a program with type errors, by `--compile` or the
+// compiler itself, is unchecked, and what it does then is the run time's
+// backstops: freezing, the snapshot's own check.)
 //   --journal=FILE  (also for .wasm files) a program with reactive variables
 //                   appends each line of standard input to FILE before
 //                   applying it, and on start replays FILE's lines first,
@@ -378,7 +386,7 @@ function takeSnapshot(module, path, progArgs, n) {
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
-                         [--contagiousnone | --nocontagiousnone] [--compiler=FILE.wasm] [--compile] [--nocheck] <file.star> [export [args...]] [-- program args...]
+                         [--contagiousnone | --nocontagiousnone] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.star> [export [args...]] [-- program args...]
 `;
 
 function main() {
@@ -389,7 +397,7 @@ function main() {
   const flags = []; // the compiler's options
   let compiler = null;
   let compileOnly = false;
-  let check = true;
+  let forms = null;
   let journal = null;
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
@@ -399,7 +407,7 @@ function main() {
     }
     else if (a.startsWith("--compiler=")) compiler = a.slice("--compiler=".length);
     else if (a === "--compile") compileOnly = true;
-    else if (a === "--nocheck") check = false;
+    else if (a.startsWith("--forms=") && a.length > "--forms=".length) forms = a.slice("--forms=".length);
     else if (a.startsWith("--journal=") && a.length > "--journal=".length) journal = a.slice("--journal=".length);
     else {
       writeSync(2, `run.mjs: unknown option ${a}\n${USAGE}`);
@@ -408,7 +416,7 @@ function main() {
   }
   const [file, exportName = "main", ...rawArgs] = before.slice(i);
   const star = file?.endsWith(".star");
-  if (!file || (!star && (flags.length || compiler || compileOnly || !check))) {
+  if (!file || (!star && (flags.length || compiler || compileOnly || forms != null))) {
     writeSync(2, file ? `run.mjs: options are for .star files\n${USAGE}` : USAGE);
     return 2;
   }
@@ -416,11 +424,11 @@ function main() {
   try {
     bytes = star ? compileStar(file, flags, compiler && readFileSync(compiler)) : readFileSync(file);
     if (compileOnly) return 0;
-    if (star && check) {
-      const res = checkProgram(file, bytes, flags);
+    if (star) {
+      const res = checkProgram(file, bytes, flags, forms);
       if (res) {
         writeSync(2, res.text);
-        writeSync(2, res.status === 1 ? "run.mjs: not run: it has type errors (--nocheck runs it anyway)\n" : "run.mjs: the type checker failed\n");
+        writeSync(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");
         return res.status;
       }
     }

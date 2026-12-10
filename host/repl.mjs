@@ -8,7 +8,9 @@
 //
 // --check (the default): each input is type checked before it runs, and
 // one with type errors is reported and not run (as after `.check on`);
-// --nocheck: inputs are not checked until `.check on`.
+// --nocheck: inputs are not checked until `.check on`, but for those of a
+// session with reactive variables, which always are (as host/run.mjs
+// checks a program with reactive variables).
 // --contagiousnone (the default) and --nocontagiousnone: the "contagious
 // None" extension (EXTENSIONS.md), on or off in the whole session (off,
 // the session can't have reactive variables).

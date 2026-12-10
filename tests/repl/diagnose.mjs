@@ -72,6 +72,9 @@ assert.deepEqual(await marks("\treturn area(y)"), [[1, "x.upper() + 1", "cannot 
 // short, it is marked (the program reads the other); complete, it has no
 // marks, so the page clears the one on its first line
 await session.feed("");
+// (a session with reactive variables is type checked as a whole: without
+// bad's type error)
+await session.feed(".reset");
 for (const l of ["a replace on replace_request, execution_report:", "\tclordid: replace_request.clordid",
   "\tquantity: replace_request.quantity", "\tacked: (replace.clordid == execution_report.clordid) ?? False", "",
   "an order on new, replace, execution:", "\tquantity: replace.quantity if (replace.acked ?? False) else new.quantity",
@@ -84,6 +87,7 @@ assert.deepEqual(await marks("\tquantity:120"), []);
 await session.feed("\tquantity:120");
 assert.deepEqual(await marks(""), []);
 await session.feed("");
-// nothing was run or added to the session (but bad, the relations and the update)
-assert.equal(session.history.length, 6);
+// nothing was run or added to the session (but, after the reset, the
+// relations and the update)
+assert.equal(session.history.length, 3);
 console.log("ok");

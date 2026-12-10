@@ -1,1 +1,0 @@
-tests/extensions/reactive_function_start.star:8: startup failed: ops["a"][1].f would hold a function, which a reactive variable's value can't (it has no literal form, to be kept in snapshots)

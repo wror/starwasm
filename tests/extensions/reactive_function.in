@@ -1,7 +1,0 @@
-pick : "double"
-pick : "len"
-req : struct(k = "x")
-req : struct(k = "halve")
-pick : "upper"
-n : 5
-pick : "none"

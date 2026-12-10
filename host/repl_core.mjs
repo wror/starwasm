@@ -1169,6 +1169,16 @@ export class Session {
     this.out(`snapshot: ${entry.lines} update${entry.lines === 1 ? "" : "s"} replaced by the state after ${entry.lines === 1 ? "it" : "them"}\n`);
   }
 
+  // Is an input src after `history` type checked? With .check on; and
+  // always in a session with reactive variables, or for an input that
+  // defines one: the run time relies on what the checker proves (a
+  // reactive variable's value is data; observers don't mutate reactive
+  // values), as host/run.mjs's does, and there is no way around it.
+  // (Updates, `x : value`, are literals: the program checks them.)
+  checksAll(history, src = "") {
+    return this.checking || reactiveNames(history).size > 0 || reactiveDefs(src).length > 0;
+  }
+
   /** Run one complete input (src: its lines joined by "\n"). */
   submit(src) {
     return this.exclusive(() => this.submitNow(src));
@@ -1205,8 +1215,9 @@ export class Session {
     }
     const candidates = this.candidates(src, num, history, asUpdate);
 
-    if (this.checking && !candidates[0].update) {
-      // .check on: an input with type errors is not run
+    if (this.checksAll(history, src) && !candidates[0].update) {
+      // .check on (or reactive variables): an input with type errors is
+      // not run
       const t = await this.typecheck(history, [], checkedCode(src, num));
       if (!t.ok) return this.err(t.error);
     }
@@ -1394,8 +1405,9 @@ export class Session {
     } else if (/^\.check(\s|$)/.test(cmd)) {
       const arg = cmd.slice(6).trim();
       if (arg === "on" || arg === "off") this.checking = arg === "on";
+      const always = !this.checking && this.checksAll(this.history);
       this.out(arg === "on" || arg === "off" || arg === ""
-        ? `type checking of inputs is ${this.checking ? "on" : "off"}\n` : "usage: .check on|off\n");
+        ? `type checking of inputs is ${this.checking || always ? "on" : "off"}${always ? " (always, with reactive variables)" : ""}\n` : "usage: .check on|off\n");
     } else if (cmd === ".history") {
       for (const c of this.history) {
         if (c.snapshot) this.out(`# <input ${c.num}> ${snapshotNote(c).slice(2)}\n`);

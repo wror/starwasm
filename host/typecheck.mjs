@@ -23,10 +23,9 @@
 // program; see wasmcache.mjs). All this file adds is what Starlark can't
 // do: a missing .start file reads as an empty one, and the checker's
 // final fail() becomes the exit status.
-import { existsSync, readdirSync, statSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, writeSync } from "node:fs";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
-import { checker, runChecker } from "./check.mjs";
+import { checker, formOptions, runChecker } from "./check.mjs";
 import { CompileError } from "./wasmcache.mjs";
 
 // Write all of data to fd: a pipe that is full makes writeSync fail with
@@ -57,11 +56,7 @@ function main() {
   try {
     options = options.flatMap((a) => {
       if (!a.startsWith("--forms=")) return [a];
-      const dir = a.slice("--forms=".length);
-      return readdirSync(dir)
-        .filter((n) => n.endsWith(".html") && statSync(join(dir, n)).isFile())
-        .sort()
-        .map((n) => `--form=${join(dir, n)}`);
+      return formOptions(a.slice("--forms=".length));
     });
   } catch (e) {
     write(2, `typecheck.mjs: ${e.message}\n`);

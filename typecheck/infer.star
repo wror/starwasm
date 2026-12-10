@@ -1420,6 +1420,12 @@ def _infer_on_relation(st, fc, s, b):
         b2 = _find(fc["scope"], tr["id"])
         if b2["kind"] == "var":
             lone[tr["id"]] = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
+        elif b2["kind"] == "relation" and tr["id"] != s["name"]:
+            # (a relation that triggers it reads as its member that fired:
+            # None in a member it didn't make or remake)
+            lt = resolve(lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]}))
+            if lt["k"] == "con" and lt["name"] == "list":
+                lone[tr["id"]] = lt["args"][0]
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     items = [field(lit("id"), _id_type(st, fc, s, at), at)]
     for c in s.get("match", []):

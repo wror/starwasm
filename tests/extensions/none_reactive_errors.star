@@ -37,7 +37,7 @@ entry : table[key] + 1
 pair : pick(items, n - 4)
 ok : checked(n)
 both : half + entry
-count : size(lists.get(key))
+count : size(lists.get(key) ?? 7)
 safe : half ?? -1
 a row:                        # one member, while n > 0
     id: 1
@@ -63,5 +63,3 @@ errors("pair", pairError)
 errors("count", countError)
 errors("n", nError)
 errors("items", itemsError)
-
-# option:nocheck (it has type errors: this tests what the program does at run time)

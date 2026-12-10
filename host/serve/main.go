@@ -29,11 +29,6 @@
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
 //	                   take (default 30s)
 //	--addr=none        serve no HTTP (gRPC only)
-//	--nocheck          don't type-check the program first: it is checked
-//	                   (node host/typecheck.mjs, with the templates' forms
-//	                   and the descriptor set), and not served if it has
-//	                   type errors, as host/run.mjs does (it runs the
-//	                   program starserve derives from it with --nocheck)
 //	--globalreassign, --recursion, --contagiousnone, --nocontagiousnone
 //	                   the compiler's
 package main
@@ -204,8 +199,7 @@ func main() {
 	descriptorSet, grpcAddr := "", ""
 	targets := map[string]string{}
 	timeout := 30 * time.Second
-	check := true
-	run := []starlark.Value{starlark.String("--nocheck")}
+	run := []starlark.Value{}
 	args := os.Args[1:]
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		a := args[0]
@@ -237,8 +231,6 @@ func main() {
 				os.Exit(2)
 			}
 			timeout = d
-		case a == "--nocheck":
-			check = false
 		case strings.HasPrefix(a, "--journal="), a == "--globalreassign", a == "--recursion",
 			a == "--contagiousnone", a == "--nocontagiousnone":
 			run = append(run, starlark.String(a))
@@ -248,7 +240,7 @@ func main() {
 		}
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: starserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--nocheck] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [compiler options] <program.star>")
+		fmt.Fprintln(os.Stderr, "usage: starserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [compiler options] <program.star>")
 		os.Exit(2)
 	}
 	program := args[0]
@@ -263,9 +255,14 @@ func main() {
 		}
 		root = filepath.Dir(filepath.Dir(exe))
 	}
-	if check {
-		// the types (EXTENSIONS.md, "Static types"): of the program as
-		// written (the one run is derived from it: serve.star's start)
+	// The program is type checked first (node host/typecheck.mjs, with
+	// the templates' forms and the descriptor set), and not served if it
+	// has type errors; there is no way around it, as in host/run.mjs.
+	// This checks it as written, for the errors to name it; run.mjs then
+	// checks the program derived from it (serve.star's start), which it
+	// runs, with the same forms (cached: a second check is quick).
+	run = append(run, starlark.String("--forms="+templates))
+	{
 		argv := []string{filepath.Join(root, "host", "typecheck.mjs"), "--print", "--forms=" + templates}
 		if descriptorSet != "" {
 			argv = append(argv, "--descriptor_set="+descriptorSet)
@@ -277,7 +274,7 @@ func main() {
 				fmt.Fprintln(os.Stderr, "starserve: type check:", err)
 				os.Exit(1)
 			}
-			fmt.Fprintln(os.Stderr, "starserve: not serving: the program has type errors (--nocheck serves it anyway)")
+			fmt.Fprintln(os.Stderr, "starserve: not serving: the program has type errors")
 			os.Exit(1)
 		}
 	}

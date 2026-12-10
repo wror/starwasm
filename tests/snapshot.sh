@@ -21,9 +21,13 @@ state() { tail -n +2 "$1.snapshot"; } # (the first line says which segments it h
 
 check() { # check <program> <input> <restart after line N>
   src=$1 in=$2 n=$3 name=$(basename "$1" .star)
-  flags="$(grep -q '^# option:nocontagiousnone' "$src" && printf -- ' --nocontagiousnone')$(grep -q '^# option:nocheck' "$src" && printf -- ' --nocheck')"
+  flags="$(grep -q '^# option:nocontagiousnone' "$src" && printf -- ' --nocontagiousnone')"
   rm -f $d/$name.*
-  run() { node host/run.mjs $RUNFLAGS $flags --journal=$d/$name.$1 "$src"; }
+  prog=$src popts="$RUNFLAGS $flags"
+  if grep -q '^# option:unchecked' "$src"; then # (tests/extensions.sh)
+    node host/run.mjs --compile $RUNFLAGS $flags "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $flags) popts=""
+  fi
+  run() { node host/run.mjs $popts --journal=$d/$name.$1 "$prog"; }
   # 1
   (cat "$in"; echo .snapshot) | run all > $d/$name.all.out 2> $d/$name.all.err
   # 2
@@ -43,7 +47,7 @@ check() { # check <program> <input> <restart after line N>
   done
   # what 3's restart printed: the startup's output, then what the lines
   # after the restart print in 1
-  node host/run.mjs $RUNFLAGS $flags "$src" < /dev/null > $d/$name.start.out 2> $d/$name.start.err
+  node host/run.mjs $popts "$prog" < /dev/null > $d/$name.start.out 2> $d/$name.start.err
   for o in out err; do
     { cat $d/$name.start.$o; tail -c +$(($(wc -c < $d/$name.part.$o) + 1)) $d/$name.all.$o; } |
       cmp -s - $d/$name.snap.$o || bad "$name: the restart from the snapshot printed something else on std$o"

@@ -1,0 +1,9 @@
+# Types inferred from observer.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in observer.start instead.
+
+log: list[int]
+n: int
+table: list[int]
+def fill[T](xs: list[T], v: T) -> list[T]
+logError: list[struct[id: int, log_id: int | None, trigger: str, field: str, value: None]]
+nError: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]

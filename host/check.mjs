@@ -12,8 +12,8 @@
 // with its mtime and size. A program without reactive variables passes
 // (the checker's --reactive_only), and that is remembered too.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadModule, runModule } from "./wasmhost.mjs";
 import { cachePath, compileStar, readHeader } from "./wasmcache.mjs";
@@ -64,6 +64,18 @@ export function runChecker(file, options) {
   return { status: 3, out: "", text: text + err };
 }
 
+/**
+ * The checker's options for --forms=DIR (bin/starserve's templates):
+ * --form=FILE for each .html file of DIR, sorted. Throws if DIR can't be
+ * read.
+ */
+export function formOptions(dir) {
+  return readdirSync(dir)
+    .filter((n) => n.endsWith(".html") && statSync(join(dir, n)).isFile())
+    .sort()
+    .map((n) => `--form=${join(dir, n)}`);
+}
+
 function stamp(path) {
   try {
     const st = statSync(path);
@@ -76,15 +88,18 @@ function stamp(path) {
 /**
  * run.mjs's check of program file, compiled with the compiler options
  * flags to bytes (its cached Wasm, whose header lists the files the
- * compiler read): null if it passes (or has no reactive variables), else
- * {status, text} as runChecker's.
+ * compiler read), and checked with the forms of the templates in
+ * directory forms (if not null: as bin/starserve serves it): null if it
+ * passes (or has no reactive variables), else {status, text} as
+ * runChecker's.
  */
-export function checkProgram(file, bytes, flags) {
-  const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--contagiousnone" || f === "--nocontagiousnone")];
+export function checkProgram(file, bytes, flags, forms = null) {
+  const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--contagiousnone" || f === "--nocontagiousnone"),
+    ...(forms == null ? [] : formOptions(forms))];
   const header = readHeader(Buffer.from(bytes));
   const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");
   const want = () => {
-    const read = (header?.deps ?? []).map(([p]) => p);
+    const read = [...(header?.deps ?? []).map(([p]) => p), ...options.filter((o) => o.startsWith("--form=")).map((o) => o.slice("--form=".length))];
     const starts = read.filter((p) => p.endsWith(".star")).map((p) => p.slice(0, -".star".length) + ".start");
     return {
       checker: createHash("sha256").update(checkerBytes ?? compileStar(CHECKER, ["--recursion"])).digest("hex").slice(0, 16),

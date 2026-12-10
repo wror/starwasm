@@ -40,4 +40,4 @@ m5 : bump() if x == 5 else 0
 print("z is", z, "fresh", [x] + [y])
 
 
-# option:nocheck (it has type errors: this tests what the program does at run time)
+# option:unchecked (it has type errors: this tests what the run time does with it)

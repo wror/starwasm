@@ -10,9 +10,10 @@
 # exit with status N (a startup that fails: 1).
 # A test with a line "# option:globalreassign", "# option:globalredefine", "# option:recursion",
 # "# option:contagiousnone" or "# option:nocontagiousnone" is
-# compiled with that option. One with a line "# option:nocheck" is run
-# with --nocheck: it has type errors (host/run.mjs checks a program with
-# reactive variables first), and tests what they do at run time. A test with a line "# skip:globalreassign" is
+# compiled with that option. One with a line "# option:unchecked" has
+# type errors (host/run.mjs checks a program with reactive variables
+# first, and doesn't run one with errors): it tests what the run time
+# does with such a program, and its compiled Wasm is run (tests/wasm_of.mjs). A test with a line "# skip:globalreassign" is
 # skipped when RUNFLAGS has --globalreassign (it tests what that allows). Each is compiled (if needed) and run by
 # node host/run.mjs, with the options RUNFLAGS as in tests/compile.sh.
 cd "$(dirname "$0")/.."
@@ -23,7 +24,9 @@ for src in tests/extensions/*.star; do
   name=$(basename "$src" .star)
   case " $RUNFLAGS " in *" --globalreassign "*) grep -q '^# skip:globalreassign' "$src" && continue;; esac
   want=$(head -1 "$src" | sed -n 's/^# error: //p')
-  opts="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')$(grep -q '^# option:contagiousnone' "$src" && printf ' --contagiousnone')$(grep -q '^# option:nocontagiousnone' "$src" && printf ' --nocontagiousnone')$(grep -q '^# option:nocheck' "$src" && printf ' --nocheck')"
+  opts="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')$(grep -q '^# option:contagiousnone' "$src" && printf ' --contagiousnone')$(grep -q '^# option:nocontagiousnone' "$src" && printf ' --nocontagiousnone')"
+  prog=$src
+  grep -q '^# option:unchecked' "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $opts)
   if [ -n "$want" ]; then
     if node host/run.mjs --compile $RUNFLAGS $opts "$src" 2> "out/ext_$name.cerr"; then
       echo "extensions/$name: compiled, but expected error: $want"; fail=1
@@ -41,7 +44,8 @@ for src in tests/extensions/*.star; do
   [ -f "tests/extensions/$name.in" ] && input="tests/extensions/$name.in"
   # a test with a line "# status: N" must exit with status N (else 0)
   wantst=$(sed -n 's/^# status: //p' "$src" | head -1)
-  st=0; node host/run.mjs $RUNFLAGS $opts "$src" < "$input" > "out/ext_$name.got" 2> "out/ext_$name.goterr" || st=$?
+  [ "$prog" = "$src" ] && popts="$RUNFLAGS $opts" || popts=""
+  st=0; node host/run.mjs $popts "$prog" < "$input" > "out/ext_$name.got" 2> "out/ext_$name.goterr" || st=$?
   if [ "$st" != "${wantst:-0}" ]; then
     echo "extensions/$name: FAILED (exit status $st)"; sed 's/^/    /' "out/ext_$name.goterr"; fail=1; continue
   fi
