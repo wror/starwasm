@@ -5,7 +5,7 @@
 <form method="post" action="/order">
   <label>Customer <input name="customer" value="ann"></label>
   <label>SKU <input name="sku" value="apple"></label>
-  <label>Qty <input name="qty" value="1"></label>
+  <label>Qty <input name="qty" type="number" min="1" value="1" required></label>
   <button>Place</button>
 </form>
 <h2>Placed</h2>

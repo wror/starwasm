@@ -7,13 +7,11 @@
 # reactive variable. A request without an id is a new one; one with an id
 # replaces that request, and so updates that order.
 
-# What a form sends: the values here give the fields' types (and are what a
-# field the form leaves out gets). `time` is filled in by the server.
-an order_request:
-    symbol: "ZVZZT"
-    qty: 1
-    price: 1.0
-    time: ""
+# order_request is defined by the forms that post to it (new.html and
+# edit.html): it is an implicit relation, whose fields and their types
+# are the forms' (symbol: str, qty: int, price: float), and `time`, which
+# the server fills in. `node host/typecheck.mjs --forms=examples/order
+# examples/order/order.star` checks the program with those types.
 
 an order:
     clordid: str(order_request.id)

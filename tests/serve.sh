@@ -3,7 +3,8 @@
 # examples/order/order.star, sends it the requests below with curl, and
 # compares the responses (status line, Location, body) with
 # tests/serve/order.out. Then restarts it on the same journal, and checks
-# that the orders are back.
+# that the orders are back. Then the same for tests/serve/forms/forms.star,
+# whose input is typed by its form (tests/serve/forms.out).
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "serve: skipped (no curl)"; exit 0
@@ -14,8 +15,9 @@ u=http://localhost:$port
 journal=out/serve_order.journal
 rm -f "$journal"
 pid=
+program=examples/order/order.star
 start() {
-  bin/starserve --addr=localhost:$port --now=2026-11-13T12:00:00Z --journal="$journal" examples/order/order.star > out/serve.log 2>&1 &
+  bin/starserve --addr=localhost:$port --now=2026-11-13T12:00:00Z --journal="$journal" $program > out/serve.log 2>&1 &
   pid=$!
   for _ in $(seq 100); do
     curl -s -o /dev/null $u/ && return 0
@@ -62,5 +64,27 @@ if cmp -s tests/serve/order.out out/serve_order.got; then
 else
   echo "serve: MISMATCH (expected vs got)"
   diff tests/serve/order.out out/serve_order.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
+# a form's types: an int, a float that may be left empty (None), a checkbox
+program=tests/serve/forms/forms.star
+journal=out/serve_forms.journal
+rm -f "$journal"
+start
+{
+  req -e $u/ -d 'name=a&qty=2&price=' $u/item
+  req -e $u/ -d 'name=b&qty=3&price=2.5&gift=on' $u/item
+  req -e $u/ -d 'name=c&qty=1.5&price=' $u/item
+  req -e $u/ -d 'name=c&qty=4&price=x' $u/item
+  req -e $u/ -d 'id=2&name=b&qty=3&price=' $u/item
+  req $u/
+} > out/serve_forms.got
+stop
+if cmp -s tests/serve/forms.out out/serve_forms.got; then
+  echo "serve forms: ok ($(grep -c '^== ' out/serve_forms.got) requests)"
+else
+  echo "serve forms: MISMATCH (expected vs got)"
+  diff tests/serve/forms.out out/serve_forms.got | head -30 | sed 's/^/    /'
   exit 1
 fi

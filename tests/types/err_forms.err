@@ -1,0 +1,22 @@
+tests/types/err_forms.star:7:24: error: struct has no field 'note'; it has 'id', 'symbol', 'qty', 'time'
+    7 |     note: order_request.note
+      |                        ^
+tests/types/err_forms/new.html:1:1: note: the struct is struct[id: int, symbol: str, qty: float, time: str] (what the form posting to /order_request gives it)
+    1 | <form method="post" action="/order_request">
+      | ^
+tests/types/err_forms/new.html:7:5: error: form field qty is an int here, but a float in the form of tests/types/err_forms/new.html:3 (both post to /order_request)
+    7 |     <input name="qty" type="number" required>
+      |     ^
+tests/types/err_forms/new.html:10:5: error: what form field qty sends to fill.qty: expected int, got float
+   10 |     <input name="qty" type="number" step="0.5" required>
+      |     ^
+tests/types/err_forms.star:10:10: note: int is expected because of this (the value in the definition of 'fill')
+   10 |     qty: 1
+      |          ^
+tests/types/err_forms/new.html:11:5: error: what form field side sends to fill.side: expected str, got bool
+   11 |     <input name="side" type="checkbox">
+      |     ^
+tests/types/err_forms.star:11:11: note: str is expected because of this (the value in the definition of 'fill')
+   11 |     side: "buy"
+      |           ^
+4 type errors in tests/types/err_forms.star

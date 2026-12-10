@@ -1,7 +1,7 @@
 # Tests of template.star. Run with any Starlark interpreter that resolves
 # load() relative to this file, e.g. bin/starhost template/template_test.star
 
-load("template.star", "render", "render_string")
+load("template.star", "form_types", "render", "render_string")
 
 FILES = {
     "dog.html": "the dog barked\n",
@@ -97,6 +97,39 @@ def test_html_alternatives():
     t("else own lines", src, {"animal": "mouse"}, "a\nthe mouse ran\nb\n")
     t("else own lines unset", src, {}, "a\n<div>\n  none\n</div>\nb\n")
 
+def test_forms():
+    def types(*files):
+        targets, errors = form_types([("f%d.html" % i, src) for i, src in enumerate(files)])
+        return {k: v["fields"] for k, v in targets.items()}, [m for _, _, m in errors]
+    new = """<form method="post" action="/order_request">
+    <input name="symbol" required>
+    <input name="qty" type="number" min="1" step="1" required>
+    <input name="price" type="number" min="0" step="any">
+    <button>Create</button>
+</form>"""
+    want = [("symbol", "str", False), ("qty", "int", False), ("price", "float", True)]
+    eq("the order form", types(new), ({"order_request": want}, []))
+    eq("number defaults", types("<form method=POST action=/x><input name=a type=number required><input name=b type=number step=0.5 required><input name=c type=number min=0.5 required><input name=d type=range step=0.1><input name=e type=number step=2.0></form>"),
+       ({"x": [("a", "int", False), ("b", "float", False), ("c", "float", False), ("d", "float", False), ("e", "int", True)]}, []))
+    eq("other inputs", types("""<form method="post" action="/x">
+  <!-- <input name="commented"> -->
+  <input type="hidden" name="id" value="$x.id"><input type="hidden" name="x.version" value="1">
+  <input type="checkbox" name="ok"><input type="radio" name="side" value="b"><input type="radio" name="side" value="s">
+  <input type="radio" name="color" value="r" required><input type="radio" name="color" value="g">
+  <select name="s"><option>a</select><textarea name="t"></textarea><input name="off" disabled>
+  <input type="submit" name="go"><input type="file" name="up"><input type="email" name="mail">
+</form>
+<form action="/y"><input name="gets"></form>
+<form method="post" action="/z?q=1"><input name="query"></form>
+<input name="outside">"""),
+       ({"x": [("ok", "bool", False), ("side", "str", True), ("color", "str", False), ("s", "str", False), ("t", "str", False), ("mail", "str", False)]}, []))
+    edit = """<form method="post" action="/order_request"><input type="hidden" name="id"><input name="qty" type="number"><input name="note"></form>"""
+    eq("several forms", types(new, edit), ({"order_request": [("symbol", "str", False), ("qty", "int", True), ("price", "float", True), ("note", "str", True)]}, []))
+    eq("disagreeing forms", types(new, "<form method=post action=/order_request><input name=qty type=number step=any></form>")[1],
+       ["form field qty is a float here, but an int in the form of f0.html:3 (both post to /order_request)"])
+    eq("in one form", types("<form method=post action=/x><input name=a><input name=a type=checkbox></form>")[1],
+       ["form field a is a bool here, but a str at line 1 of the same form"])
+
 def test_all():
     test_vars()
     test_escape()
@@ -104,6 +137,7 @@ def test_all():
     test_line_alternatives()
     test_html()
     test_html_alternatives()
+    test_forms()
     print("template: ok")
 
 test_all()

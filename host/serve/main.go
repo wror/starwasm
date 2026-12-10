@@ -161,6 +161,23 @@ func isFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs
 	return starlark.Bool(err == nil && fi.Mode().IsRegular()), nil
 }
 
+// listDir(path): the names of the entries of directory path, sorted.
+func listDir(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var path string
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &path); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	var names []starlark.Value
+	for _, e := range entries {
+		names = append(names, starlark.String(e.Name()))
+	}
+	return starlark.NewList(names), nil
+}
+
 func writeFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var path, data string
 	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &path, &data); err != nil {
@@ -253,6 +270,7 @@ func main() {
 		"read_file":  starlark.NewBuiltin("read_file", readFile),
 		"write_file": starlark.NewBuiltin("write_file", writeFile),
 		"is_file":    starlark.NewBuiltin("is_file", isFile),
+		"list_dir":   starlark.NewBuiltin("list_dir", listDir),
 		"spawn":      starlark.NewBuiltin("spawn", prog.spawn),
 		"send":       starlark.NewBuiltin("send", prog.send),
 		"recv":       starlark.NewBuiltin("recv", prog.recv),

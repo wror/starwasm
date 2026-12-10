@@ -33,6 +33,7 @@
 # The checker is plain Starlark: it runs in starlark-go (bin/starhost) and
 # compiled by starwasm (node host/run.mjs --recursion typecheck/main.star -- ...).
 
+load("../template/template.star", "form_types")
 load("builtins.star", "load_builtins")
 load("infer.star", "check_module", "new_scope")
 load("proto.star", "REPEATED", "TYPE", "decode_pool", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
@@ -225,7 +226,7 @@ def names(st, mod):
             out.append(n)
     return out
 
-def check(path, starts, all_starts, repl = False, contagious = None, pool = None):
+def check(path, starts, all_starts, repl = False, contagious = None, pool = None, forms = []):
     """Check the program at path. Returns (st, module record). contagious:
     check for contagious None (EXTENSIONS.md, "Fallible operations"):
     True, False, or None for the default, on if the program defines
@@ -233,18 +234,22 @@ def check(path, starts, all_starts, repl = False, contagious = None, pool = None
     With contagious None, a variable found to be assigned a value that may
     be None only after its type was decided otherwise (infer.star,
     assign_target) makes the module be checked again, with it optional
-    from the start."""
+    from the start.
+    forms: the HTML templates whose forms post to the program's reactive
+    variables (bin/starserve's), as file names: they type those variables
+    (infer.star, _form_inputs)."""
     widen = {}
     for _ in range(8):
-        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool)
+        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms)
         if len(st["widen"]) == len(widen):
             break
         widen = st["widen"]
     return st, mod
 
-def _check(path, starts, all_starts, repl, contagious, widen, pool):
+def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = []):
     st = {
         "pb": pool,
+        "forms": None,
         "widen": dict(widen),
         "repl": repl,
         "contagious": contagious,
@@ -267,6 +272,13 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool):
     for name, (kind, t) in load_builtins(st).items():
         builtins["vars"][name] = {"kind": "builtin" if kind == "def" else "var", "type": t, "name": name, "pos": (0, 0)}
     st["builtins"] = builtins
+    if forms:
+        files = [(f, read_file(f)) for f in forms]
+        for f, src in files:
+            st["sources"][f] = src
+        st["forms"], errors = form_types(files)
+        for file, pos, msg in errors:
+            st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": []})
     return st, check_module(st, path)
 
 def main():
@@ -281,6 +293,7 @@ def main():
     all_starts = False
     contagious = None
     pool = None
+    forms = []
     files = []
     for a in argv:
         if a == "--print":
@@ -303,6 +316,8 @@ def main():
             listing = True
         elif a.startswith("--descriptor_set="):
             pool = decode_pool(read_file(a[len("--descriptor_set="):]))
+        elif a.startswith("--form="):
+            forms.append(a[len("--form="):])
         elif a == "--contagiousnone" or a == "--nocontagiousnone":
             contagious = a == "--contagiousnone"
         elif a.startswith("--"):
@@ -310,9 +325,9 @@ def main():
         else:
             files.append(a)
     if len(files) != 1:
-        fail("usage: typecheck/main.star [--print] [--start=FILE]... [--descriptor_set=FILE] <program.star>")
+        fail("usage: typecheck/main.star [--print] [--start=FILE]... [--descriptor_set=FILE] [--form=FILE]... <program.star>")
     path = files[0]
-    st, mod = check(path, starts, all_starts, repl, contagious, pool)
+    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms)
     if attrs != None or params != None or probe != None or listing:
         # for completion: answered whatever type errors there are
         if params != None or probe == "--params-probe":
