@@ -33,10 +33,10 @@
 #    and calls through values run in a Wasm `try` (_protect) that turns a
 #    failure whose message mentions NoneType into a None.
 #
-#    While a reactive program is updated (rt_none_try, used by the reactive
-#    runtime), the same `try`s catch every error, and the error becomes a
-#    None whose trace starts with ("error", message, file, line, col): after its
-#    first run, such a program doesn't stop on an error.
+#    In a reactive program, on startup and while it is updated (catch_all:
+#    _catch_all and rt_none_try, used by the reactive runtime), the same
+#    `try`s catch every error, and the error becomes a None whose trace
+#    starts with ("error", message, file, line, col).
 #
 # 2. Provenance. A None is a $NoneType struct {via, prev} (lib/runtime.star):
 #    `via` is an entry (kind, id, file, line, col), a tuple (col from 1; 0
@@ -119,10 +119,7 @@ NONET = ref("NoneType", True)
 #                             just store is None): that None; else False
 #   _none_try(f)              f(), with every error caught: a None whose
 #                             trace starts with the error
-#   _none_errors()            how many errors were caught so far while every
-#                             error is (during updates)
 INTRINSICS = {
-    "_none_errors": ("rt_none_errors", 0, 0),
     "_none_try": ("rt_none_try", 1, 1),
     "_none_via": ("rt_none_via", 2, 2),
     "_none_trace": ("rt_none_trace", 1, 1),
@@ -883,7 +880,8 @@ def runtime(mc, m):
     ])
 
     # f(), every error in it caught (catch_all): the error as a None. The
-    # host prints each error's traceback as it is caught.
+    # host keeps each error's traceback, printed only if the program
+    # rejects its None (ext/reactive.star: _report_error).
     add_func(m, "rt_none_try", [("f", V)], [V], locals = [("d", I32), ("all", I32), ("cd", I32), ("r", V)], body = [
         set("d", gget("catch_depth")),
         set("all", gget("catch_all")),
@@ -900,8 +898,6 @@ def runtime(mc, m):
         gset("catch_depth", get("d")),
         gset("catch_all", get("all")),
     ])
-
-    add_func(m, "rt_none_errors", [], [V], [call("rt_int", op("i64.extend_i32_s", gget("catch_count")))])
 
     # for unpacking v into n targets: if it is None, n of it
     add_func(m, "rt_none_spread", [("v", V), ("n", I32)], [V], [
@@ -970,7 +966,6 @@ def prelude(mc):
         return [], []
     on = mc["ext"].get("none", False)
     src = RUNTIME + (RUNTIME_ON if on else RUNTIME_OFF)
-    src += ROLLBACK_ON if on and mc.get("rollback", False) else ROLLBACK_OFF
     return parse_file(src, "compiler/ext/none.star"), []
 
 # Added to the prelude. _n_iter... are called by generated code; the
@@ -1021,6 +1016,11 @@ def _n_origin(x):
     """Where None x started: the first entry of its provenance, or ()."""
     t = _none_trace(x)
     return t[-1] if t else ()
+
+def _n_trace(x):
+    """The entries of None x's provenance, newest first ([] for any other
+    value)."""
+    return _none_trace(x)
 '''
 
 RUNTIME_OFF = r'''
@@ -1044,22 +1044,8 @@ def _n_changed(old, new):
 
 def _n_origin(x):
     return ()
+
+def _n_trace(x):
+    return []
 '''
 
-# --rollback: has an error been caught since _n_errors() was `before`?
-# (Then the reactive runtime undoes the update.)
-ROLLBACK_ON = r'''
-def _n_errors():
-    return _none_errors()
-
-def _n_failed(before):
-    return _none_errors() != before
-'''
-
-ROLLBACK_OFF = r'''
-def _n_errors():
-    return 0
-
-def _n_failed(before):
-    return False
-'''

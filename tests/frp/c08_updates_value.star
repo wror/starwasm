@@ -6,9 +6,9 @@
 # filters out equal values.
 #
 # Every observer is value(x) in a transaction: it runs with the current
-# value on the first run (so listing 8.5's trap can't happen), then
+# value on startup (so listing 8.5's trap can't happen), then
 # after each step. updates(x) is a definition with x as its trigger:
-# it fires on each step, not on the first run. (Unlike Sodium, a
+# it fires on each step, not on startup. (Unlike Sodium, a
 # computed variable's steps are only real changes; an assigned one, as
 # here, steps on every assignment.)
 x : 1

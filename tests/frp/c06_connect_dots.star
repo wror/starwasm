@@ -2,7 +2,7 @@
 # connect-the-dots (listing 6.2): draw a line from the last click to this
 # one, the first from (0, 0). RxJS: sMouseDown.scan(initial, (last, e) ->
 # line from last's end to e); Sodium: accum. A self-reference is scan:
-# the line's start is the previous line's end. (The first run, before any
+# the line's start is the previous line's end. (Startup, before any
 # click, would draw a line from (0, 0) to the default click position;
 # the observer skips it.)
 click:

@@ -3,6 +3,7 @@ latin:
 total: -1
 latest: None
 big: -
+doubled: None
 safe: 0
 latest: struct(a = 1, b = None, id = 1)
 latest: struct(a = 1, b = 2, id = 2)

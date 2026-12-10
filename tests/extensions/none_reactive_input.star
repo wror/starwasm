@@ -4,9 +4,9 @@
 # relation, of its members), and, for a member of an implicit relation, the
 # fields the program reads from it (but those it reads only before ??).
 # Else the update fails, as for a None, and xError gets a member (with
-# the reason, in its None). And a definition that reads a variable not set
-# yet isn't computed, on the first run or after: what it calls never gets
-# that None.
+# the reason, in its None). A lone variable that reads a relation with no
+# member holds an explicit None, as does one computed from it (double gets
+# that None); an error whose None `??` replaces (req.note) isn't reported.
 
 def show_errors(label, errs):
     print(label, [(e.field, [p[1] for p in provenance(e.value) if p[0] == "error"]) for e in errs])

@@ -17,7 +17,7 @@
 #   - fetches can't be disposed: a call made is made, and a tile that
 #     arrives after scrolling away is just kept;
 #   - startup: definitions with triggers and relations aren't computed on
-#     the first run, so no call can be made then. The program asks to be
+#     startup, so no call can be made then. The program asks to be
 #     woken at once (an alarm, EXTENSIONS.md "Time"), and makes its first
 #     calls then: bin/starserve fires it in real time; here the input
 #     moves time.

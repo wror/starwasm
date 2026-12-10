@@ -1,7 +1,4 @@
 Traceback (most recent call last):
-  tests/frp/c02_rt_modify_state.star:21:18: in <toplevel>
-  tests/frp/c02_rt_modify_state.star:18:15: in record
-Error in append: append: cannot append to frozen list
-Traceback (most recent call last):
-  tests/frp/c02_rt_modify_state.star:14:11: in <toplevel>
-Error in append: append: cannot append to frozen list
+  tests/frp/c02_rt_modify_state.star:25:18: in <toplevel>
+  tests/frp/c02_rt_modify_state.star:22:9: in record
+Error: cannot insert into frozen hash table

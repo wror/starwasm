@@ -6,9 +6,9 @@
 #
 # A self-reference is the accumulator: `value : value + delta.d` reads
 # value's previous value (Sodium's snapshot of the old value, 2.9.4) and
-# is recomputed only when delta changes. On the first run the previous
+# is recomputed only when delta changes. On startup the previous
 # value is the identity, 0 here, so hold's 0 is implicit; the deltas
-# need a "no click yet" value (d: 0) so that the first run's merge (plain
+# need a "no click yet" value (d: 0) so that startup's merge (plain
 # `??`) adds nothing.
 plus:
     clicked: False

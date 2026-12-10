@@ -28,8 +28,17 @@
 //                              line `before`, see compiler/ext/reactive.star)
 //   caught(ptr, len, plain, report) / caught_file() / caught_col()
 //                              an error the program catches (contagious
-//                              None): its line, file and column; printed
-//                              if report
+//                              None): its line, file and column; if
+//                              report, its traceback is kept, to be
+//                              printed if the program rejects the None
+//                              it became (report_error)
+//   report_error(ptr, len)     print the kept traceback of the error whose
+//                              key ("file:line:col: message") is at ptr:
+//                              1, or 0 if none is kept; len -1: forget them
+//   txn(op)                    effects (files written) during a
+//                              transaction: 0 begins one (writes are held),
+//                              1 commits it (they are done), 2 aborts it
+//                              (they are dropped)
 //   try_call(f)                call f() via the reactive_call0 export; on a
 //                              Starlark error print its traceback (only the
 //                              frames inside f) and return 1
@@ -673,6 +682,8 @@ export function runModule(module, opts = {}) {
   let tryDepth = 0; // inside try_call: the stack's length at its entry
   let caughtFile = new Uint8Array(0);
   let caughtCol = 0;
+  const keptErrors = new Map(); // "file:line:col: message" -> traceback (caught, report_error)
+  let held = null; // files written during a transaction (txn), [path, bytes]
   const imports = {
     host: {
       write(fd, ptr, len) {
@@ -703,11 +714,34 @@ export function runModule(module, opts = {}) {
         }
         const debug = readDebugInfo(module);
         const frames = debug ? starlarkFrames(debug, stack, plain, callNames()) : [];
-        if (report) stderr(formatError(module, message, stack, plain, callNames()));
         const m = frames.length ? /^(.*):(\d+):(\d+)$/.exec(frames[frames.length - 1].where) : null;
+        if (report) {
+          const key = m ? `${m[1]}:${m[2]}:${m[3]}: ${message}` : `:0:0: ${message}`;
+          // (the first: the same error at the same place, made again
+          // through other calls, shows where it first happened)
+          if (!keptErrors.has(key)) keptErrors.set(key, formatError(module, message, stack, plain, callNames()));
+        }
         caughtFile = encode(m ? m[1] : "");
         caughtCol = m ? Number(m[3]) : 0;
         return m ? Number(m[2]) : 0;
+      },
+      report_error(ptr, len) {
+        if (len < 0) {
+          keptErrors.clear();
+          return 0;
+        }
+        const text = keptErrors.get(utf8.decode(mem(ptr, len)));
+        if (text === undefined) return 0;
+        stderr(text);
+        return 1;
+      },
+      txn(op) {
+        if (op === 0) held = [];
+        else {
+          const files = held || [];
+          held = null;
+          if (op === 1) for (const [path, data] of files) writeFile(path, data);
+        }
       },
       caught_col() {
         return caughtCol;
@@ -732,7 +766,8 @@ export function runModule(module, opts = {}) {
         outChunks = [];
       },
       out_end() {
-        writeFile(outPath, concatBytes(outChunks));
+        if (held) held.push([outPath, concatBytes(outChunks)]);
+        else writeFile(outPath, concatBytes(outChunks));
         outChunks = [];
       },
       arg_count: () => encodedArgs.length,

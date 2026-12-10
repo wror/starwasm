@@ -21,11 +21,7 @@ tagged {"item": 3}
 tagged {"say \"hi\"\téA": 3}
 tagged {"single": 3}
 tagged {"raw\\n": 3}
-total: 63.0
-tagged {"raw\\n": 63.0}
-tagged {None: 63.0}
-tagged {True: 63.0}
 size: 30
 big: True
-total: 127.0
-tagged {True: 127.0}
+total: 6
+tagged {"raw\\n": 6}

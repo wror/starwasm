@@ -6,7 +6,7 @@
 # initialization is one transaction, so a Talker built after the
 # connection still sees it.
 #
-# Here, online is state (a lone variable), and the first run computes
+# Here, online is state (a lone variable), and startup computes
 # every definition and runs every observer top to bottom, whatever their
 # order, before any input is read. So the talker, written after the
 # connection came up, sees it: there is no event to miss. (And no update

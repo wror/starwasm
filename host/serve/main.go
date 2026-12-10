@@ -29,8 +29,8 @@
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
 //	                   take (default 30s)
 //	--addr=none        serve no HTTP (gRPC only)
-//	--globalreassign, --recursion, --contagiousnone, --nocontagiousnone,
-//	--rollback         the compiler's
+//	--globalreassign, --recursion, --contagiousnone, --nocontagiousnone
+//	                   the compiler's
 package main
 
 import (
@@ -232,7 +232,7 @@ func main() {
 			}
 			timeout = d
 		case strings.HasPrefix(a, "--journal="), a == "--globalreassign", a == "--recursion",
-			a == "--contagiousnone", a == "--nocontagiousnone", a == "--rollback":
+			a == "--contagiousnone", a == "--nocontagiousnone":
 			run = append(run, starlark.String(a))
 		default:
 			fmt.Fprintln(os.Stderr, "starserve: unknown option", a)
@@ -411,7 +411,7 @@ func main() {
 			die(err)
 		}
 		mu.Lock()
-		g.after() // (calls the first run makes)
+		g.after() // (calls startup makes)
 		mu.Unlock()
 	}
 	handler := func(w http.ResponseWriter, r *http.Request) {

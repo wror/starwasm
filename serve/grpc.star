@@ -104,7 +104,7 @@ def _seen(v):
     return (None, repr(v))
 
 def setup(server, plan):
-    """Remembers the plan in server; the calls already made (the first run,
+    """Remembers the plan in server; the calls already made (startup,
     a journal's replay) aren't made again."""
     sent = {}
     for m in plan["called"]:

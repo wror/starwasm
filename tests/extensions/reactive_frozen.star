@@ -1,7 +1,8 @@
-# After the first run, the main module is frozen (as a loaded module is
+# After startup, the main module is frozen (as a loaded module is
 # once it has run): what updates run can't mutate non-reactive variables,
-# directly, through a function, a default value or a closure. A failed
-# update is rolled back; the program carries on.
+# directly, through a function, a default value or a closure. Such an
+# error becomes a None; an update left with one is undone, and the program
+# carries on.
 log = []
 counts = {"n": 0}
 
@@ -18,7 +19,7 @@ def make_counter():
 
 bump = make_counter()
 
-# all of these mutate freely during the first run
+# all of these mutate freely during startup
 log.append("start")
 counts["n"] += 1
 print(remember(1), bump())
@@ -28,11 +29,13 @@ y : x * 10
 print("y is", y, "log", log)
 z : [x, y]  # a reactive value is not frozen by the module's freezing
 log_len : len(log) + x
-print(log.append(x) if x == 2 else None)
-print(counts.update(n = x) if x == 3 else None)
-print(remember(x) if x == 4 else None)
-print(bump() if x == 5 else None)
+# each fails when it runs: the update gets a None from the error, and
+# is undone (but m4: inside remember, the error makes seen.append(x)
+# None, which remember drops: it returns len(seen), still 1, and the
+# update stands, with nothing reported)
+m2 : log.append(x) if x == 2 else 0
+m3 : counts.update(n = x) if x == 3 else 0
+m4 : remember(x) if x == 4 else 0
+m5 : bump() if x == 5 else 0
 print("z is", z, "fresh", [x] + [y])
 
-# option:nocontagiousnone (the errors of updates, here, are errors; with contagious
-# None, the default with reactive variables, they give None: none_reactive_errors.star)

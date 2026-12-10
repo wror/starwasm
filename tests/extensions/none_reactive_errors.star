@@ -1,9 +1,10 @@
-# After the first run, a reactive program (contagious None: its default)
-# turns every error into a None that carries the error: the program never
-# stops. An update in which a definition gets such a None (where it doesn't
-# say `... ?? None`) is undone, and the variable's relation of errors,
-# <name>Error, gets the None, with the error. The errors are printed on
-# stderr as they happen (.err).
+# A reactive program (contagious None) turns every error into a None that
+# carries the error: after startup, the program never stops. An update in
+# which a definition gets such a None (where it doesn't say `... ?? None`)
+# is undone, and the variable's relation of errors, <name>Error, gets the
+# None, with the error. The error is printed on stderr, with its
+# traceback, when its None is rejected (.err): pick's second index error
+# isn't, as the None that pair got came from its first.
 
 def show(label, v):
     print(label, repr(v), ["%s | %s | %s:%d:%d" % e for e in provenance(v)])

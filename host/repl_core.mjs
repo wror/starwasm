@@ -7,8 +7,9 @@ import { loadModule, runModule } from "./wasmhost.mjs";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 // The program's stderr, split into what makes an input fail and warnings
-// that don't: a variable a None left unset on the first run ("prog.star:4:
-// latin is unset: ..."), which is accepted, and waits for an update.
+// that don't (lines "prog.star:4: x is unset: ...", which no program
+// writes any more: a None left on startup now makes it fail, and with it
+// the input).
 function splitWarnings(err) {
   const bad = [], warn = [];
   for (const l of err.split("\n")) (/^\S+:\d+: [A-Za-z_]\w* is unset: /.test(l) ? warn : bad).push(l);

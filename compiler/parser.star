@@ -192,6 +192,18 @@ def parse_stmt(p, out):
         n["value"] = parse_struct_block(p, t)
         n["block_return"] = True
         out.append(n)
+    elif k == "return" and _starts_return_on(p):
+        # `return on t1, t2:` + a struct block: the same, each field
+        # computed when the instance is made, then when a trigger fires
+        t = advance(p)
+        advance(p)  # on
+        n = node("return", t)
+        n["on"] = _parse_triggers(p)
+        if not (tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] == "newline"):
+            error_here(p, "`return on t:` is followed by a struct block: one `field: value` per line")
+        n["value"] = parse_struct_block(p, t)
+        n["block_return"] = True
+        out.append(n)
     elif k == "if":
         out.append(parse_if(p))
     elif k == "for":
@@ -283,6 +295,14 @@ def starts_relation(p):
     toks = p["toks"]
     return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and
             (toks[i + 2]["kind"] == ":" or toks[i + 2]["kind"] == "if" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] in ("when", "on"))))
+
+def _starts_return_on(p):
+    """At `return on name` (a component's block of definitions with
+    triggers)?"""
+    i = p["i"]
+    toks = p["toks"]
+    return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and toks[i + 1]["val"] == "on" and
+            toks[i + 2]["kind"] == "name")
 
 def starts_on_def(p):
     """At `name on name` (a reactive definition with triggers)?"""

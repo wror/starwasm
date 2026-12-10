@@ -10,11 +10,11 @@ label : 'single'
 label : r'raw\n'
 label : b"\x00\xffA"  # rejected: no bytes
 label : (1, "two", 3.5)  # rejected: no tuples
-prices : [0x10, 0o10, 0b10, 1e2]
-label : None
-label : True
+prices : [0x10, 0o10, 0b10, 1e2]  # rejected: prices holds ints
+label : None  # rejected: label's definition allows no None
+label : True  # rejected: label is a string
 label : {"k": [1, (2,)], -3: False}  # rejected: no dicts
-label : [1, struct(a = -2.5)]  # fails (unhashable key of tagged): rolled back
+label : [1, struct(a = -2.5)]  # rejected: label is a string
 nope : 1
 width : foo
 width : 1 +
@@ -25,7 +25,7 @@ label : {[1]: 2}
 width : 1; height : 2 3
 size : 1000  # a derived variable can't be set: rejected
 height : 5
-tax : "oops"
+tax : "oops"  # rejected: tax is an int
 tax : 1
 # a new value is a literal: no expressions (these are rejected)
 width : area(2, 3) - 1; height : sum_([1, 2]) * 2

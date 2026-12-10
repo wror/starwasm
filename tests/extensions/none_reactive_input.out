@@ -2,6 +2,8 @@ qs [1, 2]
 qs errors []
 q 3
 q errors []
+double got None
+seen None
 orders []
 req errors []
 qs errors [("[1]", [])]

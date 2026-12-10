@@ -248,7 +248,7 @@ def start(config):
         # variable `alarm`, tick() sends it when the alarm is due
         "timed": "time" in reactives and reactives["time"]["source"],
     }
-    _exchange(server, [])  # the first run's output (and a journal's replay)
+    _exchange(server, [])  # startup's output (and a journal's replay)
     return server
 
 def _exchange(server, lines):
