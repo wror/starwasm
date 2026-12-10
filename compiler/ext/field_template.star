@@ -151,15 +151,19 @@ def _expand_block(s, v, path, enclosing, defs, errors):
             n = d["x"]["id"]
             if n == s["name"] or n in sources:
                 continue  # (the block itself: a self-reference)
-            if defs.get(n) == None:
-                continue  # (not a reactive variable: no say in which fields)
-            if _known_fields(defs[n]) == None:
-                unknown = unknown or (d["pos"], n)
+            if defs.get(n) == None or _known_fields(defs[n]) == None:
+                # (an implicit relation, a global, a component's parameter,
+                # or a variable not defined by a struct block: its fields
+                # can't say which fields the template writes)
+                if unknown == None:
+                    unknown = (d["pos"], n, "it isn't a reactive variable: an implicit relation, or a global" if defs.get(n) == None
+                                            else "it isn't defined by a struct block")
                 continue
             sources.append(n)
-        if unknown != None:
+        if unknown != None and t["fields"] == None:
             errors.append((unknown[0], "field template *" + var + " reads " + unknown[1] + "." + var + ", but " + unknown[1] +
-                                       "'s fields aren't known when compiling (it isn't defined by a struct block)"))
+                                       "'s fields aren't known when compiling (" + unknown[2] + "): list the template's fields, *" +
+                                       var + " in a, b: ..."))
             continue
         if t["fields"] != None:
             names = []
