@@ -48,7 +48,7 @@ kill $prices; wait $prices 2> /dev/null
 post order 'customer=ed&sku=pear' 5    # the shop gets no price: no answer in time
 kill $shop; wait $shop 2> /dev/null
 post order 'customer=fay' 6            # no shop
-curl -s $u/ | sed -e 's/&quot;/"/g' -e 's/127\.0\.0\.1:[0-9]*/ADDR/g' -e 's/DEADLINE_EXCEEDED: [^(]*(/DEADLINE_EXCEEDED: ... (/' > out/grpc_caller.got
+curl -s $u/ | sed -e 's/&quot;/"/g' -e 's/127\.0\.0\.1:[0-9]*/ADDR/g' -e 's/\[::1\]:[0-9]*/ADDR/g' -e 's/DEADLINE_EXCEEDED: [^(]*(/DEADLINE_EXCEEDED: ... (/' > out/grpc_caller.got
 if cmp -s tests/grpc/caller.out out/grpc_caller.got; then
   echo "grpc: ok ($(wc -l < out/grpc_caller.got | tr -d ' ') answers)"
 else
