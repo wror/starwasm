@@ -45,6 +45,10 @@
 #                              the if's position).
 #                              In a struct block, a field `f on t1, t2: v`
 #                              has on: its triggers (as {id, pos});
+#                              a field template `*f: v` (or `*f in a, b: v`)
+#                              is an arg named "*f" with template: {var,
+#                              varpos, fields, fieldpos} (expanded by
+#                              compiler/ext/field_template.star);
 #                              spread: the position of the "*" of
 #                              `name : *expr` (a split)
 
@@ -352,6 +356,9 @@ def parse_struct_block(p, t):
     for _ in range(len(p["toks"])):
         if tok(p) == "dedent" or tok(p) == "eof":
             break
+        if tok(p) == "*":
+            args.append(_parse_field_template(p))
+            continue
         ft = peek(p)
         if ft["kind"] == "del":
             # `del: cond`: in a relation's block, whether to delete the
@@ -395,6 +402,36 @@ def parse_struct_block(p, t):
     n["args"] = args
     n["block"] = True  # written as a struct block
     return n
+
+def _parse_field_template(p):
+    """`*f: value` or `*f in a, b: value` in a struct block: a field
+    template, one field per name, f standing for it (expanded by
+    compiler/ext/field_template.star). Its arg has name "*f" and
+    template: {var, varpos, fields (the names listed, or None),
+    fieldpos}."""
+    star = advance(p)
+    vt = parse_ident(p)
+    fields = None
+    fieldpos = []
+    if tok(p) == "in":
+        advance(p)
+        fields = []
+        for _ in range(len(p["toks"])):
+            nt = parse_ident(p)
+            fields.append(nt["val"])
+            fieldpos.append(pos(nt))
+            if tok(p) != ",":
+                break
+            advance(p)
+    if tok(p) != ":":
+        error_here(p, "got " + token_name(tok(p)) + ", want ':' (a field template is `*f: value` or `*f in a, b: value`)")
+    consume(p, ":")
+    p["filter_ok"] = True
+    value = parse_expr(p, False)
+    if tok(p) != "eof":
+        consume(p, "newline")
+    return {"name": "*" + vt["val"], "star": "", "value": value, "pos": pos(star),
+            "template": {"var": vt["val"], "varpos": pos(vt), "fields": fields, "fieldpos": fieldpos}}
 
 def parse_def(p):
     t = advance(p)

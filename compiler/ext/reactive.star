@@ -1300,8 +1300,8 @@ def _mentions(x, name):
     return False
 
 def _call(fn, args, posn):
-    # codegen tells a call's arguments apart by position (id_of), so each
-    # gets its own column
+    # (each argument gets its own column: codegen used to tell a call's
+    # arguments apart by position)
     args = [{"name": None, "star": "", "value": a, "pos": (posn[0], posn[1] + i)} for i, a in enumerate(args)]
     return {"kind": "call", "fn": fn, "args": args, "pos": posn, "lparen": posn}
 

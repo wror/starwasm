@@ -28,18 +28,21 @@
 # out of the member), then the fields of the struct the component returns
 # (`del` among them deletes the member).
 
+load("field_template.star", "expand_field_templates")
+
 def expand_components(stmts):
     """stmts with the components' defs removed and their instances
     expanded; and the errors, as [(pos, message)]. (First, filters get
     their else: _fill_filters; and `return:` blocks become definitions:
-    _block_returns.)"""
+    _block_returns; before both, field templates are expanded:
+    ext/field_template.star.)"""
+    errors = expand_field_templates(stmts)
     _block_returns(stmts)
     _fill_filters(stmts)
     comps = {}
     for s in stmts:
         if s["kind"] == "def" and _is_component(s):
             comps[s["name"]] = s
-    errors = []
     if not comps:
         for s in stmts:
             if s["kind"] == "reactive" and s.get("relation", False) and not s["value"].get("block", False):
