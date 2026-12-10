@@ -246,7 +246,7 @@ def _merge_operands(e, self, reactive, relations):
         return None
     return names
 
-def _top_uses(cx, defined, e, self = None, observer = False, reader = None, triggers = None, forward = None):
+def _top_uses(cx, defined, e, self = None, observer = False, reader = None, triggers = None, forward = None, so_far = False):
     """The reactive variables top-level expression e reads, checked to be
     defined already; each read is rewritten to %reactive["x"] (for a
     relation, its current member; in an observer, %reactive["x[]"], the
@@ -262,7 +262,10 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
     in a definition too (in its own, the list as it was before the update:
     not a dependency). forward:
     whether a variable defined later may be read (as it was before the
-    update); by default, if there are triggers."""
+    update); by default, if there are triggers. so_far: e is a lone
+    struct block, whose reads of itself are the block so far
+    (_r_lone_self: its fields computed already in this computation, the
+    others as they were; see _so_far)."""
     cx["uses"] = []
     _expr(cx, e, {}, None)
     deps = []
@@ -283,6 +286,8 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
             u.clear()
             if cx["relations"].get(n, False):
                 u.update(_prelude_call("_r_rel_self", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn)], posn))
+            elif so_far:
+                u.update(_prelude_call("_r_lone_self", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn)], posn))
             else:
                 u.update(_prelude_call("_r_self", [_name(VALUES, posn), _str(n, posn)], posn))
             continue
@@ -703,8 +708,11 @@ def transform(cg, mc):
             if s["value"].get("block", False) and on == None:
                 _field_deps(s["value"], name, cx["reactive"])  # (before reads are rewritten)
             merged = None if relation or cond != None or on != None or spread != None else _merge_operands(s["value"], name, cx["reactive"], relations)
+            lone_block = not relation and s["value"].get("block", False)
             deps, has_self = _top_uses(cx, defined, s["value"], name, reader = reader,
-                                       triggers = {tr["id"]: True for tr in on} if on != None else None)
+                                       triggers = {tr["id"]: True for tr in on} if on != None else None, so_far = lone_block)
+            # (a lone block reading itself: computed field by field, _so_far)
+            so_far = lone_block and has_self
             if on != None:
                 deps = deps + [tr["id"] for tr in on if tr["id"] not in deps]
             if merged != None:
@@ -790,7 +798,7 @@ def transform(cg, mc):
             else:
                 if keyed:
                     out.append(_tid_stmt(name, deps, False, posn))
-                value = s["value"]
+                value = _so_far(_copy(s["value"]), name) if so_far else s["value"]
                 if required:
                     value = _if_ready(value, required, _name("%prelude._unset", posn))
                 if strict:
@@ -817,13 +825,19 @@ def transform(cg, mc):
                     _err(main, posn, "reactive variable " + name + " would depend on itself: " + " -> ".join(cyc) +
                                      " (a redefinition replaces the earlier definition everywhere)")
             if on != None:
-                v = _prelude_call("_r_on", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), _copy(s["value"])], posn)
+                v = _copy(s["value"])
+                if so_far:
+                    v = _so_far(v, name)
+                v = _prelude_call("_r_on", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), v], posn)
                 body = [{"kind": "return", "value": v, "pos": posn}]
                 if keyed:
                     body = [_tid_stmt(name, deps, relation, posn)] + body
                 thunk = (body, _str(name, posn))
             elif deps or relation:
-                body = [{"kind": "return", "value": _partial(_copy(s["value"]), name, relation), "pos": posn}]
+                v = _partial(_copy(s["value"]), name, relation)
+                if so_far:
+                    v = _so_far(v, name)
+                body = [{"kind": "return", "value": v, "pos": posn}]
                 if keyed:
                     body = [_tid_stmt(name, deps, relation, posn)] + body
                 thunk = (body, _str(name, posn))
@@ -1082,16 +1096,24 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
 # `n: x.n + 1`) is always recomputed. Fields of nested blocks likewise, each on its own. A new
 # member, or a previous value without the field, gets every field computed.
 
-def _field_deps(block, self, reactive):
+def _field_deps(block, self, reactive, top = True):
     """Mark each field of struct block `block` (of variable self) with the
     reactive variables it reads ("%deps", self excluded); nested blocks'
-    fields too. (The block's implicit id isn't one of its fields here.)"""
+    fields too. (The block's implicit id isn't one of its fields here.)
+    And in the block itself (top), each field with the block's fields
+    before it that it reads ("%sdeps": `self.f`, or f by name)."""
+    before = []
     for a in block["args"]:
         if a["name"] == None or a["name"] == "id":
             continue
         v = a["value"]
+        if top:
+            sd = []
+            _earlier_fields(v, self, before, sd)
+            a["%sdeps"] = sd
+            before.append(a["name"])
         if v.get("block", False):
-            _field_deps(v, self, reactive)
+            _field_deps(v, self, reactive, False)
             continue
         uses = []
         free_names(v, {}, uses)
@@ -1101,6 +1123,41 @@ def _field_deps(block, self, reactive):
             if n != self and reactive.get(n) != None and n not in deps:
                 deps.append(n)
         a["%deps"] = deps
+
+def _earlier_fields(x, self, fields, out):
+    """Append to out the names in fields that AST x reads as self.f."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "dot" and x["x"].get("kind") == "name" and x["x"]["id"] == self and x["name"] in fields and x["name"] not in out:
+            out.append(x["name"])
+        for k, v in x.items():
+            if k != "pos":
+                _earlier_fields(v, self, fields, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _earlier_fields(v, self, fields, out)
+
+def _so_far(block, name):
+    """block, a lone struct block that reads itself, computed field by
+    field: each field's value is recorded as it is computed (_r_put), so
+    that the fields after it read it (_r_lone_self); the first starts
+    the computation (_r_begin). Every field, id too (explicit, or the
+    implicit one added already): one computed before the start would
+    read what the last computation left."""
+    posn = block["pos"]
+    names = [a["name"] for a in block["args"] if a["name"] != None]
+    tup = {"kind": "tuple", "pos": posn, "elems": [_str(f, posn) for f in names]}
+    first = True
+    for a in block["args"]:
+        if a["name"] == None:
+            continue
+        p = a["value"]["pos"]
+        st = _name(STATE, p)
+        if first:
+            st = _prelude_call("_r_begin", [_name(VALUES, p), _name(STATE, p), _str(name, p), tup], p)
+            first = False
+        a["value"] = _prelude_call("_r_put", [st, _str(name, p), _str(a["name"], p), a["value"]], p)
+    return block
 
 def _partial(block, name, relation, prev = None):
     """block, a copy of variable name's struct block for an update, with
@@ -1128,6 +1185,10 @@ def _partial(block, name, relation, prev = None):
             continue  # (none: always recomputed)
         names = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in a["%deps"]]}
         test = _prelude_call("_r_fresh", [_name(STATE, p), _copy(prev), _str(a["name"], p), names], p)
+        if a.get("%sdeps") and not relation:
+            # (or a field of the block before it that it reads changed)
+            sdeps = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in a["%sdeps"]]}
+            test = _prelude_call("_r_fresh_self", [test, _name(STATE, p), _copy(prev), _str(name, p), sdeps], p)
         old = _prelude_call("_r_sub", [_copy(prev), _str(a["name"], p)], p)
         a["value"] = {"kind": "cond", "test": test, "then": v, "else_": old, "pos": p}
     return block
@@ -1280,6 +1341,7 @@ def _state_dict(reactive, relations, whens, need, posn):
         (_str("split_depth", posn), {"kind": "int", "val": 0, "pos": posn}),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
+        (_str("sofar", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("trigger", posn), _none(posn)),
         (_str("changed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("ctors", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
@@ -2425,6 +2487,48 @@ def _r_sub(x, f):
     if type(x) == "struct" and hasattr(x, f):
         return getattr(x, f)
     return _identity
+
+def _r_fresh_self(fresh, state, prev, name, fields):
+    """Is a field of lone struct block name recomputed (fresh: by what
+    else it reads, _r_fresh), or did one of the block's fields before it
+    that it reads change in this computation (_so_far)?"""
+    if fresh:
+        return True
+    cur = state["sofar"].get(name)
+    if cur == None or type(prev) != "struct":
+        return True
+    for g in fields:
+        if not hasattr(prev, g):
+            return True
+        old = getattr(prev, g)
+        v = cur[g]
+        if _is_id(v) or v != old or _n_changed(old, v):
+            return True
+    return False
+
+def _r_begin(values, state, name, fields):
+    """Start computing lone struct block name field by field (_so_far):
+    the block so far is its previous value (or the identity for each
+    field, the first time). Returns state."""
+    prev = _r_self(values, name)
+    cur = {}
+    for f in fields:
+        cur[f] = getattr(prev, f) if type(prev) == "struct" and hasattr(prev, f) else _identity
+    state["sofar"][name] = cur
+    return state
+
+def _r_put(state, name, f, v):
+    """Field f of lone struct block name is v (_so_far). Returns v."""
+    state["sofar"][name][f] = v
+    return v
+
+def _r_lone_self(values, state, name):
+    """A lone struct block's self-reference, while it is computed field by
+    field: the block so far (_so_far)."""
+    cur = state["sofar"].get(name)
+    if cur == None:
+        return _r_self(values, name)
+    return struct(**cur)
 
 def _r_fresh(state, prev, f, deps):
     """Is field f of a struct block, which reads reactive variables deps,

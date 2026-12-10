@@ -160,9 +160,10 @@ standard input.
   `a : struct(...)`.
   Partial updates: when an update recomputes a struct block (lone or a
   relation's), a field that reads other reactive variables is recomputed
-  only if one of them changed in this update (directly or through others);
-  else it keeps its value from the previous one (for a relation, the
-  member being replaced). So `executed: order.executed + (fill.qty ?? 0)`
+  only if one of them changed in this update (directly or through others),
+  or a field of the block before it that it reads (`x.f`, or f by name)
+  changed; else it keeps its value from the previous one (for a relation,
+  the member being replaced). So `executed: order.executed + (fill.qty ?? 0)`
   adds a fill once, when the fill arrives, and not again when the order's
   request changes. A field that reads no other reactive variable (a
   constant, or a counter like `updates: order.updates + 1` reading only
@@ -171,7 +172,15 @@ standard input.
   nested block follow the same rule each on its own. (The first run, a
   redefinition and an assignment on standard input compute every field.)
   Code: reactive.star (`_field_deps`, `_partial`; at run time `_r_fresh`,
-  `_r_sub`); test: tests/extensions/reactive_partial.star.
+  `_r_fresh_self`, `_r_sub`); test: tests/extensions/reactive_partial.star.
+  The block so far: a block's fields are computed in order, and in it the
+  variable itself (`x.f`, or f by name) is the block so far: the fields
+  before the one being computed as just computed, the others (itself and
+  those after it) as they were (the first time, the identity). So
+  `acked: pending == report.id` then `qty: request.qty if acked else 0`
+  reads the acked just computed. (For a relation, the member so far, the
+  same way.) Code: reactive.star (`_so_far`; at run time `_r_begin`,
+  `_r_put`, `_r_lone_self`); test: tests/extensions/reactive_fields_sofar.star.
   Fields by name: in a block, a field of the block can be read without
   the variable's name: `bar: bar + other.bar` in `a foo:` is
   `bar: foo.bar + other.bar`, the self-reference (so the field computed
