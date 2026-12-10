@@ -12,7 +12,8 @@ PRELUDE = r'''# lib/prelude.star - builtins and methods written in Starlark.
 #   compiler/codegen.star): _error(msg) fails as the builtin being called
 #   ("Error in split: ..."), _error_plain(msg) fails plainly, _find and _rfind
 #   search a string, _bytes_to_str builds one, _frozen tests the flag
-#   (_freeze sets it, deeply),
+#   (_freeze sets it, deeply), _ident gives a list's, dict's or set's
+#   identity (an int: the same for two references to one),
 #   _iterating whether a loop is going over the value,
 #   _set_new/_set_dict make a set and expose its element dict, _unhashable
 #   names what makes a value unhashable (or None), _to_bytes makes bytes,

@@ -56,6 +56,7 @@ check tests/extensions/reactive_merge.star tests/extensions/reactive_merge.in 12
 check tests/extensions/none_reactive_relation.star tests/extensions/none_reactive_relation.in 8
 check tests/extensions/reactive_relation_instances.star tests/extensions/reactive_relation_instances.in 9
 check tests/extensions/reactive_component_return_on.star tests/extensions/reactive_component_return_on.in 9
+check tests/extensions/reactive_snapshot_shared.star tests/extensions/reactive_snapshot_shared.in 6
 
 # A crash's leftovers: in the middle of a snapshot, the journal has become
 # segment <n>, which is replayed on restart; after the new snapshot was

@@ -1110,11 +1110,18 @@ standard input.
     relation's members and their hidden fields), the number of input lines
     read so far (positions count them), and what repr doesn't write: the
     provenance of each None in the values (a path to it and its trace),
-    which lists, dicts and sets are frozen, and where the runtime's own
-    marks are (a relation with no member yet). It is read back with
+    which lists, dicts and sets are frozen, where the runtime's own
+    marks are (a relation with no member yet), and links: a list, dict or
+    set reached in more than one place (two variables, or two members,
+    holding one list; a list that holds itself) is written once, and the
+    other places link to it, so it comes back as one, shared as before
+    (a cycle too: tests/extensions/reactive_snapshot_shared.star). A
+    frozen one is written at each place, linked only inside itself: it
+    can't change, so sharing it makes no difference. It is read back with
     `unrepr` (above). The rest of the runtime's state is the top level's,
     run again on a restart, or set afresh by each update. A value with no
-    literal form (a function) can't be in a snapshot: it fails. A
+    literal form (a function) can't be in a snapshot: it fails, as does
+    one nested more than 1000 deep. A
     snapshot with a reactive variable the program doesn't have (the
     program has changed) fails the restart; a variable the snapshot
     doesn't have keeps its value from startup.

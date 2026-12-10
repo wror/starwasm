@@ -434,7 +434,9 @@ for value representation, hot operations, internals, and fast primitives.
   `_error(msg)` (fails as the builtin being called: "Error in split: ..."),
   `_error_plain(msg)` (attribute errors: "Error: int has no .x ..."),
   `_find/_rfind(s, sub, lo, hi)` (byte search in Wasm), `_bytes_to_str`,
-  `_frozen`. Everything else is ordinary Starlark.
+  `_frozen`, `_freeze`, `_ident` (a list's, dict's or set's identity: an
+  int kept in its `id` field, given the first time it is asked for, so
+  making one costs nothing more). Everything else is ordinary Starlark.
 - Tracebacks: prelude functions are "hidden" frames. A builtin that calls
   back into Starlark (min/max/sorted key=) shows as `<builtin>: in max`,
   like starlark-go. Attribute errors on method calls point at the ".".
