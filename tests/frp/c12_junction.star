@@ -12,7 +12,7 @@
 # a member per application, with the id it is given, which notify events
 # for that id update (`notify if notify.id == client.id`: a condition
 # selects the members an event updates), and which a leave event for it
-# deletes (`del`).
+# deletes (`leave == client.id` selects it, and `del` is True).
 # The notification area is a definition over all the members
 # (`for c in client`), as CellJunction's combination is.
 register:                     # an application registers
@@ -23,10 +23,10 @@ notify:                       # client id's notification changes
     text: ""
 leave : 0                     # client id deregisters
 
-a client on register, notify if notify.id == client.id:
+a client on register, notify, leave if notify.id == client.id, leave == client.id:
     name: register.name ?? client.name
-    notification: register.notification ?? notify.text
-    del on leave: leave == client.id
+    notification: register.notification ?? notify.text ?? client.notification
+    del: (leave == client.id) ?? False
 
 area : ["%s: %s" % (c.name, c.notification) for c in client if c.notification]
 

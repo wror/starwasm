@@ -294,9 +294,8 @@ standard input.
     the end of the list, and the last one made is the relation's *current
     member*; the relation counts as changed (even if the member is the
     same as before), so what reads it is recomputed. Any other change that
-    the relation reads (what its fields with triggers, its field `del`, or
-    its conditions read: see below) recomputes every member, each keeping
-    its place.
+    the relation reads (what its field `del` or its conditions read: see
+    below) recomputes every member, each keeping its place.
   - Keys: a member's key, its `id`, is, for a block with a field `id` of
     its own, that field (computed for the event: the member is exactly as
     written, and is replaced by the next one with that id); else the
@@ -359,11 +358,12 @@ standard input.
   - Members are computed field by field, in dependency order, as a lone
     block is (above). In the block, the relation's name is the member
     being computed (a self-reference): its fields computed so far in this
-    update, the others as they were (for a new member, the identity). A
-    field with triggers of its own (`f on t: ...`) reads a field written
-    after it as it was before the update, as a definition with triggers
-    reads a later variable, so that field is computed after it. A field
-    that reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
+    update, the others as they were (for a new member, the identity). (In
+    a relation of instances, a component's definition with triggers,
+    which becomes a hidden field of the member, reads one written after it
+    as it was before the update, as a definition with triggers reads a
+    later variable, so that field is computed after it.) A field that
+    reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
     whenever its member is; another, when something it reads changed (a
     field of the member that it reads included); a new member's,
     always. (A nested block's fields each so.)
@@ -372,8 +372,8 @@ standard input.
     fields are (after the fields it reads as `name.field`), and must be a
     bool: True deletes the member, False
     keeps it, and anything else fails the update ("x.del is an int, not a
-    bool"); one that isn't computed (a field with triggers that haven't
-    fired) keeps it. A deleted member takes with it the members of
+    bool"); one that isn't computed (in a relation of instances, a
+    definition with triggers that haven't fired) keeps it. A deleted member takes with it the members of
     relations triggered by this one that have its `id` (a cascade). A
     member deleted at creation is never seen; one deleted and made again
     (its trigger fires again) comes back, fresh. `del` isn't a field of
@@ -388,43 +388,31 @@ standard input.
     0`). The type checker requires a bool. Tests:
     tests/extensions/reactive_relation_del*.star,
     reactive_relation_err_del_lone.star.
-  - Fields with triggers (in a relation with `on`): `field on t1, t2:
-    value` is computed only when one fires, and reads them as `x on t:`
-    does (one that didn't fire is None; a value that is "no event" keeps
-    the field's value). The relation's own triggers fire only for the
-    member they make, so in any other member a lone one reads as a trigger
-    that didn't fire: an existing member never takes a later event's
-    value. So with `a zombie on spawn`, `pos on spawn, tick: spawn ??
-    step(...)` starts where it spawned and steps on each tick, and a field
-    whose triggers don't include the relation's is None (unfired) until
-    one fires (`zombie.moves ?? 0`):
-
-        a zombie on spawn:
-            pos on spawn, tick: spawn ?? step(zombie.pos, human, [z.pos for z in zombie])
-            moves on tick: (zombie.moves ?? 0) + 1
-            del: zombie.pos in HOLES    # fallen into a hole
-
-        a scene on zombie:          # a member per zombie, same id, gone with it
-            label: "z" + str(zombie.id) + "@" + str(zombie.pos)
-
-    In the block, iterating over the relation itself (`[z.pos for z in
+  - A field can't have triggers of its own (`f on t:` in a block is an
+    error: "a field of a struct block can't have triggers (on)"). State
+    that each member keeps and steps on its own events is a component's,
+    in a relation of instances (below): its `return on t:` block's
+    definitions are computed when the member is made and when a trigger
+    fires. With `a zombie on spawn: new_zombie(spawn, tick, ...)`, a
+    zombie starts where it spawned and steps on each tick
+    (tests/extensions/reactive_component_return_on.star). In a member,
+    the relation's own triggers read as None unless they made it: an
+    existing member never takes a later event's value.
+  - In the block, iterating over the relation itself (`[z.pos for z in
     zombie]`) gives its members as they were before the update, so every
     member computes from the same picture (all the zombies move at once).
-  - An update in which a member has a None its definition doesn't allow
-    fails as a whole, as for any variable (an unfired field is fine).
-  - Rules: triggers (`on`) need contagious None (the default in a
-    reactive program); only the fields of a relation with triggers can
-    have them. Standard input can't assign a relation that reads reactive
+  - An update in which a member has an unhandled None fails as a whole,
+    as for any variable (an unfired field is fine).
+  - Rules: standard input can't assign a relation that reads reactive
     variables (it is computed). The type checker types the members field
-    by field (`T | None` for a field with triggers that don't include the
-    relation's).
-  - Code: parser.star (`parse_struct_def`, `parse_struct_block`'s field
-    triggers, `_iterated`), reactive.star (`_rel_def`; at run time
+    by field.
+  - Code: parser.star (`parse_struct_def`, `parse_struct_block`,
+    `_iterated`), reactive.star (`_rel_def`, `_no_field_on`; at run time
     `_r_rel`, `_r_key`, `_r_rel_member`), typecheck/infer.star
     (`_infer_on_relation`, `_on_shape`). Tests:
-    tests/extensions/reactive_relation*.star (reactive_relation_on.star:
-    the zombies; reactive_relation_on_relation.star: a relation triggered
-    by a relation), reactive_relation_err_*.star.
+    tests/extensions/reactive_relation*.star
+    (reactive_relation_on_relation.star: a relation triggered by a
+    relation, its state in a component), reactive_relation_err_*.star.
   - Read in a definition, a relation is its *current member*, the one
     last added; iterated over (a comprehension's `for m in x`, or the
     argument of a builtin that iterates, `len(x)`, `sorted(x)`, ...), it is

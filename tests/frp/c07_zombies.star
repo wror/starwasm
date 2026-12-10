@@ -16,8 +16,9 @@
 # Here each character is a member of a relation triggered by arrivals
 # (`a char on arrival:`): one is created per arrival (the four at the start,
 # given on standard input, and the portal's), each has its own fields,
-# computed member by member on every tick (`on arrival, tick`: the arrival
-# sets them, a tick steps them), and one is destroyed when its field del
+# computed member by member on every tick (a component's `return on
+# tick:` block: the arrival sets them, a tick steps them), and one is
+# destroyed when its field del
 # is True (a zombie in a hole). A character reads the others as
 # `[c for c in char]`: all of them, as they were before the tick (Sodium's
 # snapshot of the scene). A bite is a change of the kind field, which picks
@@ -86,12 +87,18 @@ start:                        # standard input: a character comes in
 portal on tick: struct(kind = "human", body = struct(x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = tick.n, period = 2, seed = tick.n)) if tick.n % 6 == 0 else None
 arrival : start ?? portal
 
-a char on arrival:
-    kind on arrival, tick: arrival.kind ?? turn(char, [c for c in char])
-    # (tick.n ?? 0: either trigger may not have fired, as far as the type
-    # checker knows; when arrival didn't, tick did)
-    body on arrival, tick: arrival.body ?? (chase(char.body, tick.n ?? 0, [c for c in char]) if char.kind == "zombie" else walk(char.body, tick.n ?? 0))
-    del: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES   # (7.5: destroyed)
+# (a component: its `return on tick:` definitions are computed when the
+# character arrives and on each tick; arrival, char's trigger, reads as
+# None in a character it didn't make; tick.n ?? 0: either may not have
+# fired, as far as the type checker knows; when arrival didn't, tick did;
+# char is the character itself, as it was: char.body is where it was)
+def character(tick):
+    return on tick:
+        kind: arrival.kind ?? turn(char, [c for c in char])
+        body: arrival.body ?? (chase(char.body, tick.n ?? 0, [c for c in char]) if kind == "zombie" else walk(char.body, tick.n ?? 0))
+        del: kind == "zombie" and (body.x, body.y) in HOLES   # (7.5: destroyed)
+
+a char on arrival: character(tick)
 
 def show(t, chars):
     hs = [c.id for c in chars if c.kind == "human"]

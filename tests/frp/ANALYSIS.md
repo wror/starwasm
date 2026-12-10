@@ -289,15 +289,12 @@ with two constructs:
   ends itself on mouse-up: flatMapLatest's takeUntil). Where the natural
   description is a condition (the selected channel), it takes an event
   to make the instance and the condition's negation to end it.
-- **Many of a kind, created at run time** (the zombies): a relation with
-  a trigger, `a char on arrival:`, and a field `del` (a zombie in a
-  hole). A member per
-  arrival, each with its own fields stepped on each tick
-  (`body on arrival, tick: ...`), reading all the others as they were
+- **Many of a kind, created at run time** (the zombies): a relation of
+  instances, `a char on arrival: character(tick)`, whose component's
+  `return on tick:` block gives each member its own fields, set on
+  arrival and stepped on each tick, reading all the others as they were
   before the tick (`[c for c in char]`, Sodium's snapshot of the scene),
-  and removed when `del` is True. (The same logic can be a component,
-  `a zombie on spawn: new_zombie(...)`, with state of its own:
-  tests/extensions/reactive_relation_instances.star.) A bite is a change of the kind
+  and a field `del` (a zombie in a hole): removed when it is True. A bite is a change of the kind
   field, which picks the logic: the switch is data, not a replaced
   graph, but the logic stays per character.
 - **sample** is an observer, which runs after each update with the

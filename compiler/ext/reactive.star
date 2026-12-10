@@ -582,6 +582,11 @@ def transform(cg, mc):
     """Check where reactive variables are defined and used, and rewrite the
     main module as described at the top."""
     main = mc["mods"][0]
+    # a field of a struct block can't have triggers of its own (a
+    # component's `return:` block can: its fields are definitions)
+    for s in main["stmts"]:
+        if s["kind"] == "reactive" and s["value"].get("block", False):
+            _no_field_on(s["value"], main)
     # components (ext/component.star): instances expanded, defs removed
     main["stmts"], errors = expand_components(main["stmts"])
     if errors:
@@ -770,9 +775,6 @@ def transform(cg, mc):
         elif k == "reactive":
             if s["value"].get("block", False):
                 _no_del(s["value"], main, "a lone variable's block")
-            for a in s["value"].get("args", []) if s["value"].get("block", False) else []:
-                if a.get("on") != None:
-                    _err(main, a["pos"], "only a field of a relation with triggers (a name on t:) can have triggers (on)")
             name = s["name"]
             posn = s["pos"]
             relation = False  # (relations: _rel_def)
@@ -997,6 +999,16 @@ def transform(cg, mc):
 # shared field ending in "id", or its id); any other change (what fields
 # with triggers, or the field del, read) recomputes every member; a member
 # whose field del is True is deleted (_r_rel).
+
+def _no_field_on(block, main):
+    """No field of struct block `block` (nested ones included) has
+    triggers of its own (`f on t: ...`)."""
+    for a in block.get("args", []):
+        if a.get("on") != None:
+            _err(main, a["pos"], "a field of a struct block can't have triggers (on): give them to the definition " +
+                                 "(`x on t:`, `a name on t:`), or make the field a definition of a component (`return on t:`)")
+        if a["value"].get("block", False):
+            _no_field_on(a["value"], main)
 
 def _no_del(block, main, where):
     """A struct block's field del is only a relation's (top level)."""
@@ -1257,8 +1269,8 @@ def _field_order(main, block, self, extra = {}):
     those in extra[f] (a join's: see _rel_def), else in source order. Fields
     reading each other (a cycle) are an error: a field reads its own
     previous value, but every other field as computed in this update.
-    The exception, as at top level: a field with triggers of its own
-    (`f on t: ...`, in a relation with triggers) reads a field after it
+    The exception, as at top level: a field with triggers of its own (a
+    component's definition, in a relation of instances) reads a field after it
     in the block as it was before the update, so that one comes after
     it. Only the block's own fields are ordered; a nested block's fields
     are computed in order."""

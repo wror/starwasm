@@ -2,7 +2,7 @@
 # of its definitions, with those triggers, computed when the instance is
 # made and then whenever a trigger fires (not on other changes); in it, a
 # field reads itself, the first time, as None (not the identity), so `??`
-# gives its first value. Here, reactive_relation_on.star's zombies: a
+# gives its first value. Here, the zombies of a relation of instances: a
 # zombie starts where it spawned, steps toward the human on each tick, and
 # is removed once it falls in a hole; moves counts its ticks. The errors
 # of the first step (step(None, ...)) become a None that `??` replaces:
