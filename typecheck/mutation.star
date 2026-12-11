@@ -635,9 +635,12 @@ def _stmts(cx, fr, stmts):
             if s["op"] == "=":
                 _bind(cx, fr, s["lhs"], v, {})
             else:
-                # x op= y: in place, for a list (x += y is x.extend(y))
+                # x op= y: in place, for a list (x += y is x.extend(y));
+                # any other op= rebinds x (x = x op y), as does += of a
+                # number or a string (a list += 1 fails: nothing changes)
                 t = _expr(cx, fr, s["lhs"], {})
-                _mutates(cx, fr, t, s["lhs"]["pos"], _text(s["lhs"]) + " " + s["op"])
+                if s["op"] in ("+=", "|=") and s["rhs"]["kind"] not in ("int", "float", "string"):
+                    _mutates(cx, fr, t, s["lhs"]["pos"], _text(s["lhs"]) + " " + s["op"])
                 if s["lhs"]["kind"] in ("index", "dot"):
                     _bind(cx, fr, s["lhs"], v, {})
                 else:

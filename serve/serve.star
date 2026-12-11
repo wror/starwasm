@@ -427,7 +427,8 @@ def _static(server, path):
     parts = name.split("/")
     if [p for p in parts if p == "" or p.startswith(".")] or (len(parts) > 1 and parts[0] != "static"):
         return None
-    for ext, ctype in STATIC.items():
+    types = dict(STATIC, **{".html": HTML["Content-Type"]}) if parts[0] == "static" else STATIC  # (static/'s pages aren't templates)
+    for ext, ctype in types.items():
         if name.endswith(ext) and is_file(server["templates"] + "/" + name):
             return 200, {"Content-Type": ctype}, read_file(server["templates"] + "/" + name)
     return None
@@ -464,7 +465,7 @@ def _vars(server, query, me = None):
     vars["messages"] = []  # (what the program said to the last POST: handle)
     if server.get("users", False):
         vars[USERS] = [_public(m) for m in vars.get(USERS) or []]
-        vars["me"] = _public(me)
+        vars["me"] = _public(me) if me != None else False  # (so `$if="me" $else="a.html b.html"` picks b)
     # the query's parameters, as text: `$query.day` (one a template names
     # but the query hasn't is "")
     vars["query"] = dict({n: "" for n in server.get("query_names", [])}, **query)

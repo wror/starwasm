@@ -317,8 +317,14 @@ standard input.
     the end of the list, and the last one made is the relation's *current
     member*; the relation counts as changed (even if the member is the
     same as before), so what reads it is recomputed. Any other change that
-    the relation reads (what its field `del` or its conditions read: see
-    below) recomputes every member, each keeping its place.
+    the relation reads (what its fields read besides the triggers, what
+    its field `del` or its conditions read: see below) recomputes every
+    member, each keeping its place. In a member recomputed so, a trigger
+    reads as None (below), and a field that reads it and the change is
+    recomputed too: `when: book(request, appointment.when, slots)` keeps
+    the member's value when there is no request (`appointment.when`, its
+    own previous value), where `book(request, slots) ?? appointment.when`
+    would also swallow a `fail` of `book` (examples/mikvah/).
   - Keys: a member's key, its `id`, is, for a block with a field `id` of
     its own, that field (computed for the event: the member is exactly as
     written, and is replaced by the next one with that id); else the
@@ -936,7 +942,8 @@ standard input.
     says so.
   - The host moves time. On standard input that is `time : t` lines (or
     `time : t; x : value`, an event with its time). bin/starserve sends
-    the time (seconds since it started) with every update it makes, and,
+    the time (Unix time: seconds since 1970, UTC; on startup too) with
+    every update it makes, and,
     every few milliseconds, checks whether the program's alarm is due and
     then sends it the time: so `debounce`, timeouts and animations run in
     real time.
@@ -2429,8 +2436,15 @@ reads no other becomes a line of the program's standard input.
   `$order.symbol`), a lone variable its value (None, shown as nothing,
   until it has one), and `xError` is there for each relation x. A query
   parameter named like a relation, `edit?order=3`, makes that variable the
-  member with that `id` instead (404 if there is none). The template
-  language HTML-escapes the strings it substitutes.
+  member with that `id` instead (404 if there is none); so does one named
+  like a list a variable computes. `?slot.day=Monday&slot.prep=bath`
+  selects by fields instead: the last member whose fields, as text, are
+  those (404 if none is). And `query` is the query's parameters, as text:
+  `$query.contact` (one a template names but the query hasn't is `""`),
+  so a GET form can carry what a user chose from page to page without
+  the program storing it (examples/mikvah/: a day, then a time, then
+  payment). The template language HTML-escapes the strings it
+  substitutes.
 - A POST to `<name>`: if its definition is a struct block, the form
   fields named like the block's fields are converted to the type of the
   block's value when that is a literal (an int, a float, a bool, else a
@@ -2613,7 +2627,7 @@ reads no other becomes a line of the program's standard input.
     from>`); a wrong one renders the page again with `error`. `POST
     /logout` forgets it (to `/`, unless `?next=`).
   - `me`: every page has the user logged in (their member, without
-    `password`), shown as nothing when there is none:
+    `password`), False when there is none:
     `<nav $if="me" $else="account.html anonymous.html"/>` (an `$if` with
     alternatives takes any value by its truth). The `user` relation's
     members are without `password` too.
@@ -2621,7 +2635,12 @@ reads no other becomes a line of the program's standard input.
     redirect to `/login`, if there is a login page; else 403), and its
     member gets the field `user`, the user's name (whatever the form
     says): an implicit relation's members have it (the type checker
-    knows: `str`), and so does a struct block with a field `user`. Who may
+    knows: `str`), and so does a struct block with a field `user`.
+    Except: the names in the reactive variable `anonymous_posts` (a
+    list of strings) take posts from anyone, the user `""` when no one is
+    logged in (`anonymous_posts : ["appointment_request"]` in
+    examples/mikvah/, whose visitors book without an account). Signing
+    up is open only if `"user"` is among them, or for the first user. Who may
     do what is the program's to say, with `fail`: in examples/tasks/,
     only a task's owner may change it (`owner: owner(task.owner ?? "",
     task_request.user)`).

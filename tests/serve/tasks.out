@@ -7,6 +7,7 @@ HTTP/1.1 200 OK
 <title>Tasks</title>
 <header>
   <h1>Tasks</h1>
+<nav><a href="/login">Log in</a> · <a href="/signup">Sign up</a></nav>
 </header>
 <main>
   <p>0 open</p>
