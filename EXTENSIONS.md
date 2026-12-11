@@ -316,15 +316,15 @@ standard input.
     added or changed in the update. A member recomputed this way goes to
     the end of the list, and the last one made is the relation's *current
     member*; the relation counts as changed (even if the member is the
-    same as before), so what reads it is recomputed. Any other change that
-    the relation reads (what its fields read besides the triggers, what
-    its field `del` or its conditions read: see below) recomputes every
-    member, each keeping its place. In a member recomputed so, a trigger
-    reads as None (below), and a field that reads it and the change is
-    recomputed too: `when: book(request, appointment.when, slots)` keeps
-    the member's value when there is no request (`appointment.when`, its
-    own previous value), where `book(request, slots) ?? appointment.when`
-    would also swallow a `fail` of `book` (examples/mikvah/).
+    same as before), so what reads it is recomputed. With `on`, what
+    the block's other fields read is read when a trigger fires, as in a
+    lone `x on t:`, and a change of it alone doesn't recompute members:
+    in `a task on task_request:` a field `who: user.display` keeps the
+    name the user had when the task was made (a page that wants the
+    user's name now looks it up in `user`). Only a change of what the
+    field `del` or the conditions read (see below) recomputes every
+    member, each keeping its place. (Without `on` there is nothing else:
+    everything the block reads is a trigger.)
   - Keys: a member's key, its `id`, is, for a block with a field `id` of
     its own, that field (computed for the event: the member is exactly as
     written, and is replaced by the next one with that id); else the

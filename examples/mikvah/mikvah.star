@@ -164,13 +164,10 @@ def asked(request):
     m = from_clock(request.at)
     return ((days[0] ?? -1) if days else -1), m
 
-def booking(request, before, appointments, configs):
+def booking(request, appointments, configs):
     """The day (iso) and minute of the appointment a request asks for, or
     fail(): a day and time it names, not after the mikvah opened that day,
-    and not anyone else's. Without a request (a member recomputed for a
-    change of day_config), what it had: before."""
-    if (request.time ?? "") == "":
-        return before
+    and not anyone else's."""
     day, m = asked(request)
     if day < 0 or m < 0:
         fail("pick a day and a time")
@@ -188,7 +185,7 @@ an appointment on appointment_request:
     id: digits(appointment_request.contact)
     owner: ""                        # no one's: only the admins see it
     contact: digits(appointment_request.contact)
-    when: booking(appointment_request, appointment.when, [a for a in appointment], [c for c in day_config])
+    when: booking(appointment_request, [a for a in appointment], [c for c in day_config])
     day: appointment.when[0]
     minute: appointment.when[1]
     arrival: appointment_request.at
