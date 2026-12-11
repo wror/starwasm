@@ -35,3 +35,8 @@ a task on task_request:
 # What the index page shows: open tasks first.
 board : sorted(task, key = lambda t: (t.done, t.id))
 open_count : len([t for t in task if not t.done])
+
+# What the program prints in reaction to a post is shown on the page the
+# post goes to next, as `messages` (Django's messages).
+said : ("Deleted “%s”" if (task_request.remove ?? "") == "yes" else "Saved “%s”") % task_request.title
+print(said)

@@ -121,6 +121,11 @@ button {
 button:hover { filter: brightness(1.1); }
 [aria-invalid="true"] { border-color: var(--alert); outline: 1px solid var(--alert); }
 
+[role="status"] {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
 [role="alert"] {
   padding: 0.6rem 0.9rem;
   color: var(--alert);

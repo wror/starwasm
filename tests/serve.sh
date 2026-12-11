@@ -153,6 +153,8 @@ b="-b out/serve_tasks_b.jar -c out/serve_tasks_b.jar"
   req $b -e $u/ -d 'id=1&name=alice' "$u/user"
   req $a -H "Origin: http://evil.example" -e $u/ -d 'title=forged' $u/task_request
   req $a -H "Origin: $u" -e "$u/edit?task=1" -d 'id=1&title=Write docs&done=on' "$u/task_request?next=/"
+  req $a $u/
+  req $a $u/
   req $u/api/task
   req $a $u/api/user
   req $b $u/admin
