@@ -17,6 +17,9 @@ a user:
     name: ""
     password: ""
 
+# Anyone may sign up (else only an admin could add users, at /admin/user).
+anonymous_posts : ["user"]
+
 # Who may use /admin, the pages the server makes for every reactive
 # variable (EXTENSIONS.md, "Admin").
 admins : ["alice"]

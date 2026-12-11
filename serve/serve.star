@@ -187,6 +187,24 @@ def _forms(dir):
         fail("\n".join(["%s/%s:%d:%d: %s" % (dir, f, p[0], p[1], m) for f, p, m in errors]))
     return forms
 
+def _query_names(dir):
+    """The names the templates in dir read of `query` ($query.day): a page
+    has them, "" when its query hasn't."""
+    out = []
+    for n in sorted(list_dir(dir)):
+        if not n.endswith(".html") or not is_file(dir + "/" + n):
+            continue
+        src = read_file(dir + "/" + n)
+        for part in src.split("query.")[1:]:
+            end = 0
+            for c in part.elems():
+                if c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789":
+                    break
+                end += 1
+            if end > 0 and part[:end] not in out:
+                out.append(part[:end])
+    return out
+
 def _list_template_fields(src, path, reactives):
     """src with the fields of each field template (`*f: card.f ?? bank.f`)
     that reads an implicit relation the forms post to listed (`*f in
@@ -243,16 +261,18 @@ def start(config):
         "values": {name: [] if r["relation"] else None for name, r in reactives.items()},
         "templates": config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
+        "query_names": _query_names(config["templates"]),
         "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
         "run": config["id"],
         "seq": 0,
         "changed": {},  # the variables changed since grpc.star last looked
         # time (EXTENSIONS.md, "Time"): a source `time` gets the time, in
-        # seconds since the server started, with each update; with a
+        # seconds since 1970 (UTC), on startup and with each update; with a
         # variable `alarm`, tick() sends it when the alarm is due
         "timed": "time" in reactives and reactives["time"]["source"],
     }
-    _exchange(server, [])  # startup's output (and a journal's replay)
+    # startup's output (and a journal's replay), and the time now
+    _exchange(server, ["time : %r" % now()] if server["timed"] else [])
     return server
 
 def _exchange(server, lines):
@@ -445,15 +465,31 @@ def _vars(server, query, me = None):
     if server.get("users", False):
         vars[USERS] = [_public(m) for m in vars.get(USERS) or []]
         vars["me"] = _public(me)
+    # the query's parameters, as text: `$query.day` (one a template names
+    # but the query hasn't is "")
+    vars["query"] = dict({n: "" for n in server.get("query_names", [])}, **query)
+    wanted = {}  # name -> {field: text}: ?order=3 is id 3, ?slot.day=Monday a field
     for k, v in query.items():
-        r = server["reactives"].get(k)
-        if r == None or not r["relation"]:
+        name, dot, f = k.partition(".")
+        r = server["reactives"].get(name)
+        if r == None or type(vars.get(name)) != "list" or (dot != "" and not _is_name(f)):
             continue
-        found = [m for m in vars[k] if type(m) == "dict" and str(m.get("id")) == v]
+        wanted.setdefault(name, {})[f if dot != "" else "id"] = v
+    for name, fields in wanted.items():
+        found = [m for m in vars[name] if type(m) == "dict" and
+                 not [f for f, v in fields.items() if _text(m.get(f)) != v]]
         if not found:
-            return None, "no %s %s" % (k, v)
-        vars[k] = found[-1]
+            return None, "no %s %s" % (name, ", ".join(["%s=%s" % (f, v) for f, v in sorted(fields.items())]) if list(fields) != ["id"] else fields["id"])
+        vars[name] = found[-1]
     return vars, None
+
+def _text(v):
+    """v as a form, or a query, writes it."""
+    if v == None:
+        return ""
+    if type(v) == "bool":
+        return "on" if v else ""
+    return str(v)
 
 def _page(server, name, vars, status = 200):
     """Template name rendered with vars. A form on it that edits a member
@@ -626,7 +662,7 @@ def _post(server, req, name, me = None):
         for fname, kind, _ in rel["fields"]:
             c = checks.get(fname)
             if fname == "user" and server.get("users", False) and not signup:
-                args.append("user = " + _source(me["name"]))  # (whatever the form says)
+                args.append("user = " + _source(me["name"] if me != None else ""))  # (whatever the form says; "": no one's)
                 continue
             if signup and fname == "password" and member != None and form.get("password", "") == "":
                 form.pop("password", None)  # (unchanged: the member's)
@@ -671,7 +707,7 @@ def _post(server, req, name, me = None):
             said = [l for l in log if l.strip() != ""]
             if said:  # (what the program printed: the next page's messages)
                 headers["Set-Cookie"] = "%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(said)))
-            if signup and (member == None or (me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
+            if signup and ((member == None and me == None) or (member != None and me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
                 cookies = [headers["Set-Cookie"]] if "Set-Cookie" in headers else []
                 headers["Set-Cookie"] = "\n".join(cookies + [_session(form.get("name") or member["name"])])  # (several: a line each)
             return 303, headers, ""
@@ -771,6 +807,20 @@ def _logout(server, req):
     nxt = _next(req, server, "logout") if req.get("query", {}).get("next") else "/"
     return 303, {"Location": nxt, "Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % SESSION}, ""
 
+def _may_post(server, me, name):
+    """May me (None: no one logged in) post to name? Without users,
+    anyone; with users, a user, and anyone to the names in the reactive
+    variable `anonymous_posts` (a list: `anonymous_posts : ["user"]` lets
+    anyone sign up; `["appointment_request"]` anyone book), which a POST
+    then gets as the user "", no one's. Signing up is open too while
+    there is no user (the first is made so)."""
+    if not server.get("users", False) or me != None:
+        return True
+    anyone = server["values"].get("anonymous_posts")
+    if type(anyone) == "list" and name in anyone:
+        return True
+    return name == USERS and not server["values"].get(USERS)
+
 def _same_origin(req):
     """Was req sent by a page of this server, as far as its Origin says (a
     browser sends one with every POST)? Against cross-site request
@@ -853,7 +903,7 @@ def _admin_fields(server, name):
     r = server["reactives"][name]
     if not r["source"] or r.get("errors_of") != None or r["fields"] == None:
         return None
-    return [(f, k) for f, k, _ in r["fields"] if f not in ("time", "user") and not (name == USERS and f == "password")]
+    return [(f, k) for f, k, _ in r["fields"] if f not in ("time", "user")]
 
 def _columns(members):
     cols = []
@@ -918,7 +968,9 @@ def _admin(server, path, query, me, error = None):
         if id != "new":
             body.append('    <input type="hidden" name="id" value="%s">' % _esc(id))
         for f, kind in fields:
-            if kind == "bool":
+            if name == USERS and f == "password":
+                body.append('    <label>%s <input name="%s" type="password"%s></label>' % (f, f, " required" if id == "new" else ""))
+            elif kind == "bool":
                 body.append('    <label><input type="checkbox" name="%s"> %s</label>' % (f, f))
             elif kind == "int":
                 body.append('    <label>%s <input name="%s" type="number" step="1"></label>' % (f, f))
@@ -988,7 +1040,7 @@ def _api(server, req, me):
     changed} or {"error": ..., "fields": [the fields that are wrong]}.
     With users, only for a user logged in (else 401)."""
     name = req["path"][len("/api"):].strip("/")
-    if server.get("users", False) and me == None and not (req["method"] == "POST" and name == USERS):
+    if server.get("users", False) and me == None and not (req["method"] == "POST" and _may_post(server, me, name)):
         return _json(401, {"error": "log in first"})
     names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") == None])
     if name == "":
@@ -1065,7 +1117,7 @@ def _handle(server, req):
             allow = "GET, HEAD" if _template(server, path) != None else ""
             why = "holds the errors of " + r["errors_of"] if r.get("errors_of") != None else "is computed from other reactive variables"
             return _status(405, "%s %s: it can't be posted to" % (name, why), {"Allow": allow})
-        if server.get("users", False) and me == None and name != USERS:
+        if not _may_post(server, me, name):
             if _template(server, "/login") != None:
                 return 303, {"Location": "/login?next=" + _back(req).replace("%", "%25").replace("&", "%26").replace("#", "%23")}, ""
             return _status(403, "forbidden: log in first")
