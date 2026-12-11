@@ -55,6 +55,14 @@ start
   req -g -e $u/new -d 'symbol=N&qty=2&price=3' "$u/order_request?next=/edit?order={id}"
   req -e "$u/edit?order=3" -d 'id=3&cancel=yes' "$u/order_request?next=/"
   req -d 'value=1' $u/orderError
+  req $u/api
+  req -H 'Content-Type: application/json' -d '{"symbol": "IBM", "qty": 10, "price": 99.5}' $u/api/order_request
+  req -H 'Content-Type: application/json' -d '{"symbol": "IBM", "qty": 0}' $u/api/order_request
+  req -H 'Content-Type: application/json' -d '{"id": 4, "qty": 20}' $u/api/order_request
+  req -H 'Content-Type: application/json' -d 'nope' $u/api/order_request
+  req -H 'Content-Type: application/json' -d '{}' $u/api/order
+  req "$u/api/order?id=4"
+  req "$u/api/order?id=99"
   req $u/index
   req "$u/edit?order=9"
   req $u/nosuch
@@ -145,6 +153,8 @@ b="-b out/serve_tasks_b.jar -c out/serve_tasks_b.jar"
   req $b -e $u/ -d 'id=1&name=alice' "$u/user"
   req $a -H "Origin: http://evil.example" -e $u/ -d 'title=forged' $u/task_request
   req $a -H "Origin: $u" -e "$u/edit?task=1" -d 'id=1&title=Write docs&done=on' "$u/task_request?next=/"
+  req $u/api/task
+  req $a $u/api/user
   req $b $u/admin
   req $a $u/admin
   req $a "$u/admin/task?sort=-title&q=docs"
