@@ -121,3 +121,47 @@ else
   diff tests/serve/payment.out out/serve_payment.got | head -30 | sed 's/^/    /'
   exit 1
 fi
+
+# users (examples/tasks/): signing up, logging in and out, `me`, the field
+# `user`, what only a task's owner may do, and a post from another site
+program=examples/tasks/tasks.star
+journal=out/serve_tasks.journal
+rm -f "$journal" out/serve_tasks_*.jar
+echo 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f > "$journal.secret"
+start
+a="-b out/serve_tasks_a.jar -c out/serve_tasks_a.jar"
+b="-b out/serve_tasks_b.jar -c out/serve_tasks_b.jar"
+{
+  req $u/
+  req -e $u/ -d 'title=x' $u/task_request
+  req -e $u/signup -d 'name=alice&password=short' "$u/user?next=/"
+  req $a -e $u/signup -d 'name=alice&password=secret123' "$u/user?next=/"
+  req -e $u/signup -d 'name=alice&password=other1234' "$u/user?next=/"
+  req $a -e $u/ -d 'title=Write <docs>' $u/task_request
+  req $a $u/
+  req $b -e "$u/login?next=/edit?task=1" -d 'name=alice&password=wrong' $u/login
+  req $b -e $u/signup -d 'name=bob&password=bobsecret' "$u/user?next=/"
+  req $b -e "$u/edit?task=1" -d 'id=1&title=mine now&user=alice' "$u/task_request?next=/"
+  req $b -e $u/ -d 'id=1&name=alice' "$u/user"
+  req $a -H "Origin: http://evil.example" -e $u/ -d 'title=forged' $u/task_request
+  req $a -H "Origin: $u" -e "$u/edit?task=1" -d 'id=1&title=Write docs&done=on' "$u/task_request?next=/"
+  req $a -d '' $u/logout
+  req $a $u/edit?task=1
+  stop
+  start
+  echo "== after a restart"
+  req $b -e "$u/login?next=/edit?task=1" -d 'name=bob&password=bobsecret' $u/login
+  req $b "$u/edit?task=1"
+} > out/serve_tasks.raw
+stop
+sed 's/^\(Set-Cookie: session=\)[^;]*/\1.../' out/serve_tasks.raw > out/serve_tasks.got
+if cmp -s tests/serve/tasks.out out/serve_tasks.got; then
+  echo "serve tasks: ok ($(grep -c '^== ' out/serve_tasks.got) requests)"
+else
+  echo "serve tasks: MISMATCH (expected vs got)"
+  diff tests/serve/tasks.out out/serve_tasks.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+if grep -q secret123 "$journal"; then
+  echo "serve tasks: a password is in the journal"; exit 1
+fi

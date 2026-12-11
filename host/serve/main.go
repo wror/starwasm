@@ -20,6 +20,9 @@
 //	--root=DIR         the starwasm checkout (default: the parent of this
 //	                   binary's directory)
 //	--now=TEXT         the time given to every request, instead of the clock's
+//	--secret=FILE      the key that signs session cookies (made if there is
+//	                   none; default: the journal's name + ".secret", or,
+//	                   without a journal, a key for this run only)
 //	--descriptor_set=FILE  a binary FileDescriptorSet: the program's proto
 //	                   module's (as host/run.mjs's), and the services for gRPC
 //	--grpc=HOST:PORT   serve the methods the program answers over gRPC
@@ -197,6 +200,7 @@ func main() {
 	addr := "localhost:8080"
 	templates, root, now := "", "", ""
 	descriptorSet, grpcAddr := "", ""
+	secret, journal := "", ""
 	targets := map[string]string{}
 	timeout := 30 * time.Second
 	run := []starlark.Value{}
@@ -231,7 +235,12 @@ func main() {
 				os.Exit(2)
 			}
 			timeout = d
-		case strings.HasPrefix(a, "--journal="), a == "--globalreassign", a == "--recursion",
+		case strings.HasPrefix(a, "--secret="):
+			secret = strings.TrimPrefix(a, "--secret=")
+		case strings.HasPrefix(a, "--journal="):
+			journal = strings.TrimPrefix(a, "--journal=")
+			run = append(run, starlark.String(a))
+		case a == "--globalreassign", a == "--recursion",
 			a == "--contagiousnone", a == "--nocontagiousnone":
 			run = append(run, starlark.String(a))
 		default:
@@ -288,7 +297,22 @@ func main() {
 	nowFn := func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 		return starlark.Float(time.Since(started).Seconds()), nil
 	}
+	// the key that signs session cookies: --secret's file, else one next
+	// to the journal (so that sessions outlast a restart, as the data
+	// does), else one for this run
+	if secret == "" && journal != "" {
+		secret = journal + ".secret"
+	}
+	sig, err := newSigner(secret)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "starserve:", err)
+		os.Exit(1)
+	}
 	predeclared := starlark.StringDict{
+		"hash_password":  starlark.NewBuiltin("hash_password", hashPassword),
+		"check_password": starlark.NewBuiltin("check_password", checkPassword),
+		"sign":           starlark.NewBuiltin("sign", sig.sign),
+		"unsign":         starlark.NewBuiltin("unsign", sig.unsign),
 		"now":        starlark.NewBuiltin("now", nowFn),
 		"read_file":  starlark.NewBuiltin("read_file", readFile),
 		"write_file": starlark.NewBuiltin("write_file", writeFile),
@@ -463,6 +487,12 @@ func main() {
 		req.SetKey(starlark.String("host"), starlark.String(r.Host))
 		req.SetKey(starlark.String("form"), form)
 		req.SetKey(starlark.String("time"), starlark.String(at))
+		req.SetKey(starlark.String("origin"), starlark.String(r.Header.Get("Origin")))
+		cookies := starlark.NewDict(0)
+		for _, c := range r.Cookies() {
+			cookies.SetKey(starlark.String(c.Name), starlark.String(c.Value))
+		}
+		req.SetKey(starlark.String("cookies"), cookies)
 
 		mu.Lock()
 		res, err := starlark.Call(thread, globals["handle"], starlark.Tuple{server, req}, nil)

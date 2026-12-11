@@ -29,7 +29,7 @@
 
 load("../compiler/ext/field_template.star", "expand_field_templates")
 load("../compiler/parser.star", "parse_file")
-load("../template/template.star", "form_types", "refill", "render")
+load("../template/template.star", "USERS", "form_types", "refill", "render", "server_fields")
 
 MARK = "%serve "
 SYNC = "_serve_sync"
@@ -172,8 +172,7 @@ def analyze(src, filename, forms = {}):
         t = forms[name]
         form = {f: (_KINDS[k], opt) for f, k, opt in t["fields"]}
         fields = [(f, _KINDS[k], None) for f, k, _ in t["fields"]]
-        if "time" not in form:
-            fields.append(("time", "string", None))
+        fields += [(f, _KINDS[k], None) for f, k in server_fields(forms)[name]]
         out[name] = {"relation": True, "source": True, "fields": fields, "type": "string", "form": form, "implicit": True,
                      "checks": t["checks"]}
         out[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
@@ -223,8 +222,9 @@ def start(config):
         if name not in reactives:
             reactives[name] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
             reactives[name + "Error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
+    users = USERS in forms
     for name, t in forms.items():
-        if name not in reactives:
+        if name not in reactives and not (users and name in ("login", "logout")):
             file, pos = t["forms"][0]
             print("starserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
                 config["templates"], file, pos[0], pos[1], name))
@@ -242,6 +242,7 @@ def start(config):
         "reactives": reactives,
         "values": {name: [] if r["relation"] else None for name, r in reactives.items()},
         "templates": config["templates"],
+        "users": users,  # a form posts to /user: there are users (_me)
         "run": config["id"],
         "seq": 0,
         "changed": {},  # the variables changed since grpc.star last looked
@@ -405,24 +406,57 @@ def _static(server, path):
             return 200, {"Content-Type": ctype}, read_file(server["templates"] + "/" + name)
     return None
 
-def _vars(server, query):
+def _public(m):
+    """A user, as pages see one: without the password's hash."""
+    return {k: v for k, v in m.items() if k != "password"} if type(m) == "dict" else m
+
+def _vars(server, query, me = None):
     """A page's variables: every reactive variable (a relation is its list
     of members), except that a query parameter named like a relation
     (?order=3) makes it the member with that id. Returns (vars, None), or
     (None, what is missing)."""
     vars = dict(server["values"])
+    if server.get("users", False):
+        vars[USERS] = [_public(m) for m in vars.get(USERS) or []]
+        vars["me"] = _public(me)
     for k, v in query.items():
         r = server["reactives"].get(k)
         if r == None or not r["relation"]:
             continue
-        found = [m for m in server["values"][k] if type(m) == "dict" and str(m.get("id")) == v]
+        found = [m for m in vars[k] if type(m) == "dict" and str(m.get("id")) == v]
         if not found:
             return None, "no %s %s" % (k, v)
         vars[k] = found[-1]
     return vars, None
 
 def _page(server, name, vars, status = 200):
-    return status, HTML, render(server["templates"] + "/" + name, _shown(vars), read_file)
+    """Template name rendered with vars. A form on it that edits a member
+    (a form with an input id, posting to a relation that is a source)
+    shows that member: its inputs get the member's values, as a POST of
+    the form would have sent them (_text), its checkboxes are checked as
+    they are, its selects choose them."""
+    body = render(server["templates"] + "/" + name, _shown(vars), read_file)
+    for target, r in server["reactives"].items():
+        if r["relation"] and r["source"] and r.get("errors_of") == None and ("action=\"/" + target) in body:
+            body = refill(body, target, lambda id: _member_values(server, target, id))
+    return status, HTML, body
+
+def _member_values(server, name, id):
+    """The member of relation name with id (text), as a form sends it: a
+    dict of field to text (a False or a None not sent), or None if there is no
+    such member."""
+    if id == None:
+        return None
+    found = [m for m in server["values"][name] if type(m) == "dict" and str(m.get("id")) == id]
+    if not found:
+        return None
+    out = {}
+    for k, v in found[-1].items():
+        if v == True and type(v) == "bool":
+            out[k] = "on"
+        elif v != None and v != False and k != "password":
+            out[k] = str(v)
+    return out
 
 def _status(status, text, headers = {}):
     return status, dict(TEXT, **headers), text + "\n"
@@ -477,6 +511,8 @@ def _next(req, server, name):
     `action="/order_request?next=/edit?order={id}"` goes to the new order),
     else the page it came from (_back)."""
     nxt = req.get("query", {}).get("next", "")
+    if nxt == "":  # (a login page's, as /login?next=/x was asked for)
+        nxt = _unquote(_query(_back(req).partition("?")[2]).get("next", ""))
     if not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:
         return _back(req)
     if "{id}" in nxt:
@@ -485,7 +521,19 @@ def _next(req, server, name):
         nxt = nxt.replace("{id}", str(id) if id != None else "")
     return nxt
 
-def _post(server, req, name):
+def _unquote(s):
+    """s with its %XX escapes (of ASCII characters) decoded."""
+    parts = s.split("%")
+    out = [parts[0]]
+    for p in parts[1:]:
+        h = p[:2]
+        if len(h) == 2 and len([c for c in h.elems() if c in "0123456789abcdefABCDEF"]) == 2 and int(h, 16) < 128:
+            out.append(chr(int(h, 16)) + p[2:])
+        else:
+            out.append("%" + p)
+    return "".join(out)
+
+def _post(server, req, name, me = None):
     """A form posted to reactive variable name, one whose definition reads
     no other (a source). For a struct block, the form's fields named like
     the block's are converted to their types and checked as the forms say
@@ -496,7 +544,10 @@ def _post(server, req, name):
     is a precondition: the relation's member with the posted id must still
     have that value (else 409). Then redirects (_next), or, if it
     fails, renders the page it came from with `error` (422, or 409), its
-    form showing what was sent, the fields that are wrong marked."""
+    form showing what was sent, the fields that are wrong marked.
+    With users (_me), a field `user` is the name of me, who posts; a
+    post to /user is signing up (without an id: then me is the new user)
+    or changing one's own user (_users)."""
     rel = server["reactives"][name]
     checks = rel.get("checks", {})
     form = req["form"]
@@ -512,6 +563,11 @@ def _post(server, req, name):
         for m in server["values"][name]:
             if type(m) == "dict" and m.get("id") == id:
                 member = m
+    signup = server.get("users", False) and name == USERS
+    if signup:
+        status, wrong = _users(server, form, member, me, problems, invalid)
+        if wrong:
+            return _failed(server, req, name, me, problems, invalid, status)
     for k in sorted(form):
         r, dot, f = k.partition(".")
         if dot == "" or problems:
@@ -541,6 +597,11 @@ def _post(server, req, name):
         args = ["id = " + _source(id)] if id != None else []
         for fname, kind, _ in rel["fields"]:
             c = checks.get(fname)
+            if fname == "user" and server.get("users", False) and not signup:
+                args.append("user = " + _source(me["name"]))  # (whatever the form says)
+                continue
+            if signup and fname == "password" and member != None and form.get("password", "") == "":
+                form.pop("password", None)  # (unchanged: the member's)
             if fname not in form and member == None and c != None and c["required"]:
                 bad(fname, "is required")
                 continue
@@ -557,6 +618,8 @@ def _post(server, req, name):
                 if wrong != None:
                     bad(fname, wrong)
                     continue
+                if signup and fname == "password":
+                    v = hash_password(v)  # (the program, and its journal, never see a password)
             elif kind == "bool" and rel["form"].get(fname) == ("bool", False):
                 v = False  # (a checkbox not checked)
             elif fname == "time":
@@ -571,23 +634,104 @@ def _post(server, req, name):
         changed, log = _exchange(server, [line])
         failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
-            return 303, {"Location": _next(req, server, name)}, ""
+            headers = {"Location": _next(req, server, name)}
+            if signup:  # (logged in as the user signed up, or renamed)
+                headers["Set-Cookie"] = _session(form.get("name") or member["name"])
+            return 303, headers, ""
         problems.append(_program_error(log))
         for n in failed:  # (the field that would have been None: mark it, if the form has it)
             m = server["values"][n][-1] if server["values"][n] else None
             f = m.get("field", "") if type(m) == "dict" else ""
             if f in form and f not in invalid:
                 invalid.append(f)
+    return _failed(server, req, name, me, problems, invalid, status)
+
+def _failed(server, req, name, me, problems, invalid, status):
+    """The answer to a POST to name that failed: the page it came from
+    again, with `error`, its form as it was sent (_post)."""
+    form = req["form"]
     error = "; ".join(problems)
     back = _back(req)
     page = _template(server, back.partition("?")[0])
     if page == None:
         return _status(status, error)
-    vars, _ = _vars(server, _query(back.partition("?")[2]))
-    vars = vars if vars != None else dict(server["values"])
+    vars, _ = _vars(server, _query(back.partition("?")[2]), me)
+    if vars == None:  # (the member the page shows is gone)
+        return _status(status, error)
     vars["error"] = error
     status, headers, body = _page(server, page, vars, status)
     return status, headers, refill(body, name, form, invalid)
+
+# ------------------------------------------------------------------- users
+
+SESSION = "session"  # the cookie
+
+def _session(name):
+    """The Set-Cookie of a session of user name (signed: sign()). Lax: a
+    page of another site can link here, logged in, but not post here."""
+    return "%s=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d" % (SESSION, sign(name), 14 * 24 * 3600)
+
+def _me(server, req):
+    """The user who sent req: the member of relation user whose name its
+    session cookie names, or None (no users, not logged in, or no longer
+    a user)."""
+    if not server.get("users", False):
+        return None
+    token = req.get("cookies", {}).get(SESSION)
+    name = unsign(token) if token != None else None
+    if name == None:
+        return None
+    found = [m for m in server["values"].get(USERS) or [] if type(m) == "dict" and m.get("name") == name]
+    return found[-1] if found else None
+
+def _users(server, form, member, me, problems, invalid):
+    """What is wrong with a post to /user, before the program sees it:
+    signing up (no member) needs a name no one has and a password;
+    changing a user, being it. Appends to problems and invalid; returns
+    (status, whether anything is wrong)."""
+    if member != None and (me == None or me.get("id") != member.get("id")):
+        problems.append("you can change only your own user")
+        return 403, True
+    if member == None and form.get("id") != None:
+        problems.append("no user %s" % form["id"])
+        return 404, True
+    name = form.get("name", "").strip() if "name" in form or member == None else member.get("name")
+    if name == "":
+        problems.append("name is required")
+        invalid.append("name")
+    elif [m for m in server["values"].get(USERS) or [] if type(m) == "dict" and m.get("name") == name and m.get("id") != (member or {}).get("id")]:
+        problems.append("name %s is taken" % name)
+        invalid.append("name")
+    if "name" in form:
+        form["name"] = name
+    if member == None and form.get("password", "") == "":
+        problems.append("password is required")
+        invalid.append("password")
+    return 422, len(problems) > 0
+
+def _login(server, req, me):
+    """POST /login: name and password. Logs in (the session cookie) and
+    redirects (_next), or renders the page again with `error`."""
+    form = req["form"]
+    name = form.get("name", "").strip()
+    found = [m for m in server["values"].get(USERS) or [] if type(m) == "dict" and m.get("name") == name]
+    if not found or type(found[-1].get("password")) != "string" or not check_password(form.get("password", ""), found[-1]["password"]):
+        return _failed(server, req, "login", me, ["wrong name or password"], ["name", "password"], 422)
+    return 303, {"Location": _next(req, server, "login"), "Set-Cookie": _session(name)}, ""
+
+def _logout(server, req):
+    """POST /logout: forgets the session cookie, and redirects (_next, but
+    to / by default: the page may be for users)."""
+    nxt = _next(req, server, "logout") if req.get("query", {}).get("next") else "/"
+    return 303, {"Location": nxt, "Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % SESSION}, ""
+
+def _same_origin(req):
+    """Was req sent by a page of this server, as far as its Origin says (a
+    browser sends one with every POST)? Against cross-site request
+    forgery, with the cookie's SameSite."""
+    origin = req.get("origin", "")
+    host = req.get("host", "")
+    return origin == "" or origin in ("http://" + host, "https://" + host)
 
 def _program_error(log):
     """What the program said was wrong with an update, from what it printed
@@ -635,8 +779,15 @@ def handle(server, req):
     method = req["method"]
     if method == "HEAD":
         method = "GET"
+    me = _me(server, req)
     if method == "POST":
         name = path.strip("/")
+        if not _same_origin(req):
+            return _status(403, "forbidden: a page of another site posted this")
+        if server.get("users", False) and name == "login":
+            return _login(server, req, me)
+        if server.get("users", False) and name == "logout":
+            return _logout(server, req)
         r = server["reactives"].get(name)
         if r == None:
             return _status(404, "not found: POST to a reactive variable: " +
@@ -645,7 +796,11 @@ def handle(server, req):
             allow = "GET, HEAD" if _template(server, path) != None else ""
             why = "holds the errors of " + r["errors_of"] if r.get("errors_of") != None else "is computed from other reactive variables"
             return _status(405, "%s %s: it can't be posted to" % (name, why), {"Allow": allow})
-        return _post(server, req, name)
+        if server.get("users", False) and me == None and name != USERS:
+            if _template(server, "/login") != None:
+                return 303, {"Location": "/login?next=" + _back(req).replace("%", "%25").replace("&", "%26").replace("#", "%23")}, ""
+            return _status(403, "forbidden: log in first")
+        return _post(server, req, name, me)
     if method != "GET":
         return _status(405, "method not allowed", {"Allow": "GET, HEAD, POST"})
     static = _static(server, path)
@@ -654,7 +809,7 @@ def handle(server, req):
     page = _template(server, path)
     if page == None:
         return _status(404, "not found: no template " + path.strip("/"))
-    vars, missing = _vars(server, req.get("query", {}))
+    vars, missing = _vars(server, req.get("query", {}), me)
     if vars == None:
         return _status(404, missing)
     return _page(server, page, vars)

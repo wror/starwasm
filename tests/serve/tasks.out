@@ -1,0 +1,260 @@
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Tasks</title>
+<header>
+  <h1>Tasks</h1>
+</header>
+<main>
+  <p>0 open</p>
+  <table>
+    <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>
+    <tbody>
+    </tbody>
+  </table>
+</main>
+
+== -e http://localhost:18473/ -d title=x http://localhost:18473/task_request
+HTTP/1.1 303 See Other
+Location: /login?next=/
+
+
+== -e http://localhost:18473/signup -d name=alice&password=short http://localhost:18473/user?next=/
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Sign up</title>
+<header>
+  <h1>Sign up</h1>
+  <nav><a href="/login">Log in</a></nav>
+</header>
+<main>
+  <p role="alert">password must be at least 8 characters</p>
+  <form method="post" action="/user?next=/">
+    <label>Name <input name="name" required maxlength="40" value="alice"></label>
+    <label>Password <input name="password" type="password" required minlength="8"></label>
+    <button>Sign up</button>
+  </form>
+</main>
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -e http://localhost:18473/signup -d name=alice&password=secret123 http://localhost:18473/user?next=/
+HTTP/1.1 303 See Other
+Location: /
+Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600
+
+
+== -e http://localhost:18473/signup -d name=alice&password=other1234 http://localhost:18473/user?next=/
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Sign up</title>
+<header>
+  <h1>Sign up</h1>
+  <nav><a href="/login">Log in</a></nav>
+</header>
+<main>
+  <p role="alert">name alice is taken</p>
+  <form method="post" action="/user?next=/">
+    <label>Name <input name="name" required maxlength="40" aria-invalid="true" value="alice"></label>
+    <label>Password <input name="password" type="password" required minlength="8"></label>
+    <button>Sign up</button>
+  </form>
+</main>
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -e http://localhost:18473/ -d title=Write <docs> http://localhost:18473/task_request
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Tasks</title>
+<header>
+  <h1>Tasks</h1>
+<nav>alice · <form method="post" action="/logout"><button>Log out</button></form></nav>
+</header>
+<main>
+  <p>1 open</p>
+  <table>
+    <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Write &lt;docs&gt;</td><td>alice</td><td></td>
+        <td><a href="/edit?task=1">Edit</a></td>
+      </tr>
+    </tbody>
+  </table>
+  <form method="post" action="/task_request">
+    <label>New task <input name="title" required maxlength="200"></label>
+    <button>Add</button>
+  </form>
+</main>
+
+== -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar -e http://localhost:18473/login?next=/edit?task=1 -d name=alice&password=wrong http://localhost:18473/login
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Log in</title>
+<header>
+  <h1>Log in</h1>
+  <nav><a href="/signup">Sign up</a></nav>
+</header>
+<main>
+  <p role="alert">wrong name or password</p>
+  <form method="post" action="/login">
+    <label>Name <input name="name" required aria-invalid="true" value="alice"></label>
+    <label>Password <input name="password" type="password" required></label>
+    <button>Log in</button>
+  </form>
+</main>
+
+== -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar -e http://localhost:18473/signup -d name=bob&password=bobsecret http://localhost:18473/user?next=/
+HTTP/1.1 303 See Other
+Location: /
+Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600
+
+
+== -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar -e http://localhost:18473/edit?task=1 -d id=1&title=mine now&user=alice http://localhost:18473/task_request?next=/
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Write &lt;docs&gt;</title>
+<header>
+  <h1>Write &lt;docs&gt;</h1>
+  <nav><a href="/">Back to tasks</a></nav>
+</header>
+<main>
+  <p role="alert">only alice can change this task</p>
+  <form method="post" action="/task_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <label>Task <input name="title" required maxlength="200" value="mine now"></label>
+    <label><input type="checkbox" name="done"> Done</label>
+    <button>Save</button>
+  </form>
+  <form method="post" action="/task_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="remove" value="yes">
+    <button>Delete</button>
+  </form>
+  <footer>Owned by alice, last updated <time>2026-11-13T12:00:00Z</time></footer>
+</main>
+
+== -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar -e http://localhost:18473/ -d id=1&name=alice http://localhost:18473/user
+HTTP/1.1 403 Forbidden
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Tasks</title>
+<header>
+  <h1>Tasks</h1>
+<nav>bob · <form method="post" action="/logout"><button>Log out</button></form></nav>
+</header>
+<main>
+  <p role="alert">you can change only your own user</p>
+  <p>1 open</p>
+  <table>
+    <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Write &lt;docs&gt;</td><td>alice</td><td></td>
+        <td><a href="/edit?task=1">Edit</a></td>
+      </tr>
+    </tbody>
+  </table>
+  <form method="post" action="/task_request">
+    <label>New task <input name="title" required maxlength="200"></label>
+    <button>Add</button>
+  </form>
+</main>
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -H Origin: http://evil.example -e http://localhost:18473/ -d title=forged http://localhost:18473/task_request
+HTTP/1.1 403 Forbidden
+
+forbidden: a page of another site posted this
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -H Origin: http://localhost:18473 -e http://localhost:18473/edit?task=1 -d id=1&title=Write docs&done=on http://localhost:18473/task_request?next=/
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -d  http://localhost:18473/logout
+HTTP/1.1 303 See Other
+Location: /
+Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/edit?task=1
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Write docs</title>
+<header>
+  <h1>Write docs</h1>
+  <nav><a href="/">Back to tasks</a></nav>
+</header>
+<main>
+  <form method="post" action="/task_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <label>Task <input name="title" required maxlength="200" value="Write docs"></label>
+    <label><input type="checkbox" name="done" checked> Done</label>
+    <button>Save</button>
+  </form>
+  <form method="post" action="/task_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="remove" value="yes">
+    <button>Delete</button>
+  </form>
+  <footer>Owned by alice, last updated <time>2026-11-13T12:00:00Z</time></footer>
+</main>
+
+== after a restart
+== -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar -e http://localhost:18473/login?next=/edit?task=1 -d name=bob&password=bobsecret http://localhost:18473/login
+HTTP/1.1 303 See Other
+Location: /edit?task=1
+Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600
+
+
+== -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar http://localhost:18473/edit?task=1
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Write docs</title>
+<header>
+  <h1>Write docs</h1>
+  <nav><a href="/">Back to tasks</a></nav>
+</header>
+<main>
+  <form method="post" action="/task_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <label>Task <input name="title" required maxlength="200" value="Write docs"></label>
+    <label><input type="checkbox" name="done" checked> Done</label>
+    <button>Save</button>
+  </form>
+  <form method="post" action="/task_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="remove" value="yes">
+    <button>Delete</button>
+  </form>
+  <footer>Owned by alice, last updated <time>2026-11-13T12:00:00Z</time></footer>
+</main>
+

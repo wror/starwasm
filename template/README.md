@@ -100,6 +100,7 @@ element:
 | a string | the file of that name, with or without its extension (`"cat"` or `"cat.html"`); any other string is an error |
 | an int | the file at that index, from 0 |
 | `True` / `False` | the first file / the second, if there is one |
+| anything else (a struct, a list) | as `True` if it is true (not empty), else as `False` |
 | not defined, `None`, `""` | no file |
 
 When no file is picked, a self-closing element (and the line form) expands

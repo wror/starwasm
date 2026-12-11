@@ -454,7 +454,8 @@ def _choose(where, tok, found, v):
             if v == f or v == f.rpartition(".")[0]:
                 return f
         fail("%s: $if %s is %r, which is none of %s" % (where, ".".join(tok["path"]), v, " ".join(files)))
-    fail("%s: $if %s is a %s: alternatives are chosen by a string, an int or a bool" % (where, ".".join(tok["path"]), t))
+    # (anything else, a struct, a list, as its truth: a user logged in or not)
+    return files[0] if v else (files[1] if len(files) > 1 else None)
 
 def _read(read, path, where):
     if type(read) == "dict":
@@ -834,6 +835,27 @@ def _retag(src, start, tag, drop, add):
     out.append(src[end:tag["end"]])
     return "".join(out)
 
+def _form_id(src, i):
+    """The value of the input named id of the form whose tag ends at src[i],
+    or None."""
+    n = len(src)
+    end = src.lower().find("</form", i)
+    end = n if end < 0 else end
+    for _ in range(n):
+        i = src.find("<", i)
+        if i < 0 or i >= end:
+            return None
+        tag = _parse_tag(src, i, n)
+        if tag == None:
+            i += 1
+            continue
+        i = tag["end"]
+        name = _attr(tag, "name")
+        if tag["name"] == "input" and name != None and name[0] == "id":
+            v = _attr(tag, "value")
+            return v[0] if v != None else None
+    return None
+
 def refill(src, target, values, invalid = []):
     """src, a rendered page, with its forms that post to /target showing
     values (a dict of field name to posted text) instead of what they had,
@@ -842,12 +864,15 @@ def refill(src, target, values, invalid = []):
     its value, a textarea its text, a select the option, radio buttons and
     checkboxes are checked as they were sent (a checkbox not sent was not
     checked). Hidden inputs keep theirs (the page's: a version is the
-    current one)."""
+    current one). values may be a function instead, of the value of a
+    form's input named id (None if it has none), that gives that form's
+    values, or None to leave it as it is."""
     out = []
     n = len(src)
     i = 0
     last = 0
     cur = False
+    these = {}  # the values of the form being read
     select = None  # [the posted value] of the select being read
     for _ in range(n + 1):
         i = src.find("<", i)
@@ -880,6 +905,9 @@ def refill(src, target, values, invalid = []):
             action = _attr(tag, "action")
             cur = (method != None and (method[0] or "").lower() == "post" and action != None and
                    (action[0] or "").strip().partition("?")[0] == "/" + target)
+            if cur:
+                these = values(_form_id(src, i)) if type(values) == "function" else values
+                cur = these != None
             continue
         if not cur:
             continue
@@ -901,11 +929,11 @@ def refill(src, target, values, invalid = []):
         fname = fname[0]
         t = _attr(tag, "type")
         t = (t[0] or "").lower() if t != None else "text"
-        if tag["name"] == "input" and (t == "hidden" or t in _NOT_SENT):
-            continue
+        if tag["name"] == "input" and (t == "hidden" or t == "password" or t in _NOT_SENT):
+            continue  # (a password isn't sent back)
         drop = ["aria-invalid"]
         add = [' aria-invalid="true"'] if fname in invalid else []
-        posted = values.get(fname)
+        posted = these.get(fname)
         content = None
         if tag["name"] == "select":
             select = [posted] if posted != None else None
@@ -981,3 +1009,23 @@ def form_types(files):
         out[target] = {"fields": [(fname, kinds[fname], optional[fname]) for fname in order], "at": at,
                        "forms": [(f["file"], f["pos"]) for f in forms], "checks": checks}
     return out, errors
+
+# The names that sign up, log in and out (bin/starserve): a form posting to
+# /user makes the program one with users.
+USERS = "user"
+
+def server_fields(targets):
+    """The fields bin/starserve adds to what forms post (targets:
+    form_types'), by target: a list of (field, kind). `time`, the
+    request's, unless the forms send one; and, when a form posts to /user
+    (a program with users), `user`, the name of the user who posted it
+    (but to /user itself)."""
+    out = {}
+    for name, t in targets.items():
+        extra = []
+        if "time" not in t["at"]:
+            extra.append(("time", "str"))
+        if USERS in targets and name != USERS and "user" not in t["at"]:
+            extra.append(("user", "str"))
+        out[name] = extra
+    return out

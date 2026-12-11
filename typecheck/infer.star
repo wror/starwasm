@@ -36,6 +36,7 @@ load("mutation.star", "analyze_module")
 load("nones.star", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("precedence.star", "check_stmts")
 load("proto.star", "grpc_role", "grpc_struct", "GRPC_ROLES", "FIELD", "FILE", "MAP", "MODULE", "TYPE", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
+load("../template/template.star", "server_fields")
 load(
     "stubs.star",
     "child_scope",
@@ -3401,8 +3402,9 @@ def _form_fields(st):
     """The fields of the members that bin/starserve gives a name the
     forms post to, if it is an implicit relation (for field templates)."""
     out = {}
+    extra = server_fields(st.get("forms") or {})
     for name, t in (st.get("forms") or {}).items():
-        out[name] = ["id"] + [f for f, _, _ in t["fields"]] + ([] if "time" in t["at"] else ["time"])
+        out[name] = ["id"] + [f for f, _, _ in t["fields"]] + [f for f, _ in extra[name]]
     return out
 
 def _form_at(t, f):
@@ -3449,8 +3451,8 @@ def _form_inputs(st, scope, stmts, path):
             fat = _form_at(t, f)
             ft = con(kind, [], fat)
             fields.append(field(lit(f), mk_opt(ft, fat) if optional else ft, fat))
-        if "time" not in t["at"]:
-            fields.append(field(lit("time"), con("str", [], at), at))
+        for f, kind in server_fields(st["forms"])[name]:
+            fields.append(field(lit(f), con(kind, [], at), at))
         unify_report(st, b["type"], rec(row(fields), at), at)
         # a field that a member may lack must be read only before ??: the
         # program needs the others (compiler/ext/reactive.star, _needed)
