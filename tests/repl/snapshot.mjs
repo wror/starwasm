@@ -159,7 +159,8 @@ for (const live of [true, false]) {
   const snap = newSession(live);
   const snapShown = await feed(snap, INPUTS);
   assert.deepEqual(snapShown.filter((_, i) => INPUTS[i] !== ".snapshot"), plainShown, `${mode}: what inputs print`);
-  assert.deepEqual(snapShown.filter((_, i) => INPUTS[i] === ".snapshot"), [
+  // (the first line of each: the state follows, as checked below)
+  assert.deepEqual(snapShown.filter((_, i) => INPUTS[i] === ".snapshot").map((t) => t.split("\n")[0].replace(/:$/, "") + "\n"), [
     "snapshot: 2 updates replaced by the state after them\n",
     "nothing to snapshot: no updates since the last input of code or snapshot\n",
     "snapshot: 1 update replaced by the state after it\n",
@@ -167,6 +168,14 @@ for (const live of [true, false]) {
     "snapshot: 3 updates replaced by the state after them\n",
     "snapshot: 1 update replaced by the state after it\n",
   ], mode);
+  // the state it leaves, printed
+  assert.equal(snapShown.filter((_, i) => INPUTS[i] === ".snapshot")[2], [
+    "snapshot: 1 update replaced by the state after it:",
+    '  request = [struct(id = 1, name = "foo", qty = 2)]',
+    "  a = 5", "  b = 15", "  c = 30",
+    '  order = [struct(id = 1, product = "foo", size = 2)]',
+    "",
+  ].join("\n"), mode);
   assert.deepEqual(snap.history.map((c) => (c.snapshot ? `snapshot ${c.lines}` : c.update ? "update" : "code")),
     ["code", "code", "snapshot 2", "update", "code", "update", "code", "snapshot 3", "update",
       "code", "code", "snapshot 3", "code", "code", "snapshot 1", "code", "code"], mode);

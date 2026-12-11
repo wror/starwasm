@@ -36,7 +36,7 @@ export function helpText({ web = false } = {}) {
   .type expr      name or expression
   .types          all types so far
   .check on|off   types on each line
-  .snapshot       keep the state, not the updates
+  .snapshot       keep the state, not the updates, and show it
   .reset          start over
 ${web ? "  .edit N         change input N (or click it)\n" : "  .quit           exit (or end of input)\n"}  x : 5           new value for reactive x (or a struct block)
 
@@ -562,6 +562,46 @@ function bracketEnd(line, i) {
   }
   return line.length;
 }
+// The entries of a dict's repr, text: [[key's text, value's text], ...]
+// (the values as they are written; strings and brackets in them skipped).
+function dictEntries(text) {
+  const out = [];
+  let i = text.indexOf("{") + 1, key = null, start = i;
+  for (let depth = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") i = stringEnd(text, i) - 1;
+    else if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch) && depth > 0) depth--;
+    else if (depth === 0 && ch === ":" && key === null) { key = text.slice(start, i).trim(); start = i + 1; }
+    else if (depth === 0 && (ch === "," || ch === "}")) {
+      if (key !== null) out.push([key, text.slice(start, i).trim()]);
+      key = null;
+      start = i + 1;
+      if (ch === "}") break;
+    }
+  }
+  return out;
+}
+
+// The reactive values in a snapshot's state (compiler/ext/reactive.star,
+// "snapshots"), as lines "name = value": a relation as its list of members,
+// its errors (xError) only if it has some, not the runtime's own entries. (A value a link stands for in a
+// second place, a list shared, shows as None there.)
+function stateLines(state) {
+  const values = dictEntries(state).find(([k]) => k === '"values"');
+  if (!values) return [];
+  const vs = new Map(dictEntries(values[1]).map(([k, v]) => [JSON.parse(k), v]));
+  const lines = [];
+  for (const [k, v] of vs) {
+    if (!/^[A-Za-z_]\w*(\[\])?$/.test(k)) continue; // (the runtime's own: order{}, the hidden fields)
+    if (k.endsWith("[]")) {
+      const name = k.slice(0, -2);
+      if (!(name.endsWith("Error") && v === "[]")) lines.push(`${name} = ${v}`);
+    } else if (!vs.has(k + "[]")) lines.push(`${k} = ${v}`);
+  }
+  return lines;
+}
+
 // The end of the operand that starts at or after line[i]: a name, number,
 // string or bracket, after its unary operators, with what is applied to
 // it (.name, calls, indexes).
@@ -1166,7 +1206,8 @@ export class Session {
     };
     this.history.splice(start, replaced.length, entry);
     this.onChange?.();
-    this.out(`snapshot: ${entry.lines} update${entry.lines === 1 ? "" : "s"} replaced by the state after ${entry.lines === 1 ? "it" : "them"}\n`);
+    this.out(`snapshot: ${entry.lines} update${entry.lines === 1 ? "" : "s"} replaced by the state after ${entry.lines === 1 ? "it" : "them"}:\n` +
+             stateLines(state).map((l) => "  " + l + "\n").join(""));
   }
 
   // Is an input src after `history` type checked? With .check on; and
