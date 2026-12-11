@@ -996,8 +996,9 @@ def transform(cg, mc):
 # ---- relations: `a name [on t1, t2]:` + a struct block. Each firing of a
 # trigger (all that the block reads, without `on`) adds a member, or
 # recomputes the member with its key (_r_key: a field name + "_id", a
-# shared field ending in "id", or its id); any other change (what fields
-# with triggers, or the field del, read) recomputes every member; a member
+# shared field ending in "id", or its id); a change of what fields with
+# triggers, the field del or conditions read recomputes every member (what
+# the plain fields of a block with `on` read is only read); a member
 # whose field del is True is deleted (_r_rel).
 
 def _no_field_on(block, main):
@@ -1180,7 +1181,10 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
                     "body": [{"kind": "return", "value": c, "pos": cpos}]})
         (sels if trs else joins).append((target, _name(fn, cpos)))
     triggers = [tr["id"] for tr in head] if head != None else reads
-    others = [d for d in reads + others if d not in triggers and d != name]
+    # (with `on`, what plain fields read besides the triggers is read when
+    # a trigger fires, as in a lone `x on t:`; it doesn't recompute the
+    # members: only what fields with triggers, del and conditions read does)
+    others = [d for d in (others if head != None else reads + others) if d not in triggers and d != name]
     deps = []
     for d in triggers + others:
         if d not in deps:
