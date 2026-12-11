@@ -193,10 +193,106 @@ HTTP/1.1 303 See Other
 Location: /
 
 
+== -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar http://localhost:18473/admin
+HTTP/1.1 403 Forbidden
+
+forbidden: only the users in admins may use /admin
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/admin
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/admin/style.css">
+<title>Admin</title>
+<header>
+  <h1>Admin</h1>
+  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>
+</header>
+<main>
+  <table>
+    <thead><tr><th>Name</th><th>Kind</th><th>Value</th><th>Errors</th></tr></thead>
+    <tbody>
+    <tr><td><a href="/admin/admins">admins</a></td><td>source</td><td>[&quot;alice&quot;]</td><td></td></tr>
+    <tr><td><a href="/admin/board">board</a></td><td>computed</td><td>[{&quot;done&quot;: True, &quot;id&quot;: 1, &quot;owner&quot;: &quot;alice&quot;, &quot;title&quot;: &quot;Write docs&quot;, &quot;updated&quot;: &quot;20…</td><td></td></tr>
+    <tr><td><a href="/admin/open_count">open_count</a></td><td>computed</td><td>0</td><td></td></tr>
+    <tr><td><a href="/admin/task">task</a></td><td>computed relation</td><td>1</td><td><a href="/admin/taskError">1</a></td></tr>
+    <tr><td><a href="/admin/task_request">task_request</a></td><td>source relation</td><td>1</td><td></td></tr>
+    <tr><td><a href="/admin/user">user</a></td><td>source relation</td><td>2</td><td></td></tr>
+    </tbody>
+  </table>
+</main>
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/admin/task?sort=-title&q=docs
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/admin/style.css">
+<title>task · Admin</title>
+<header>
+  <h1>task</h1>
+  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>
+</header>
+<main>
+  <form method="get" action="/admin/task"><label>Search <input name="q" value="docs" type="search"></label></form>
+  <table>
+    <thead><tr><th><a href="/admin/task?sort=done&q=docs">done</a></th><th><a href="/admin/task?sort=id&q=docs">id</a></th><th><a href="/admin/task?sort=owner&q=docs">owner</a></th><th><a href="/admin/task?sort=title&q=docs">title ↓</a></th><th><a href="/admin/task?sort=updated&q=docs">updated</a></th></tr></thead>
+    <tbody>
+      <tr><td>True</td><td>1</td><td>alice</td><td>Write docs</td><td>2026-11-13T12:00:00Z</td></tr>
+    </tbody>
+  </table>
+  <p>1 task</p>
+</main>
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/admin/user/2
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/admin/style.css">
+<title>user 2 · Admin</title>
+<header>
+  <h1>user 2</h1>
+  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>
+</header>
+<main>
+  <form method="post" action="/user?next=/admin/user">
+    <input type="hidden" name="id" value="2">
+    <label>name <input name="name" value="bob"></label>
+    <button>Save</button>
+  </form>
+</main>
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -e http://localhost:18473/admin/user/2 -d id=2&name=alice&password= http://localhost:18473/user?next=/admin/user
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/admin/style.css">
+<title>user 2 · Admin</title>
+<header>
+  <h1>user 2</h1>
+  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>
+</header>
+<main>
+  <p role="alert">name alice is taken</p>
+  <form method="post" action="/user?next=/admin/user">
+    <input type="hidden" name="id" value="2">
+    <label>name <input name="name" aria-invalid="true" value="alice"></label>
+    <button>Save</button>
+  </form>
+</main>
+
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -d  http://localhost:18473/logout
 HTTP/1.1 303 See Other
 Location: /
 Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/admin
+HTTP/1.1 303 See Other
+Location: /login?next=/admin
 
 
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/edit?task=1
