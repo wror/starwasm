@@ -18,7 +18,7 @@
 # of an update's output:
 #
 #   _serve_sync : ""
-#   print("%serve", "order", order)
+#   print("%serve", "order", repr(order))
 #   print("%serve", "sync", _serve_sync)
 #
 # A POST to /<x> becomes a line of the program's standard input, `x :
@@ -233,7 +233,7 @@ def start(config):
         src += "\n"
     src += "%s : \"\"\n" % SYNC
     for name in reactives:
-        src += "print(\"%%serve\", \"%s\", %s)\n" % (name, name)
+        src += "print(\"%%serve\", \"%s\", repr(%s))\n" % (name, name)
     src += "print(\"%%serve\", \"sync\", %s)\n" % SYNC
     copy = (path[:-len(".star")] if path.endswith(".star") else path) + ".serve.star"
     write_file(copy, src)
@@ -394,13 +394,18 @@ def _template(server, path):
     return None
 
 # Files served as they are (not templates), by extension.
-STATIC = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".txt": TEXT["Content-Type"]}
+STATIC = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".txt": TEXT["Content-Type"],
+          ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+          ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+          ".pdf": "application/pdf", ".woff2": "font/woff2", ".woff": "font/woff"}
 
 def _static(server, path):
-    """A GET of a file in the templates' directory with an extension in
-    STATIC: the file as it is; else None."""
+    """A GET of a file in the templates' directory, or in its directory
+    static/ (/static/img/logo.png), with an extension in STATIC: the file
+    as it is; else None."""
     name = path.strip("/")
-    if "/" in name or name.startswith("."):
+    parts = name.split("/")
+    if [p for p in parts if p == "" or p.startswith(".")] or (len(parts) > 1 and parts[0] != "static"):
         return None
     for ext, ctype in STATIC.items():
         if name.endswith(ext) and is_file(server["templates"] + "/" + name):
@@ -417,6 +422,7 @@ def _vars(server, query, me = None):
     (?order=3) makes it the member with that id. Returns (vars, None), or
     (None, what is missing)."""
     vars = dict(server["values"])
+    vars["messages"] = []  # (what the program said to the last POST: handle)
     if server.get("users", False):
         vars[USERS] = [_public(m) for m in vars.get(USERS) or []]
         vars["me"] = _public(me)
@@ -641,8 +647,12 @@ def _post(server, req, name, me = None):
                     v = v[-1] if v else None
                 return _json(200, {"value": _jsonable(_public(v) if name == USERS else v)})
             headers = {"Location": _next(req, server, name)}
+            said = [l for l in log if l.strip() != ""]
+            if said:  # (what the program printed: the next page's messages)
+                headers["Set-Cookie"] = "%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(said)))
             if signup and (member == None or (me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
-                headers["Set-Cookie"] = _session(form.get("name") or member["name"])
+                cookies = [headers["Set-Cookie"]] if "Set-Cookie" in headers else []
+                headers["Set-Cookie"] = "\n".join(cookies + [_session(form.get("name") or member["name"])])  # (several: a line each)
             return 303, headers, ""
         problems.append(_program_error(log))
         for n in failed:  # (the field that would have been None: mark it, if the form has it)
@@ -676,6 +686,7 @@ def _failed(server, req, name, me, problems, invalid, status):
 # ------------------------------------------------------------------- users
 
 SESSION = "session"  # the cookie
+MESSAGES = "messages"  # the cookie of what the program said to a POST, for the next page
 
 def _session(name):
     """The Set-Cookie of a session of user name (signed: sign()). Lax: a
@@ -1043,4 +1054,10 @@ def handle(server, req):
     vars, missing = _vars(server, req.get("query", {}), me)
     if vars == None:
         return _status(404, missing)
-    return _page(server, page, vars)
+    token = req.get("cookies", {}).get(MESSAGES)
+    said = unsign(token) if token != None else None
+    vars["messages"] = said.split("\n") if said else []
+    status, headers, body = _page(server, page, vars)
+    if token != None:
+        headers = dict(headers, **{"Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % MESSAGES})
+    return status, headers, body

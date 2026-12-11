@@ -8,6 +8,7 @@
 </header>
 <main>
   <p role="alert" $if="error">$error</p>
+  <p role="status" $for="messages">$messages</p>
   <p>$open_count open</p>
   <table>
     <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>

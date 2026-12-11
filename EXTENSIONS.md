@@ -2412,12 +2412,13 @@ reads no other becomes a line of the program's standard input.
         lastupdate: order_request.time
         version: order.version + 1
 
-- Routes; nothing is named by convention:
+- Routes; nothing is named by convention but `/user`, `/login`,
+  `/logout` (with users), `/admin` and `/api`, below:
 
   | request | answer |
   | --- | --- |
   | `GET /<page>` | the template file `<page>`, or `<page>.html` (`/` is `index.html`), with every reactive variable |
-  | `GET /<file>.css` (`.js`, `.txt`) | that file of the templates' directory, as it is |
+  | `GET /<file>.css` (`.js`, images, ...; also `/static/...`) | that file of the templates' directory, as it is ("Static files") |
   | `POST /<name>` | a new value for reactive variable `<name>`, then a redirect back (303) |
 
   A page that doesn't exist is 404. A POST to a reactive variable
@@ -2571,7 +2572,7 @@ reads no other becomes a line of the program's standard input.
   of that update's output:
 
       _serve_sync : ""
-      print("%serve", "order", order)
+      print("%serve", "order", repr(order))
       print("%serve", "sync", _serve_sync)
 
   The printed values are read back with the compiler's parser (one that
@@ -2667,6 +2668,17 @@ reads no other becomes a line of the program's standard input.
   a user logged in (log in with `POST /login` and keep the cookie; else
   401), the field `user` given as for a form; users without their
   passwords. Code: serve.star (`_api`).
+- Messages: what the program prints in reaction to a POST that works
+  (an observer, `print(said)`) is shown on the page the POST goes to
+  next, and only there: the variable `messages`, a list of lines
+  (`<p role="status" $for="messages">$messages</p>`), as Django's
+  messages framework (in a signed cookie, for one page). A page has
+  `messages` always (empty, but after a POST). examples/tasks/ says
+  `Saved “...”`.
+- Static files: `GET /<file>` of the templates' directory, or of its
+  directory `static/` (`/static/img/logo.png`), with an extension the
+  server knows (`.css`, `.js`, `.txt`, `.json`, images: `.png`, `.jpg`,
+  `.gif`, `.webp`, `.svg`, `.ico`; `.pdf`, fonts) is that file as it is.
 - Not covered: choosing a member by anything but `id`; nested
   blocks from a form (they keep the block's values); forms with several
   values per field or file uploads; authentication without users (it

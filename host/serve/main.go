@@ -528,7 +528,9 @@ func main() {
 		for _, item := range headers.Items() {
 			k, _ := starlark.AsString(item[0])
 			v, _ := starlark.AsString(item[1])
-			w.Header().Set(k, v)
+			for _, line := range strings.Split(v, "\n") { // (several headers: a line each)
+				w.Header().Add(k, line)
+			}
 		}
 		w.WriteHeader(status)
 		io.WriteString(w, body)

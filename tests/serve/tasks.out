@@ -71,10 +71,12 @@ HTTP/1.1 422 Unprocessable Entity
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -e http://localhost:18473/ -d title=Write <docs> http://localhost:18473/task_request
 HTTP/1.1 303 See Other
 Location: /
+Set-Cookie: messages=U2F2ZWQg4oCcV3JpdGUgPGRvY3M-4oCd.srpYmMc-7_nBvhXTqGMltWSqG3PlxXQLSYZFeHoAjqY; Path=/; HttpOnly; SameSite=Lax
 
 
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/
 HTTP/1.1 200 OK
+Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
 
 <!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -85,6 +87,7 @@ HTTP/1.1 200 OK
 <nav>alice · <form method="post" action="/logout"><button>Log out</button></form></nav>
 </header>
 <main>
+  <p role="status">Saved “Write &lt;docs&gt;”</p>
   <p>1 open</p>
   <table>
     <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>
@@ -191,7 +194,66 @@ forbidden: a page of another site posted this
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -H Origin: http://localhost:18473 -e http://localhost:18473/edit?task=1 -d id=1&title=Write docs&done=on http://localhost:18473/task_request?next=/
 HTTP/1.1 303 See Other
 Location: /
+Set-Cookie: messages=U2F2ZWQg4oCcV3JpdGUgZG9jc-KAnQ.TTuNvDGSX9AP65PWthkY5CecBJF43xdcJL4KlW0Q8kE; Path=/; HttpOnly; SameSite=Lax
 
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/
+HTTP/1.1 200 OK
+Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Tasks</title>
+<header>
+  <h1>Tasks</h1>
+<nav>alice · <form method="post" action="/logout"><button>Log out</button></form></nav>
+</header>
+<main>
+  <p role="status">Saved “Write docs”</p>
+  <p>0 open</p>
+  <table>
+    <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Write docs</td><td>alice</td><td><span>✓</span></td>
+        <td><a href="/edit?task=1">Edit</a></td>
+      </tr>
+    </tbody>
+  </table>
+  <form method="post" action="/task_request">
+    <label>New task <input name="title" required maxlength="200"></label>
+    <button>Add</button>
+  </form>
+</main>
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Tasks</title>
+<header>
+  <h1>Tasks</h1>
+<nav>alice · <form method="post" action="/logout"><button>Log out</button></form></nav>
+</header>
+<main>
+  <p>0 open</p>
+  <table>
+    <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Write docs</td><td>alice</td><td><span>✓</span></td>
+        <td><a href="/edit?task=1">Edit</a></td>
+      </tr>
+    </tbody>
+  </table>
+  <form method="post" action="/task_request">
+    <label>New task <input name="title" required maxlength="200"></label>
+    <button>Add</button>
+  </form>
+</main>
 
 == http://localhost:18473/api/task
 HTTP/1.1 401 Unauthorized
@@ -226,6 +288,7 @@ HTTP/1.1 200 OK
     <tr><td><a href="/admin/admins">admins</a></td><td>source</td><td>[&quot;alice&quot;]</td><td></td></tr>
     <tr><td><a href="/admin/board">board</a></td><td>computed</td><td>[{&quot;done&quot;: True, &quot;id&quot;: 1, &quot;owner&quot;: &quot;alice&quot;, &quot;title&quot;: &quot;Write docs&quot;, &quot;updated&quot;: &quot;20…</td><td></td></tr>
     <tr><td><a href="/admin/open_count">open_count</a></td><td>computed</td><td>0</td><td></td></tr>
+    <tr><td><a href="/admin/said">said</a></td><td>computed</td><td>Saved “Write docs”</td><td></td></tr>
     <tr><td><a href="/admin/task">task</a></td><td>computed relation</td><td>1</td><td><a href="/admin/taskError">1</a></td></tr>
     <tr><td><a href="/admin/task_request">task_request</a></td><td>source relation</td><td>1</td><td></td></tr>
     <tr><td><a href="/admin/user">user</a></td><td>source relation</td><td>2</td><td></td></tr>
