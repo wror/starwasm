@@ -243,6 +243,7 @@ def start(config):
         "values": {name: [] if r["relation"] else None for name, r in reactives.items()},
         "templates": config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
+        "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
         "run": config["id"],
         "seq": 0,
         "changed": {},  # the variables changed since grpc.star last looked
@@ -635,7 +636,7 @@ def _post(server, req, name, me = None):
         failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
             headers = {"Location": _next(req, server, name)}
-            if signup:  # (logged in as the user signed up, or renamed)
+            if signup and (member == None or (me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
                 headers["Set-Cookie"] = _session(form.get("name") or member["name"])
             return 303, headers, ""
         problems.append(_program_error(log))
@@ -652,6 +653,9 @@ def _failed(server, req, name, me, problems, invalid, status):
     form = req["form"]
     error = "; ".join(problems)
     back = _back(req)
+    if back.startswith("/admin/") and _admin_allowed(server, me):
+        status2, headers, body = _admin(server, back.partition("?")[0], _query(back.partition("?")[2]), me, error)
+        return (status if status2 == 200 else status2), headers, refill(body, name, form, invalid)
     page = _template(server, back.partition("?")[0])
     if page == None:
         return _status(status, error)
@@ -689,7 +693,7 @@ def _users(server, form, member, me, problems, invalid):
     signing up (no member) needs a name no one has and a password;
     changing a user, being it. Appends to problems and invalid; returns
     (status, whether anything is wrong)."""
-    if member != None and (me == None or me.get("id") != member.get("id")):
+    if member != None and (me == None or me.get("id") != member.get("id")) and not _admin_allowed(server, me):
         problems.append("you can change only your own user")
         return 403, True
     if member == None and form.get("id") != None:
@@ -765,6 +769,157 @@ def _query(text):
             out[k] = v
     return out
 
+# ------------------------------------------------------------------- admin
+# /admin: pages made for every reactive variable, as Django's admin site:
+# a relation's members in a table (searched, sorted, a page at a time),
+# and, for a relation that is a source, forms to add and change members,
+# which post as a template's form would (_post).
+
+PER_PAGE = 50
+
+def _admin_allowed(server, me):
+    """May me use /admin? Without users, anyone (as anyone can post);
+    with users, the users named in the reactive variable `admins` (a list
+    of names: `admins : ["alice"]`, or computed from the users)."""
+    if not server.get("users", False):
+        return True
+    admins = server["values"].get("admins")
+    return me != None and type(admins) == "list" and me.get("name") in admins
+
+def _esc(v):
+    s = str(v) if type(v) != "string" else v
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+def _admin_page(title, body, error = None):
+    return 200, HTML, "\n".join([
+        "<!doctype html>",
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<link rel="stylesheet" href="/admin/style.css">',
+        "<title>%s</title>" % _esc(title if title == "Admin" else title + " · Admin"),
+        "<header>",
+        "  <h1>%s</h1>" % _esc(title),
+        '  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>',
+        "</header>",
+        "<main>",
+    ] + (['  <p role="alert">%s</p>' % _esc(error)] if error else []) + body + ["</main>", ""])
+
+def _admin_fields(server, name):
+    """The fields a form of relation name sends, each (field, kind), or
+    None if it isn't a source the server can post to."""
+    r = server["reactives"][name]
+    if not r["source"] or r.get("errors_of") != None or r["fields"] == None:
+        return None
+    return [(f, k) for f, k, _ in r["fields"] if f not in ("time", "user") and not (name == USERS and f == "password")]
+
+def _columns(members):
+    cols = []
+    for m in members:
+        if type(m) == "dict":
+            for k in m:
+                if k not in cols and k != "password":
+                    cols.append(k)
+    return cols
+
+def _cell(v):
+    t = type(v)
+    if t == "NoneType":
+        return ""
+    if t in ("list", "dict", "tuple"):
+        s = repr(v)
+        return _esc(s[:80] + ("…" if len(s) > 80 else ""))
+    return _esc(v)
+
+def _sort_key(v):
+    """A key that orders values of any type: by type, then value."""
+    t = type(v)
+    if t in ("int", "float", "bool"):
+        return (0, float(v), "")
+    if t == "string":
+        return (1, 0.0, v)
+    return (2, 0.0, repr(v))
+
+def _admin(server, path, query, me, error = None):
+    """GET /admin/...: (status, headers, body)."""
+    parts = [p for p in path.split("/") if p != ""][1:]
+    names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") == None])
+    if not parts:
+        rows = []
+        for n in names:
+            r = server["reactives"][n]
+            v = server["values"][n]
+            what = ("%d" % len(v) if type(v) == "list" else "") if r["relation"] else _cell(v)
+            kind = ("source" if r["source"] else "computed") + (" relation" if r["relation"] else "")
+            errs = server["values"].get(n + "Error") or []
+            rows.append('    <tr><td><a href="/admin/%s">%s</a></td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+                n, n, kind, what, ('<a href="/admin/%sError">%d</a>' % (n, len(errs))) if errs else ""))
+        return _admin_page("Admin", ["  <table>", "    <thead><tr><th>Name</th><th>Kind</th><th>Value</th><th>Errors</th></tr></thead>", "    <tbody>"] + rows + ["    </tbody>", "  </table>"], error)
+    name = parts[0]
+    r = server["reactives"].get(name)
+    if r == None:
+        return _status(404, "no reactive variable " + name)
+    value = server["values"][name]
+    if not r["relation"]:
+        return _admin_page(name, ["  <pre>%s</pre>" % _esc(repr(value))], error)
+    members = [_public(m) if name == USERS else m for m in value]
+    fields = _admin_fields(server, name)
+    if len(parts) > 1:  # a member's form
+        if fields == None:
+            return _status(404, "%s is computed: it has no form" % name)
+        id = parts[1]
+        found = [m for m in members if type(m) == "dict" and str(m.get("id")) == id]
+        if id != "new" and not found:
+            return _status(404, "no %s %s" % (name, id))
+        title = "New %s" % name if id == "new" else "%s %s" % (name, id)
+        body = ['  <form method="post" action="/%s?next=/admin/%s">' % (name, name)]
+        if id != "new":
+            body.append('    <input type="hidden" name="id" value="%s">' % _esc(id))
+        for f, kind in fields:
+            if kind == "bool":
+                body.append('    <label><input type="checkbox" name="%s"> %s</label>' % (f, f))
+            elif kind == "int":
+                body.append('    <label>%s <input name="%s" type="number" step="1"></label>' % (f, f))
+            elif kind == "float":
+                body.append('    <label>%s <input name="%s" type="number" step="any"></label>' % (f, f))
+            else:
+                body.append('    <label>%s <input name="%s"></label>' % (f, f))
+        body += ["    <button>Save</button>", "  </form>"]
+        status, headers, html = _admin_page(title, body, error)
+        if id != "new":
+            html = refill(html, name, _member_values(server, name, id) or {})
+        return status, headers, html
+    q = query.get("q", "").strip().lower()
+    if q:
+        members = [m for m in members if q in repr(m).lower()]
+    cols = _columns(members)
+    sort = query.get("sort", "")
+    field, desc = (sort[1:], True) if sort.startswith("-") else (sort, False)
+    if field in cols:
+        members = sorted(members, key = lambda m: _sort_key(m.get(field) if type(m) == "dict" else None), reverse = desc)
+    v, bad = _convert("int", query.get("page", "1"))
+    pages = max(1, (len(members) + PER_PAGE - 1) // PER_PAGE)
+    page = min(max(v if bad == None else 1, 1), pages)
+    shown = members[(page - 1) * PER_PAGE:page * PER_PAGE]
+    keep = "&q=" + _esc(query.get("q", "")) if q else ""
+    head = []
+    for c in cols:
+        to = ("-" + c) if field == c and not desc else c
+        head.append('<th><a href="/admin/%s?sort=%s%s">%s%s</a></th>' % (name, to, keep, c, (" ↓" if desc else " ↑") if field == c else ""))
+    body = ['  <form method="get" action="/admin/%s"><label>Search <input name="q" value="%s" type="search"></label></form>' % (name, _esc(query.get("q", "")))]
+    if fields != None:
+        body.append('  <p><a href="/admin/%s/new">Add %s</a></p>' % (name, name))
+    body += ["  <table>", "    <thead><tr>%s%s</tr></thead>" % ("".join(head), "<th></th>" if fields != None else ""), "    <tbody>"]
+    for m in shown:
+        if type(m) != "dict":
+            body.append("      <tr><td>%s</td></tr>" % _cell(m))
+            continue
+        edit = '<td><a href="/admin/%s/%s">Change</a></td>' % (name, _esc(m.get("id"))) if fields != None else ""
+        body.append("      <tr>%s%s</tr>" % ("".join(["<td>%s</td>" % _cell(m.get(c)) for c in cols]), edit))
+    body += ["    </tbody>", "  </table>", "  <p>%d %s%s</p>" % (len(members), name, (
+        " · page %d of %d%s%s" % (page, pages,
+            (' · <a href="/admin/%s?page=%d%s%s">previous</a>' % (name, page - 1, keep, "&sort=" + sort if sort else "")) if page > 1 else "",
+            (' · <a href="/admin/%s?page=%d%s%s">next</a>' % (name, page + 1, keep, "&sort=" + sort if sort else "")) if page < pages else "")) if pages > 1 else "")]
+    return _admin_page(name, body, error)
+
 def handle(server, req):
     """Answers the HTTP request req, a dict of method, path, query, form
     (the posted fields), referer, host and time: (status, headers, body).
@@ -803,6 +958,14 @@ def handle(server, req):
         return _post(server, req, name, me)
     if method != "GET":
         return _status(405, "method not allowed", {"Allow": "GET, HEAD, POST"})
+    if path == "/admin/style.css":
+        return 200, {"Content-Type": STATIC[".css"]}, server["admin_css"]
+    if path == "/admin" or path.startswith("/admin/"):
+        if not _admin_allowed(server, me):
+            if me == None and _template(server, "/login") != None:
+                return 303, {"Location": "/login?next=" + path}, ""
+            return _status(403, "forbidden: only the users in admins may use /admin")
+        return _admin(server, path, req.get("query", {}), me)
     static = _static(server, path)
     if static != None:
         return static

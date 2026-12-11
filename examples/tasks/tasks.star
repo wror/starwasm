@@ -15,6 +15,10 @@ a user:
     name: ""
     password: ""
 
+# Who may use /admin, the pages the server makes for every reactive
+# variable (EXTENSIONS.md, "Admin").
+admins : ["alice"]
+
 def owner(was, by):
     """Who owns a task: who made it; only they may change it."""
     if was != "" and was != by:

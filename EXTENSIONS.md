@@ -2634,6 +2634,25 @@ reads no other becomes a line of the program's standard input.
   `_same_origin`), host/serve/auth.go (hashes, signatures),
   template.star (`server_fields`, also the type checker's). Tests:
   tests/serve.sh, tests/serve/tasks.out.
+- Admin: `/admin` is made by the server for every program, as
+  Django's admin site is: every reactive variable, with its kind, its
+  value (a relation: how many members) and its errors (`xError`); a
+  relation's members in a table (`/admin/order`), searched (`?q=`: text
+  in any field), sorted by a column (`?sort=qty`, `?sort=-qty`) and 50 to
+  a page (`?page=2`); and for a relation the server can post to (a
+  source: `order_request`, `user`), forms to add a member
+  (`/admin/order_request/new`) and change one (`/admin/order_request/3`),
+  one input per field, by its type. They post as a template's form
+  does, so the forms' checks and the program's rules apply (an admin
+  can't do what the program forbids), and a failure shows the form
+  again. Who may: without users, anyone (as anyone may post); with users,
+  the users named in the reactive variable `admins`, a list of names
+  (`admins : ["alice"]` in examples/tasks/; it could be computed from
+  the users); anyone else is sent to log in, or 403. An admin may change
+  any user (not passwords: the form leaves them out). Its stylesheet is
+  serve/admin.css. Not covered: deleting (a program's `del` says when),
+  lone variables' forms, other relations' members than by `id`. Code:
+  serve.star (`_admin`, `_admin_allowed`).
 - Not covered: choosing a member by anything but `id`; nested
   blocks from a form (they keep the block's values); forms with several
   values per field or file uploads; authentication without users (it
