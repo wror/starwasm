@@ -131,31 +131,9 @@ Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600
 
 
 == -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar -e http://localhost:18473/edit?task=1 -d id=1&title=mine now&user=alice http://localhost:18473/task_request?next=/
-HTTP/1.1 422 Unprocessable Entity
+HTTP/1.1 404 Not Found
 
-<!doctype html>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/style.css">
-<title>Write &lt;docs&gt;</title>
-<header>
-  <h1>Write &lt;docs&gt;</h1>
-  <nav><a href="/">Back to tasks</a></nav>
-</header>
-<main>
-  <p role="alert">only alice can change this task</p>
-  <form method="post" action="/task_request?next=/">
-    <input type="hidden" name="id" value="1">
-    <label>Task <input name="title" required maxlength="200" value="mine now"></label>
-    <label><input type="checkbox" name="done"> Done</label>
-    <button>Save</button>
-  </form>
-  <form method="post" action="/task_request?next=/">
-    <input type="hidden" name="id" value="1">
-    <input type="hidden" name="remove" value="yes">
-    <button>Delete</button>
-  </form>
-  <footer>Owned by alice, last updated <time>2026-11-13T12:00:00Z</time></footer>
-</main>
+no task_request 1
 
 == -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar -e http://localhost:18473/ -d id=1&name=alice http://localhost:18473/user
 HTTP/1.1 403 Forbidden
@@ -174,10 +152,6 @@ HTTP/1.1 403 Forbidden
   <table>
     <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>
     <tbody>
-      <tr>
-        <td>Write &lt;docs&gt;</td><td>alice</td><td></td>
-        <td><a href="/edit?task=1">Edit</a></td>
-      </tr>
     </tbody>
   </table>
   <form method="post" action="/task_request">
@@ -289,7 +263,7 @@ HTTP/1.1 200 OK
     <tr><td><a href="/admin/board">board</a></td><td>computed</td><td>[{&quot;done&quot;: True, &quot;id&quot;: 1, &quot;owner&quot;: &quot;alice&quot;, &quot;title&quot;: &quot;Write docs&quot;, &quot;updated&quot;: &quot;20…</td><td></td></tr>
     <tr><td><a href="/admin/open_count">open_count</a></td><td>computed</td><td>0</td><td></td></tr>
     <tr><td><a href="/admin/said">said</a></td><td>computed</td><td>Saved “Write docs”</td><td></td></tr>
-    <tr><td><a href="/admin/task">task</a></td><td>computed relation</td><td>1</td><td><a href="/admin/taskError">1</a></td></tr>
+    <tr><td><a href="/admin/task">task</a></td><td>computed relation</td><td>1</td><td></td></tr>
     <tr><td><a href="/admin/task_request">task_request</a></td><td>source relation</td><td>1</td><td></td></tr>
     <tr><td><a href="/admin/user">user</a></td><td>source relation</td><td>2</td><td></td></tr>
     </tbody>
@@ -369,30 +343,9 @@ Location: /login?next=/admin
 
 
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/edit?task=1
-HTTP/1.1 200 OK
+HTTP/1.1 404 Not Found
 
-<!doctype html>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/style.css">
-<title>Write docs</title>
-<header>
-  <h1>Write docs</h1>
-  <nav><a href="/">Back to tasks</a></nav>
-</header>
-<main>
-  <form method="post" action="/task_request?next=/">
-    <input type="hidden" name="id" value="1">
-    <label>Task <input name="title" required maxlength="200" value="Write docs"></label>
-    <label><input type="checkbox" name="done" checked> Done</label>
-    <button>Save</button>
-  </form>
-  <form method="post" action="/task_request?next=/">
-    <input type="hidden" name="id" value="1">
-    <input type="hidden" name="remove" value="yes">
-    <button>Delete</button>
-  </form>
-  <footer>Owned by alice, last updated <time>2026-11-13T12:00:00Z</time></footer>
-</main>
+no task 1
 
 == after a restart
 == -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar -e http://localhost:18473/login?next=/edit?task=1 -d name=bob&password=bobsecret http://localhost:18473/login
@@ -402,28 +355,7 @@ Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600
 
 
 == -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar http://localhost:18473/edit?task=1
-HTTP/1.1 200 OK
+HTTP/1.1 404 Not Found
 
-<!doctype html>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/style.css">
-<title>Write docs</title>
-<header>
-  <h1>Write docs</h1>
-  <nav><a href="/">Back to tasks</a></nav>
-</header>
-<main>
-  <form method="post" action="/task_request?next=/">
-    <input type="hidden" name="id" value="1">
-    <label>Task <input name="title" required maxlength="200" value="Write docs"></label>
-    <label><input type="checkbox" name="done" checked> Done</label>
-    <button>Save</button>
-  </form>
-  <form method="post" action="/task_request?next=/">
-    <input type="hidden" name="id" value="1">
-    <input type="hidden" name="remove" value="yes">
-    <button>Delete</button>
-  </form>
-  <footer>Owned by alice, last updated <time>2026-11-13T12:00:00Z</time></footer>
-</main>
+no task 1
 

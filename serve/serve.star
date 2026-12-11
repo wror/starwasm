@@ -416,12 +416,31 @@ def _public(m):
     """A user, as pages see one: without the password's hash."""
     return {k: v for k, v in m.items() if k != "password"} if type(m) == "dict" else m
 
+OWNERS = ("owner", "user")  # the fields that make a member someone's
+
+def _mine(server, me, v):
+    """v as me may see it: with users, a list's members (a relation's, or
+    a list a variable computes) that have a field owner, or user (who
+    posted it), are only their owner's (none for no one logged in); the
+    users in admins see all. Anything else is as it is."""
+    if not server.get("users", False) or type(v) != "list" or _admin_allowed(server, me):
+        return v
+    name = me.get("name") if me != None else None
+    out = []
+    for m in v:
+        if type(m) == "dict":
+            whose = [m[f] for f in OWNERS if f in m]
+            if whose and whose[0] != name:
+                continue
+        out.append(m)
+    return out
+
 def _vars(server, query, me = None):
     """A page's variables: every reactive variable (a relation is its list
     of members), except that a query parameter named like a relation
     (?order=3) makes it the member with that id. Returns (vars, None), or
     (None, what is missing)."""
-    vars = dict(server["values"])
+    vars = {k: _mine(server, me, v) for k, v in server["values"].items()}
     vars["messages"] = []  # (what the program said to the last POST: handle)
     if server.get("users", False):
         vars[USERS] = [_public(m) for m in vars.get(USERS) or []]
@@ -445,16 +464,16 @@ def _page(server, name, vars, status = 200):
     body = render(server["templates"] + "/" + name, _shown(vars), read_file)
     for target, r in server["reactives"].items():
         if r["relation"] and r["source"] and r.get("errors_of") == None and ("action=\"/" + target) in body:
-            body = refill(body, target, lambda id: _member_values(server, target, id))
+            body = refill(body, target, lambda id: _member_values(server, target, id, vars.get("me") or None))
     return status, HTML, body
 
-def _member_values(server, name, id):
+def _member_values(server, name, id, me = None):
     """The member of relation name with id (text), as a form sends it: a
     dict of field to text (a False or a None not sent), or None if there is no
     such member."""
     if id == None:
         return None
-    found = [m for m in server["values"][name] if type(m) == "dict" and str(m.get("id")) == id]
+    found = [m for m in _mine(server, me, server["values"][name]) if type(m) == "dict" and str(m.get("id")) == id]
     if not found:
         return None
     out = {}
@@ -570,6 +589,8 @@ def _post(server, req, name, me = None):
         for m in server["values"][name]:
             if type(m) == "dict" and m.get("id") == id:
                 member = m
+    if member != None and not _mine(server, me, [member]):  # (someone else's: as if there were none)
+        return _failed(server, req, name, me, ["no %s %s" % (name, id)], [], 404)
     signup = server.get("users", False) and name == USERS
     if signup:
         status, wrong = _users(server, form, member, me, problems, invalid)
@@ -991,7 +1012,7 @@ def _api(server, req, me):
         return _post(server, dict(req, form = form, api = True), name, me)
     if req["method"] != "GET":
         return _json(405, {"error": "method not allowed"})
-    v = server["values"][name]
+    v = _mine(server, me, server["values"][name])
     if r["relation"]:
         v = [_public(m) for m in v] if name == USERS else v
         id = req.get("query", {}).get("id")
