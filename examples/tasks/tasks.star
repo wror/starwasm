@@ -1,0 +1,33 @@
+# A team's tasks, with users (EXTENSIONS.md, "Users"):
+#
+#     bin/starserve --journal=examples/tasks/tasks.journal examples/tasks/tasks.star
+#
+# signup.html's form posts to /user, which makes this a program with
+# users: the server signs them up (it keeps only a hash of the password),
+# logs them in and out (login.html, /logout), and gives every page `me`,
+# the user logged in, and every form's relation the field `user`, the
+# name of who posted it. Only a user can post (the server sends anyone
+# else to the login page); what each user may do is the program's to say.
+
+# The users: what signup.html sends (the server checks that the name is
+# free, and turns the password into its hash).
+a user:
+    name: ""
+    password: ""
+
+def owner(was, by):
+    """Who owns a task: who made it; only they may change it."""
+    if was != "" and was != by:
+        fail("only %s can change this task" % was)
+    return by
+
+a task on task_request:
+    owner: owner(task.owner ?? "", task_request.user)  # (?? "": a new task has none)
+    title: task_request.title
+    done: task_request.done ?? False
+    updated: task_request.time
+    del: (task_request.remove ?? "") == "yes"
+
+# What the index page shows: open tasks first.
+board : sorted(task, key = lambda t: (t.done, t.id))
+open_count : len([t for t in task if not t.done])

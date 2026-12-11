@@ -2543,6 +2543,14 @@ reads no other becomes a line of the program's standard input.
   examples/order/edit.html's second form sends `cancel=yes` with the
   order's `id`, and the order is `del: (order_request.cancel ?? "") ==
   "yes"`.
+- Forms that edit a member show it: a form with an input `id` (hidden,
+  `value="$order.id"`) that posts to a relation the program doesn't
+  compute (a source, as `order_request`) gets that member's values, as
+  the form would send them: text inputs their value, checkboxes checked
+  if True, a select's option chosen. So an edit page needn't write
+  `value="$order.symbol"` (it may: the member's value wins), and can show
+  what a template can't say, a checkbox's state. Code: serve.star
+  `_page`, template.star `refill` (with a function of the form's id).
 - Lost updates: a form field `<relation>.<field>` (say a hidden `<input
   name="order.version" value="$order.version">`) is a precondition: the
   relation's member with the posted `id` must still have that value (as
@@ -2581,10 +2589,55 @@ reads no other becomes a line of the program's standard input.
   holds the counter's lines), and the compiler's
   `--nocontagiousnone`, `--contagiousnone`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
+- Users: a form that posts to `/user` (signing up) makes the program
+  one with users, as Django's auth does. examples/tasks/ is one:
+
+      a user:              # what signup.html's form sends, and keeps
+          name: ""
+          password: ""
+
+  - Signing up: a POST to `/user` without `id` needs a `name` that no
+    user has and a `password`; the server replaces the password with its
+    hash (PBKDF2-SHA256, salted: the program, its journal and its pages
+    never see a password), sends the member to the program, and logs the
+    new user in. With `id`, it changes that user, only if it is the user
+    logged in (else 403); an empty password leaves it as it was. The
+    user relation's other fields are the program's (a profile).
+  - Logging in and out: `POST /login` with `name` and `password` (a
+    form on login.html, say) sets a session cookie (signed with the key of
+    `--secret=FILE`, by default the journal's name + `.secret`, made if
+    there is none; HttpOnly, SameSite=Lax, two weeks), then redirects as
+    `?next=` says (or as the `next` of the login page's own query: a
+    request that needs a user is sent to `/login?next=<where it came
+    from>`); a wrong one renders the page again with `error`. `POST
+    /logout` forgets it (to `/`, unless `?next=`).
+  - `me`: every page has the user logged in (their member, without
+    `password`), shown as nothing when there is none:
+    `<nav $if="me" $else="account.html anonymous.html"/>` (an `$if` with
+    alternatives takes any value by its truth). The `user` relation's
+    members are without `password` too.
+  - `user`: every POST but to `/user` needs a user logged in (else a
+    redirect to `/login`, if there is a login page; else 403), and its
+    member gets the field `user`, the user's name (whatever the form
+    says): an implicit relation's members have it (the type checker
+    knows: `str`), and so does a struct block with a field `user`. Who may
+    do what is the program's to say, with `fail`: in examples/tasks/,
+    only a task's owner may change it (`owner: owner(task.owner ?? "",
+    task_request.user)`).
+  - Forged requests: a POST whose `Origin` (which browsers send) isn't
+    this server is 403, besides the cookie's SameSite.
+  - Not covered: permissions and groups beyond what a program computes;
+    resetting a forgotten password (no mail); ending other sessions (a
+    cookie is good until it expires, or the key changes); pages only some
+    users may see (a page shows what its template does: `$if="me"`).
+  Code: serve.star (`_me`, `_users`, `_login`, `_logout`,
+  `_same_origin`), host/serve/auth.go (hashes, signatures),
+  template.star (`server_fields`, also the type checker's). Tests:
+  tests/serve.sh, tests/serve/tasks.out.
 - Not covered: choosing a member by anything but `id`; nested
   blocks from a form (they keep the block's values); forms with several
-  values per field or file uploads; any authentication (it listens on
-  localhost by default: anyone who can reach it can post). Output lines
+  values per field or file uploads; authentication without users (it
+  listens on localhost by default: anyone who can reach it can post). Output lines
   of the program that start with `%serve ` are taken for the server's.
 - Tests: tests/serve.sh (the requests, with curl) and
   tests/serve/order.out (the expected responses), on examples/order/;

@@ -6,3 +6,4 @@ __wasmcache__/
 *.serve.star
 examples/*.starit
 tests/frp/*.starit
+*.journal.secret

@@ -113,9 +113,9 @@ HTTP/1.1 200 OK
   <form method="post" action="/order_request">
     <input type="hidden" name="id" value="1">
     <input type="hidden" name="order.version" value="1">
-    <label>Symbol <input name="symbol" value="ZVZZT" required></label>
-    <label>Qty <input name="qty" type="number" min="1" step="1" value="1" required></label>
-    <label>Price <input name="price" type="number" min="0" step="any" value="1.0" required></label>
+    <label>Symbol <input name="symbol" required value="ZVZZT"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required value="1"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="1.0"></label>
     <button>Save</button>
   </form>
   <form method="post" action="/order_request?next=/">
