@@ -356,7 +356,11 @@ standard input.
     price.amount`, with `price.sku == stock.sku`): it is matched to the
     candidate member. A condition about nothing, or about two triggers, is
     an error, as is a second one for the same trigger or relation (join
-    them with `and`). A condition is evaluated for each member (and, for a
+    them with `and`). In a condition, as in the block, a name that is a
+    field of the block (and means nothing else: not a global, a builtin
+    or a reactive variable) is the member's: `a order on new, report if
+    clordid == report.clordid:` reads `order.clordid`
+    (tests/extensions/reactive_relation_if_fields.star). A condition is evaluated for each member (and, for a
     join, each member of the other relation): keys find the member at
     once, so prefer them where they say it.
 

@@ -150,7 +150,8 @@ def resolve_fields(stmts, is_builtin):
     lambda's parameter), nor a top-level name of the module (a global, a
     def, a load, a reactive variable or its xError: `item: item` copies
     reactive variable item), nor a builtin's (`max: max(a, b)` calls max),
-    nor `del`; and for `f.attr` in a relation's block, where f could be an
+    nor `del`. So too in a relation's conditions (`a x on t if f ==
+    t.f:`), with the fields of its block. And for `f.attr` in a relation's block, where f could be an
     implicit relation (one standard input fills), only a nested block f.
     Returns the errors: [(pos, message)], none so far. (compiler/ext/
     reactive.star and typecheck/infer.star both run it first, so they see
@@ -171,6 +172,13 @@ def resolve_fields(stmts, is_builtin):
     for s in stmts:
         if s["kind"] == "reactive" and s["value"].get("block", False):
             _fields_block(s["value"], [s["name"]], [], what, is_builtin, s.get("relation", False), errors)
+            # (and in a relation's conditions, `a x on t if f == t.f:`, a
+            # name that is a field of its block is x.f, the member's)
+            if s.get("match"):
+                top = {a["name"]: ([s["name"], a["name"]], a["value"].get("block", False))
+                       for a in s["value"]["args"] if a["name"] != None and a["name"] != "del"}
+                for c in s["match"]:
+                    _fields_expr(c, [top], what, is_builtin, True, errors)
     return errors
 
 def _fields_block(v, path, scopes, what, is_builtin, relation, errors):
