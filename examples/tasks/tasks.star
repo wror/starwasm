@@ -1,4 +1,4 @@
-# A team's tasks, with users (EXTENSIONS.md, "Users"):
+# Each user's tasks (EXTENSIONS.md, "Users"):
 #
 #     bin/starserve --journal=examples/tasks/tasks.journal examples/tasks/tasks.star
 #
@@ -7,7 +7,9 @@
 # logs them in and out (login.html, /logout), and gives every page `me`,
 # the user logged in, and every form's relation the field `user`, the
 # name of who posted it. Only a user can post (the server sends anyone
-# else to the login page); what each user may do is the program's to say.
+# else to the login page). A member with a field `owner` (or `user`) is
+# only its owner's: the others' pages, forms and /api don't have it (the
+# admins see all). What else each user may do is the program's to say.
 
 # The users: what signup.html sends (the server checks that the name is
 # free, and turns the password into its hash).

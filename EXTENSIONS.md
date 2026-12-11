@@ -2625,12 +2625,24 @@ reads no other becomes a line of the program's standard input.
     do what is the program's to say, with `fail`: in examples/tasks/,
     only a task's owner may change it (`owner: owner(task.owner ?? "",
     task_request.user)`).
+  - Owners: a member with a field `owner`, or `user` (who posted it),
+    is its owner's alone: to everyone else, it isn't there. A page's
+    variables leave out the others' members of every relation and of
+    every list a variable computes (`board : sorted(task, ...)` is each
+    user's own tasks), a selection (`?task=3`) of someone else's member is
+    404, a form isn't filled from one, a POST with its `id` is 404 (the
+    program never sees it), and `/api` leaves them out as pages do. No
+    one logged in owns nothing. The users in `admins` see everything. So
+    "my orders" is `owner: order_request.user` in the program, and the
+    page lists `order`. (A list inside a member isn't filtered: a page
+    shows what such a value holds.)
   - Forged requests: a POST whose `Origin` (which browsers send) isn't
     this server is 403, besides the cookie's SameSite.
   - Not covered: permissions and groups beyond what a program computes;
     resetting a forgotten password (no mail); ending other sessions (a
     cookie is good until it expires, or the key changes); pages only some
-    users may see (a page shows what its template does: `$if="me"`).
+    users may see (a page shows what its template does: `$if="me"`);
+    sharing a member with some users but not all.
   Code: serve.star (`_me`, `_users`, `_login`, `_logout`,
   `_same_origin`), host/serve/auth.go (hashes, signatures),
   template.star (`server_fields`, also the type checker's). Tests:
