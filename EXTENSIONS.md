@@ -2653,6 +2653,20 @@ reads no other becomes a line of the program's standard input.
   serve/admin.css. Not covered: deleting (a program's `del` says when),
   lone variables' forms, other relations' members than by `id`. Code:
   serve.star (`_admin`, `_admin_allowed`).
+- JSON: `/api/<name>` is every reactive variable as JSON, for clients
+  other than browsers' pages (a script, a page's own JavaScript, an
+  app). `GET /api` lists the names (whether each is a relation, and a
+  source); `GET /api/order` is the relation's members, `?id=3` the one
+  with that id (404 if none), a lone variable its value. `POST
+  /api/order_request` with a JSON object (`Content-Type:
+  application/json`) is a form posted to `/order_request` with those
+  fields (true: a checked checkbox; false and null: not sent), checked
+  and converted as one is, and answers `{"value": <the member made or
+  changed>}`, or `{"error": "qty must be at least 1", "fields": ["qty"]}`
+  with the status a form would get (422, 409, 403). With users, only for
+  a user logged in (log in with `POST /login` and keep the cookie; else
+  401), the field `user` given as for a form; users without their
+  passwords. Code: serve.star (`_api`).
 - Not covered: choosing a member by anything but `id`; nested
   blocks from a form (they keep the block's values); forms with several
   values per field or file uploads; authentication without users (it

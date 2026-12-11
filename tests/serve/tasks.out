@@ -193,6 +193,16 @@ HTTP/1.1 303 See Other
 Location: /
 
 
+== http://localhost:18473/api/task
+HTTP/1.1 401 Unauthorized
+
+{"error":"log in first"}
+
+== -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/api/user
+HTTP/1.1 200 OK
+
+[{"id":1,"name":"alice"},{"id":2,"name":"bob"}]
+
 == -b out/serve_tasks_b.jar -c out/serve_tasks_b.jar http://localhost:18473/admin
 HTTP/1.1 403 Forbidden
 

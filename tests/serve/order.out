@@ -244,6 +244,46 @@ Allow:
 
 orderError holds the errors of order: it can't be posted to
 
+== http://localhost:18473/api
+HTTP/1.1 200 OK
+
+{"order":{"relation":true,"source":false},"order_request":{"relation":true,"source":true}}
+
+== -H Content-Type: application/json -d {"symbol": "IBM", "qty": 10, "price": 99.5} http://localhost:18473/api/order_request
+HTTP/1.1 200 OK
+
+{"value":{"id":4,"price":99.5,"qty":10,"symbol":"IBM","time":"2026-11-13T12:00:00Z"}}
+
+== -H Content-Type: application/json -d {"symbol": "IBM", "qty": 0} http://localhost:18473/api/order_request
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"qty must be at least 1; price is required","fields":["qty","price"]}
+
+== -H Content-Type: application/json -d {"id": 4, "qty": 20} http://localhost:18473/api/order_request
+HTTP/1.1 200 OK
+
+{"value":{"id":4,"price":99.5,"qty":20,"symbol":"IBM","time":"2026-11-13T12:00:00Z"}}
+
+== -H Content-Type: application/json -d nope http://localhost:18473/api/order_request
+HTTP/1.1 400 Bad Request
+
+{"error":"want a JSON object (Content-Type: application/json)"}
+
+== -H Content-Type: application/json -d {} http://localhost:18473/api/order
+HTTP/1.1 405 Method Not Allowed
+
+{"error":"order is computed from other reactive variables: it can't be posted to"}
+
+== http://localhost:18473/api/order?id=4
+HTTP/1.1 200 OK
+
+{"clordid":"4","id":4,"lastupdate":"2026-11-13T12:00:00Z","price":99.5,"qty":20,"symbol":"IBM","version":2}
+
+== http://localhost:18473/api/order?id=99
+HTTP/1.1 404 Not Found
+
+{"error":"no order 99"}
+
 == http://localhost:18473/index
 HTTP/1.1 200 OK
 
@@ -281,6 +321,15 @@ HTTP/1.1 200 OK
         <td><time>2026-11-13T12:00:00Z</time></td>
         <td>2</td>
         <td><a href="/edit?order=2">Edit</a></td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td>IBM</td>
+        <td>20</td>
+        <td>99.5</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+        <td>2</td>
+        <td><a href="/edit?order=4">Edit</a></td>
       </tr>
     </tbody>
   </table>
@@ -351,6 +400,15 @@ HTTP/1.1 200 OK
         <td><time>2026-11-13T12:00:00Z</time></td>
         <td>2</td>
         <td><a href="/edit?order=2">Edit</a></td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td>IBM</td>
+        <td>20</td>
+        <td>99.5</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+        <td>2</td>
+        <td><a href="/edit?order=4">Edit</a></td>
       </tr>
     </tbody>
   </table>

@@ -52,6 +52,7 @@ import (
 	"syscall"
 	"time"
 
+	"go.starlark.net/lib/json"
 	"go.starlark.net/starlark"
 	"go.starlark.net/syntax"
 )
@@ -309,6 +310,7 @@ func main() {
 		os.Exit(1)
 	}
 	predeclared := starlark.StringDict{
+		"json":           json.Module,
 		"hash_password":  starlark.NewBuiltin("hash_password", hashPassword),
 		"check_password": starlark.NewBuiltin("check_password", checkPassword),
 		"sign":           starlark.NewBuiltin("sign", sig.sign),
@@ -488,6 +490,17 @@ func main() {
 		req.SetKey(starlark.String("form"), form)
 		req.SetKey(starlark.String("time"), starlark.String(at))
 		req.SetKey(starlark.String("origin"), starlark.String(r.Header.Get("Origin")))
+		jsonBody := ""
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			data, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			jsonBody = string(data)
+		}
+		req.SetKey(starlark.String("json"), starlark.String(jsonBody))
+		req.SetKey(starlark.String("accept"), starlark.String(r.Header.Get("Accept")))
 		cookies := starlark.NewDict(0)
 		for _, c := range r.Cookies() {
 			cookies.SetKey(starlark.String(c.Name), starlark.String(c.Value))

@@ -635,6 +635,11 @@ def _post(server, req, name, me = None):
         changed, log = _exchange(server, [line])
         failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
+            if req.get("api", False):
+                v = server["values"][name]
+                if type(v) == "list":  # (the member made or changed: the last)
+                    v = v[-1] if v else None
+                return _json(200, {"value": _jsonable(_public(v) if name == USERS else v)})
             headers = {"Location": _next(req, server, name)}
             if signup and (member == None or (me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
                 headers["Set-Cookie"] = _session(form.get("name") or member["name"])
@@ -652,6 +657,8 @@ def _failed(server, req, name, me, problems, invalid, status):
     again, with `error`, its form as it was sent (_post)."""
     form = req["form"]
     error = "; ".join(problems)
+    if req.get("api", False):
+        return _json(status, {"error": error, "fields": invalid})
     back = _back(req)
     if back.startswith("/admin/") and _admin_allowed(server, me):
         status2, headers, body = _admin(server, back.partition("?")[0], _query(back.partition("?")[2]), me, error)
@@ -920,6 +927,65 @@ def _admin(server, path, query, me, error = None):
             (' · <a href="/admin/%s?page=%d%s%s">next</a>' % (name, page + 1, keep, "&sort=" + sort if sort else "")) if page < pages else "")) if pages > 1 else "")]
     return _admin_page(name, body, error)
 
+# --------------------------------------------------------------------- api
+# /api/<name>: the reactive variables as JSON, and posts of JSON objects,
+# for programs other than browsers (a script, an app's own JavaScript).
+
+def _json(status, v):
+    return status, {"Content-Type": "application/json"}, json.encode(v) + "\n"
+
+def _jsonable(v):
+    """v with every dict's keys strings (JSON's objects have no others)."""
+    t = type(v)
+    if t == "dict":
+        return {(k if type(k) == "string" else str(k)): _jsonable(x) for k, x in v.items()}
+    if t == "list" or t == "tuple":
+        return [_jsonable(x) for x in v]
+    return v
+
+def _api(server, req, me):
+    """GET /api: the names of the reactive variables; GET /api/<name>: its
+    value (a relation: its members; ?id=3: the member with that id);
+    POST /api/<name> with a JSON object: as a form posted to /<name>
+    with those fields (_post), answering {"value": the member made or
+    changed} or {"error": ..., "fields": [the fields that are wrong]}.
+    With users, only for a user logged in (else 401)."""
+    name = req["path"][len("/api"):].strip("/")
+    if server.get("users", False) and me == None and not (req["method"] == "POST" and name == USERS):
+        return _json(401, {"error": "log in first"})
+    names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") == None])
+    if name == "":
+        if req["method"] != "GET":
+            return _json(405, {"error": "method not allowed"})
+        return _json(200, {n: {"relation": server["reactives"][n]["relation"], "source": server["reactives"][n]["source"]} for n in names})
+    r = server["reactives"].get(name)
+    if r == None:
+        return _json(404, {"error": "no reactive variable " + name})
+    if req["method"] == "POST":
+        if not r["source"] or r.get("errors_of") != None:
+            return _json(405, {"error": "%s is computed from other reactive variables: it can't be posted to" % name})
+        body = json.decode(req.get("json") or "{}", default = None)
+        if type(body) != "dict":
+            return _json(400, {"error": "want a JSON object (Content-Type: application/json)"})
+        form = {}
+        for k, v in body.items():
+            if v == None or v == False:
+                continue
+            form[k] = "on" if v == True else (v if type(v) == "string" else json.encode(v))
+        return _post(server, dict(req, form = form, api = True), name, me)
+    if req["method"] != "GET":
+        return _json(405, {"error": "method not allowed"})
+    v = server["values"][name]
+    if r["relation"]:
+        v = [_public(m) for m in v] if name == USERS else v
+        id = req.get("query", {}).get("id")
+        if id != None:
+            found = [m for m in v if type(m) == "dict" and str(m.get("id")) == id]
+            if not found:
+                return _json(404, {"error": "no %s %s" % (name, id)})
+            v = found[-1]
+    return _json(200, _jsonable(v))
+
 def handle(server, req):
     """Answers the HTTP request req, a dict of method, path, query, form
     (the posted fields), referer, host and time: (status, headers, body).
@@ -935,10 +1001,12 @@ def handle(server, req):
     if method == "HEAD":
         method = "GET"
     me = _me(server, req)
+    if method == "POST" and not _same_origin(req):
+        return _status(403, "forbidden: a page of another site posted this")
+    if path == "/api" or path.startswith("/api/"):
+        return _api(server, dict(req, method = method), me)
     if method == "POST":
         name = path.strip("/")
-        if not _same_origin(req):
-            return _status(403, "forbidden: a page of another site posted this")
         if server.get("users", False) and name == "login":
             return _login(server, req, me)
         if server.get("users", False) and name == "logout":
