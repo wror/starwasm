@@ -301,10 +301,15 @@ func main() {
 	// the compiler's parser, which is recursive).
 	prog := &child{}
 	started := time.Now()
-	// now(): seconds since the server started, the program's time (see
+	// now(): seconds since 1970 (UTC; Unix time), the program's time (see
 	// serve.star's tick and EXTENSIONS.md, "Time")
+	_ = started
+	fixed, fixedErr := time.Parse(time.RFC3339, now) // (--now: the clock stands still, for tests)
 	nowFn := func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-		return starlark.Float(time.Since(started).Seconds()), nil
+		if now != "" && fixedErr == nil {
+			return starlark.Float(float64(fixed.UnixNano()) / 1e9), nil
+		}
+		return starlark.Float(float64(time.Now().UnixNano()) / 1e9), nil
 	}
 	// the key that signs session cookies: --secret's file, else one next
 	// to the journal (so that sessions outlast a restart, as the data
