@@ -739,7 +739,10 @@ def _login(server, req, me):
     found = [m for m in server["values"].get(USERS) or [] if type(m) == "dict" and m.get("name") == name]
     if not found or type(found[-1].get("password")) != "string" or not check_password(form.get("password", ""), found[-1]["password"]):
         return _failed(server, req, "login", me, ["wrong name or password"], ["name", "password"], 422)
-    return 303, {"Location": _next(req, server, "login"), "Set-Cookie": _session(name)}, ""
+    nxt = _next(req, server, "login")
+    if nxt.partition("?")[0] == "/login":  # (no next: not the login page again)
+        nxt = "/"
+    return 303, {"Location": nxt, "Set-Cookie": _session(name)}, ""
 
 def _logout(server, req):
     """POST /logout: forgets the session cookie, and redirects (_next, but
@@ -753,6 +756,8 @@ def _same_origin(req):
     forgery, with the cookie's SameSite."""
     origin = req.get("origin", "")
     host = req.get("host", "")
+    if req.get("scheme", "") != "":
+        return origin == "" or origin == req["scheme"] + "://" + host
     return origin == "" or origin in ("http://" + host, "https://" + host)
 
 def _program_error(log):
@@ -998,6 +1003,15 @@ def _api(server, req, me):
     return _json(200, _jsonable(v))
 
 def handle(server, req):
+    """_handle, with the cookies of an answer over HTTPS (as the proxy
+    says, with --proxy) marked Secure: a browser then never sends them
+    over plain HTTP."""
+    status, headers, body = _handle(server, req)
+    if req.get("scheme") == "https" and "Set-Cookie" in headers:
+        headers = dict(headers, **{"Set-Cookie": "\n".join([c + "; Secure" for c in headers["Set-Cookie"].split("\n")])})
+    return status, headers, body
+
+def _handle(server, req):
     """Answers the HTTP request req, a dict of method, path, query, form
     (the posted fields), referer, host and time: (status, headers, body).
 

@@ -183,3 +183,30 @@ fi
 if grep -q secret123 "$journal"; then
   echo "serve tasks: a password is in the journal"; exit 1
 fi
+
+# behind a reverse proxy: a Unix socket, and --proxy (the proxy's
+# X-Forwarded-Host and X-Forwarded-Proto say where the client is)
+sock=$PWD/out/serve_proxy.sock
+journal=out/serve_proxy.journal
+rm -f "$journal" "$sock" out/serve_proxy.jar
+bin/starserve --addr=unix:$sock --proxy --now=2026-11-13T12:00:00Z --journal="$journal" examples/tasks/tasks.star > out/serve.log 2>&1 &
+pid=$!
+for _ in $(seq 100); do
+  curl -s -o /dev/null --unix-socket "$sock" http://x/ && break
+  sleep 0.2
+done
+p="--unix-socket $sock -H X-Forwarded-Proto:https -H X-Forwarded-Host:tasks.example.com"
+{
+  req $p -e https://tasks.example.com/signup -H 'Origin: https://tasks.example.com' -d 'name=alice&password=secret123' "http://x/user?next=/"
+  req $p -e https://tasks.example.com/ -H 'Origin: http://tasks.example.com' -d 'title=plain http' http://x/task_request
+  req $p -b out/serve_proxy.jar -c out/serve_proxy.jar -e https://tasks.example.com/login -H 'Origin: https://tasks.example.com' -d 'name=alice&password=secret123' http://x/login
+} > out/serve_proxy.raw
+stop
+sed -e 's/^\(Set-Cookie: session=\)[^;]*/\1.../' -e "s|$sock|out/serve_proxy.sock|" out/serve_proxy.raw > out/serve_proxy.got
+if cmp -s tests/serve/proxy.out out/serve_proxy.got; then
+  echo "serve proxy: ok ($(grep -c '^== ' out/serve_proxy.got) requests)"
+else
+  echo "serve proxy: MISMATCH (expected vs got)"
+  diff tests/serve/proxy.out out/serve_proxy.got | head -30 | sed 's/^/    /'
+  exit 1
+fi

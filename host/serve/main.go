@@ -20,6 +20,11 @@
 //	--root=DIR         the starwasm checkout (default: the parent of this
 //	                   binary's directory)
 //	--now=TEXT         the time given to every request, instead of the clock's
+//	--addr=unix:PATH   listen on a Unix socket instead (for a reverse proxy)
+//	--proxy            behind a reverse proxy (nginx, Caddy): take the
+//	                   host and scheme from its X-Forwarded-Host and
+//	                   X-Forwarded-Proto headers (only with a proxy that
+//	                   sets them: a client could send its own)
 //	--secret=FILE      the key that signs session cookies (made if there is
 //	                   none; default: the journal's name + ".secret", or,
 //	                   without a journal, a key for this run only)
@@ -202,6 +207,7 @@ func main() {
 	templates, root, now := "", "", ""
 	descriptorSet, grpcAddr := "", ""
 	secret, journal := "", ""
+	proxy := false // behind a reverse proxy: trust its X-Forwarded-* headers
 	targets := map[string]string{}
 	timeout := 30 * time.Second
 	run := []starlark.Value{}
@@ -236,6 +242,8 @@ func main() {
 				os.Exit(2)
 			}
 			timeout = d
+		case a == "--proxy":
+			proxy = true
 		case strings.HasPrefix(a, "--secret="):
 			secret = strings.TrimPrefix(a, "--secret=")
 		case strings.HasPrefix(a, "--journal="):
@@ -431,7 +439,14 @@ func main() {
 	// Listen before starting the program: an address in use is found at once.
 	var listener, grpcListener net.Listener
 	if addr != "none" {
-		if listener, err = net.Listen("tcp", addr); err != nil {
+		if path, ok := strings.CutPrefix(addr, "unix:"); ok {
+			// a Unix socket, for a reverse proxy on the same machine
+			os.Remove(path)
+			if listener, err = net.Listen("unix", path); err != nil {
+				die(err)
+			}
+			os.Chmod(path, 0660)
+		} else if listener, err = net.Listen("tcp", addr); err != nil {
 			die(err)
 		}
 	}
@@ -486,7 +501,20 @@ func main() {
 		req.SetKey(starlark.String("path"), starlark.String(r.URL.Path))
 		req.SetKey(starlark.String("query"), query)
 		req.SetKey(starlark.String("referer"), starlark.String(r.Referer()))
-		req.SetKey(starlark.String("host"), starlark.String(r.Host))
+		host, scheme := r.Host, "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		if proxy {
+			if h := r.Header.Get("X-Forwarded-Host"); h != "" {
+				host = strings.TrimSpace(strings.Split(h, ",")[0])
+			}
+			if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
+				scheme = strings.ToLower(strings.TrimSpace(strings.Split(p, ",")[0]))
+			}
+		}
+		req.SetKey(starlark.String("host"), starlark.String(host))
+		req.SetKey(starlark.String("scheme"), starlark.String(scheme))
 		req.SetKey(starlark.String("form"), form)
 		req.SetKey(starlark.String("time"), starlark.String(at))
 		req.SetKey(starlark.String("origin"), starlark.String(r.Header.Get("Origin")))
@@ -573,5 +601,11 @@ func main() {
 		select {} // (--addr=none and no --grpc: just the calls)
 	}
 	fmt.Fprintf(os.Stderr, "starserve: http://%s/\n", listener.Addr())
-	die(http.Serve(listener, http.HandlerFunc(handler)))
+	srv := &http.Server{
+		Handler:           http.HandlerFunc(handler),
+		ReadHeaderTimeout: 10 * time.Second, // (a client that never finishes its request holds nothing)
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	die(srv.Serve(listener))
 }

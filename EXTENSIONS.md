@@ -2679,6 +2679,53 @@ reads no other becomes a line of the program's standard input.
   directory `static/` (`/static/img/logo.png`), with an extension the
   server knows (`.css`, `.js`, `.txt`, `.json`, images: `.png`, `.jpg`,
   `.gif`, `.webp`, `.svg`, `.ico`; `.pdf`, fonts) is that file as it is.
+- In production, behind a web server: starserve is meant to sit behind
+  a reverse proxy (nginx, Caddy, Apache), which does HTTPS, serves the
+  static files itself if you like, and passes the rest on.
+
+      bin/starserve --addr=unix:/run/tasks/tasks.sock --proxy \
+          --journal=/var/lib/tasks/tasks.journal /srv/tasks/tasks.star
+
+  - `--addr=unix:PATH` listens on a Unix socket (mode 0660) instead of a
+    port; `--addr=127.0.0.1:8080` works as well.
+  - `--proxy` trusts the proxy's `X-Forwarded-Host` and
+    `X-Forwarded-Proto`: redirects, the check of a POST's `Origin`
+    (against forged requests) and the cookies follow the address the
+    browser used, and over HTTPS the cookies are `Secure`. Only behind
+    a proxy that sets both: otherwise a client could claim its own.
+  - `--journal` keeps the data (and, beside it, `<journal>.secret`, the
+    key of the session cookies: keep it private, and with the journal);
+    a restart replays it. SIGTERM stops the program between updates.
+  - The server reads a request's headers within 10 s and its body within
+    60 s, and closes idle connections after 2 minutes; a body is at most
+    1 MB.
+  - nginx:
+
+        server {
+            listen 443 ssl;
+            server_name tasks.example.com;
+            # ssl_certificate ...;
+            location /static/ { root /srv/tasks; }    # optional: files as they are
+            location / {
+                proxy_pass http://unix:/run/tasks/tasks.sock;
+                proxy_set_header Host $host;
+                proxy_set_header X-Forwarded-Host $host;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+        }
+
+  - Caddy (which gets the certificate, and sets the headers itself):
+
+        tasks.example.com {
+            reverse_proxy unix//run/tasks/tasks.sock
+        }
+
+  - A systemd unit runs it as a service (`Restart=on-failure`;
+    `ExecStart=` the command above, from the checkout, with node in its
+    PATH). One process serves one program, an update at a time: for
+    more programs, more processes, each with its own socket. The site
+    must be at the root of its host (templates' links are `/...`).
+  Test: tests/serve.sh (a Unix socket, `--proxy`), tests/serve/proxy.out.
 - Not covered: choosing a member by anything but `id`; nested
   blocks from a form (they keep the block's values); forms with several
   values per field or file uploads; authentication without users (it
