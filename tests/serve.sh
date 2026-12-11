@@ -210,3 +210,45 @@ else
   diff tests/serve/proxy.out out/serve_proxy.got | head -30 | sed 's/^/    /'
   exit 1
 fi
+
+# examples/mikvah/ (a port of an appointment app): the day's times from the
+# sunset (calendar.star), booking one, taking it again (another contact:
+# refused; the same: moved), the attendants' list, and the day's hours
+journal=out/serve_mikvah.journal
+rm -f "$journal" "$journal.secret" out/serve_mikvah_*.jar
+bin/starserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/mikvah/mikvah.star > out/serve.log 2>&1 &
+pid=$!
+for _ in $(seq 100); do
+  curl -s -o /dev/null $u/ && break
+  sleep 0.2
+done
+a="-b out/serve_mikvah_a.jar -c out/serve_mikvah_a.jar"
+book() { # book <contact> <day> <at>
+  req -e $u/pick_pay -d "day=$2&at=$3&prep=bath&contact=$1&textconfirm=&payment=online&notes=" "$u/appointment_request?next=/scheduled"
+}
+{
+  req $u/
+  req "$u/pick_time?slots.first=on&slots.prep=bath&slots.day=Monday&contact=212-555-1234"
+  book 212-555-1234 Monday 06:10
+  book 917-555-0000 Monday 06:10
+  book 212-555-1234 Monday 06:20
+  book 917-555-0000 Monday 06:10
+  req "$u/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000"
+  book 646-555-0000 Monday 06:20
+  book 646-555-0000 Someday 06:20
+  req $u/attendant
+  req -e $u/admin/day_config -d 'date=2026-12-14&opening=19:00&closing=&first_come_first_served=' $u/day_config
+  req $a -e $u/signup -H "Origin: $u" -d 'name=admin&password=secret123' "$u/user?next=/attendant"
+  req $a $u/attendant
+  req $a -e $u/admin/day_config -H "Origin: $u" -d 'date=2026-12-14&opening=19:00&closing=&first_come_first_served=' $u/day_config
+  req "$u/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000"
+} > out/serve_mikvah.raw
+stop
+sed 's/^\(Set-Cookie: [a-z]*=\)[^;]*/\1.../' out/serve_mikvah.raw > out/serve_mikvah.got
+if cmp -s tests/serve/mikvah.out out/serve_mikvah.got; then
+  echo "serve mikvah: ok ($(grep -c '^== ' out/serve_mikvah.got) requests)"
+else
+  echo "serve mikvah: MISMATCH (expected vs got)"
+  diff tests/serve/mikvah.out out/serve_mikvah.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
