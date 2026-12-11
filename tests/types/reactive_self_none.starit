@@ -1,0 +1,13 @@
+# Types inferred from reactive_self_none.star by starwasm's type checker (typecheck/main.star).
+# Rewritten by every check: put annotations in reactive_self_none.start instead.
+
+new: struct[id: int, clordid: str, price: float]
+replace: struct[id: int, clordid: str, price: float, acked: bool]
+order: list[struct[id: int, acked: bool, clordid: str, price: float | None]]
+orderError: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+quote: list[struct[id: int, price: float | None]]
+quoteError: list[struct[id: int, quote_id: int | None, trigger: str, field: str, value: None]]
+last: struct[price: float | None, id: int]
+newError: list[struct[id: int, new_id: int | None, trigger: str, field: str, value: None]]
+replaceError: list[struct[id: int, replace_id: int | None, trigger: str, field: str, value: None]]
+lastError: list[struct[id: int, last_id: int | None, trigger: str, field: str, value: None]]

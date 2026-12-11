@@ -1989,7 +1989,10 @@ types (but see None below) and no classes; types are structural.
   elements is wanted gets them the same way. A reactive variable's type, and its struct
   block's fields', have no None unless its definition (or the field's)
   ends in `?? None` (or is `None`): an update in which it would be None
-  fails as a whole ("Atomic updates"). With contagious None every
+  fails as a whole ("Atomic updates"). A field that allows None is
+  `T | None` where the block reads it too, its own previous value
+  included (`price: (new.price ?? price) ?? None`;
+  tests/types/reactive_self_none.star). With contagious None every
   reactive variable `x` has a relation of errors, `xError`.
   A builtin given an argument that may be None isn't called, and gives
   None: `len(d.get(k))` is `int | None`. A def (or lambda, or any other

@@ -224,6 +224,17 @@ def check_module(st, path, from_ctx = None):
             if b != None and b["kind"] == "relation":
                 unify(st, b["type"], _on_shape(st, fc, s), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
             continue
+        if st["contagious"] and s["kind"] == "reactive" and not s.get("relation", False) and s.get("on") == None and s.get("spread") == None and s["value"].get("block", False) and ndefs[s["name"]] == 1:
+            # (a lone struct block: a field that allows None, `... ?? None`,
+            # is T | None before a field reads it, its own previous value
+            # included: _marked_none)
+            b = scope["vars"].get(s["name"])
+            marked = [a["name"] for a in s["value"]["args"] if a["name"] != None and a["name"] != "id" and _marked_none(a["value"])]
+            if b != None and b["kind"] == "var" and marked:
+                at = _ctx(fc, s["pos"], "a field of '" + s["name"] + "' that allows None (?? None)")
+                items = [field(lit(f), mk_opt(_fresh(st, fc)), at) for f in marked]
+                unify(st, b["type"], rec(row(items + [new_var(st, "row", fc["scope"]["level"])]), at), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+            continue
         if s["kind"] == "reactive" and (s.get("on") != None or s.get("spread") != None):
             b = scope["vars"].get(s["name"])
             if b != None and b["kind"] == "var":
@@ -248,8 +259,8 @@ def check_module(st, path, from_ctx = None):
         if s["kind"] == "load":
             for local, orig in s["names"]:
                 loaded[local] = (path_join(path, s["module"]), orig)
-    rec, errs = analyze_module(st, path, stmts, loaded, scope)
-    mod["mutation"] = rec
+    mut, errs = analyze_module(st, path, stmts, loaded, scope)
+    mod["mutation"] = mut
     for file, at, msg, notes in errs:
         report(st, {"file": file, "pos": at, "role": None}, msg, notes)
     mod["state"] = "done"
@@ -1380,6 +1391,17 @@ def _copies_unfired(s, v):
             return _on_optional(s, a)
     return False
 
+def _field_may_be_none(st, s, a):
+    """May field a of relation s, which has triggers, hold None, as its
+    members are declared before inferring them: None until a trigger
+    fires (_on_optional), a copy of such a field (_copies_unfired), or,
+    with contagious None, a field that allows it (`... ?? None`:
+    _marked_none). (So a field that reads itself, `price: (... ?? price)
+    ?? None`, reads its previous value as maybe None, as it may be.)"""
+    if _on_optional(s, a) or _copies_unfired(s, a["value"]):
+        return True
+    return st["contagious"] and _marked_none(a["value"])
+
 def _on_shape(st, fc, s, hidden = False):
     """The members' type of relation s, as far as its block says before
     inferring it: its fields (and id), those with triggers maybe None
@@ -1391,7 +1413,7 @@ def _on_shape(st, fc, s, hidden = False):
     for a in s["value"]["args"]:
         if a["name"] != None and a["name"] != "id" and a["name"] != "del" and (hidden or not a["name"].startswith("%")):
             v = _fresh(st, fc)
-            items.append(field(lit(a["name"]), mk_opt(v) if _on_optional(s, a) or _copies_unfired(s, a["value"]) else v, at))
+            items.append(field(lit(a["name"]), mk_opt(v) if _field_may_be_none(st, s, a) else v, at))
     return rec(row(items), at)
 
 def _infer_on_relation(st, fc, s, b):
@@ -1410,7 +1432,7 @@ def _infer_on_relation(st, fc, s, b):
     for a in s["value"]["args"]:
         if a["name"] != None and a["name"] != "id" and a["name"] != "del":
             v = _fresh(st, fc)
-            ftypes[a["name"]] = mk_opt(v) if _on_optional(s, a) or _copies_unfired(s, a["value"]) else v
+            ftypes[a["name"]] = mk_opt(v) if _field_may_be_none(st, s, a) else v
             fitems.append(field(lit(a["name"]), ftypes[a["name"]], at0))
     full = rec(row(fitems), at0)
     if b != None and b["kind"] == "relation":
